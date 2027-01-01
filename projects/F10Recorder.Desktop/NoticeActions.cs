@@ -11,7 +11,7 @@ namespace F10Recorder;
 // Only the intentionally interactive desktop and overlay host these controls.
 internal sealed class NoticeActions : StackPanel
 {
-    readonly Grid problem, target, transient;
+    readonly Grid _problem, _target, _transient;
     readonly Grid _recordingChange = Row();
     readonly Grid _audio = Row();
     readonly FileActions _latest;
@@ -23,14 +23,14 @@ internal sealed class NoticeActions : StackPanel
         _closeOverlay = closeOverlay;
         Spacing = 6;
         IsVisible = false;
-        problem = Row();
-        target = Row();
-        transient = Row();
+        _problem = Row();
+        _target = Row();
+        _transient = Row();
         _latest = new FileActions(closeOverlay);
-        Children.Add(problem);
-        Children.Add(target);
+        Children.Add(_problem);
+        Children.Add(_target);
         Children.Add(_audio);
-        Children.Add(transient);
+        Children.Add(_transient);
         Children.Add(_recordingChange);
         Children.Add(_latest);
         recorder.Saved += Published;
@@ -39,10 +39,10 @@ internal sealed class NoticeActions : StackPanel
     internal void Attach(StorageNoticeStack stack)
     {
         _stack = stack;
-        Bind(problem, stack.Problem);
-        Bind(target, stack.Target);
+        Bind(_problem, stack.Problem);
+        Bind(_target, stack.Target);
         Bind(_audio, stack.Audio, showDetail: true);
-        Bind(transient, stack.Transient);
+        Bind(_transient, stack.Transient);
         Bind(_recordingChange, stack.RecordingChange);
         foreach (var result in stack.Results)
         {

@@ -59,7 +59,7 @@ public sealed partial class LoopbackAudio
                 Require(!Owner.Incompatible || Owner.Unavailable, "Incompatible client reported active.");
                 States.Add(Owner.Incompatible ? State.Incompatible : Owner.Unavailable ? State.Missing : State.Active);
             }
-            Require(Owner.mediaClock == Clock && Math.Abs(SaveClock.PositionAt(Qpc) - _ms / 1000d) < 1e-8,
+            Require(Owner._mediaClock == Clock && Math.Abs(SaveClock.PositionAt(Qpc) - _ms / 1000d) < 1e-8,
                 "Retry changed the media epoch.");
             Require(_ms < 6100, "Retry loop exceeded the virtual time limit.");
             if (_ms == End + 100 || scenario == Scenario.Stop && _ms == 500)

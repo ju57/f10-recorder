@@ -14,7 +14,7 @@ public sealed partial class LoopbackAudio
         Action<byte[], int, int, long> calibration;
         long cursor;
 
-        bool Stopping() => finished || playback.stopping || playback.failure != null;
+        bool Stopping() => finished || playback._stopping || playback._failure != null;
 
         internal static MicrophoneTrack Start(LoopbackAudio playback, WorkerMicrophone control)
         {
@@ -30,7 +30,7 @@ public sealed partial class LoopbackAudio
             var track = new MicrophoneTrack(playback, control);
             try
             {
-                track.calibration = control.SelectCalibrationMixer(supported, playback.trackLayout);
+                track.calibration = control.SelectCalibrationMixer(supported, playback._trackLayout);
                 // Unsupported playback owns only the warning. A calibration
                 // mixer owns the second lane without opening any input device.
                 if (!supported || track.calibration != null)
@@ -53,7 +53,7 @@ public sealed partial class LoopbackAudio
         {
             try
             {
-                using var input = new MicrophoneCapture(control, playback.mediaClock, Stopping);
+                using var input = new MicrophoneCapture(control, playback._mediaClock, Stopping);
                 capture = input;
                 while (!Stopping())
                 {

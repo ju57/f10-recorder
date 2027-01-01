@@ -11,23 +11,23 @@ namespace F10Recorder;
 
 internal sealed class SettingsPanel : UserControl
 {
-    internal bool StartupControlEnabled => startup.IsEnabled;
+    internal bool StartupControlEnabled => _startup.IsEnabled;
     internal NoticeActions Notices
     {
         get;
     }
-    readonly IWindowsRecorder recorder;
-    readonly NumericUpDown minutes = Number("ReplayMinutes", 1, 30), bitrate = Number("BitrateMbps", 5, 100), display = Number("DisplayIndex", -1, 31);
-    readonly ComboBox fps = new()
+    readonly IWindowsRecorder _recorder;
+    readonly NumericUpDown _minutes = Number("ReplayMinutes", 1, 30), _bitrate = Number("BitrateMbps", 5, 100), _display = Number("DisplayIndex", -1, 31);
+    readonly ComboBox _fps = new()
     {
         Name = "FramesPerSecond",
         ItemsSource = Settings.SupportedFrameRates
-    }, codec = new()
+    }, _codec = new()
     {
         Name = "VideoCodec",
         MinWidth = 260
     };
-    readonly ComboBox captureMode = new()
+    readonly ComboBox _captureMode = new()
     {
         Name = "CaptureMode",
         ItemsSource = new[]
@@ -35,49 +35,49 @@ internal sealed class SettingsPanel : UserControl
             "Monitor",
             "Application window · experimental"
         }
-    }, window = new()
+    }, _window = new()
     {
         Name = "CaptureWindow",
         HorizontalAlignment = HorizontalAlignment.Stretch,
         MinHeight = 40,
         PlaceholderText = "Refresh windows to choose an application"
     };
-    readonly StackPanel windowSelection = new() { Spacing = 8 };
-    readonly List<WindowPickerItem> windowChoices = [];
-    readonly TextBlock resolution = Ui.Label("", 13, Ui.Muted), targetPolicy = Ui.Label("", 12, Ui.Muted), screenshotPolicy = Ui.Label("", 12, Ui.Muted);
-    readonly Button quickSave, quickScreenshot;
-    string selectedExecutable, selectedClass, codecDraft;
-    readonly CheckBox onlyNewFootage = new() { Name = "OnlyNewFootage", Content = "Only new footage" };
-    readonly StackPanel replayRequests = new()
+    readonly StackPanel _windowSelection = new() { Spacing = 8 };
+    readonly List<WindowPickerItem> _windowChoices = [];
+    readonly TextBlock _resolution = Ui.Label("", 13, Ui.Muted), _targetPolicy = Ui.Label("", 12, Ui.Muted), _screenshotPolicy = Ui.Label("", 12, Ui.Muted);
+    readonly Button _quickSave, _quickScreenshot;
+    string _selectedExecutable, _selectedClass, _codecDraft;
+    readonly CheckBox _onlyNewFootage = new() { Name = "OnlyNewFootage", Content = "Only new footage" };
+    readonly StackPanel _replayRequests = new()
     {
         Spacing = 6,
         MaxWidth = 340,
         HorizontalAlignment = HorizontalAlignment.Left
     };
-    ReplayRequestStatus[] shownRequests = [];
-    readonly HashSet<Guid> pendingCancels = [];
-    readonly CheckBox audio = new()
+    ReplayRequestStatus[] _shownRequests = [];
+    readonly HashSet<Guid> _pendingCancels = [];
+    readonly CheckBox _audio = new()
     {
         Name = "SystemAudio",
         Content = "Capture system audio"
-    }, startup = new()
+    }, _startup = new()
     {
         Name = "StartWithWindows",
         Content = "Start buffering at Windows sign-in"
     };
-    readonly TextBox clips = new() { Name = "OutputDirectory" }, screenshots = new() { Name = "ScreenshotDirectory" };
-    readonly TextBox cacheFolder = new() { Name = "ReplayCacheDirectory" }, cacheBudget = new() { Name = "ReplayCacheBudgetGB" };
-    readonly TextBlock budgetError = Ui.Label("", 12, Ui.Warning), cacheUsage = Ui.Label("", 12, Ui.Muted), outputDemandStatus = Ui.Label("", 12, Ui.Muted);
-    readonly Dictionary<TextBox, TextBlock> folderErrors = [];
-    readonly Func<string, string, Task<string>> selectFolder;
-    readonly Button reset;
-    bool loadingStorage;
-    readonly ShortcutEditor saveShortcut = new("Save", false), overlayShortcut = new("Overlay", true), screenshotShortcut = new("Screenshot", true);
-    readonly ToggleSwitch recording = new() { Name = "RecordingEnabled", OnContent = "On", OffContent = "Off" };
-    readonly TextBlock state = Ui.Label("Paused", 15, Ui.Warning, FontWeight.SemiBold), stateDetail = Ui.Label("", 12, Ui.Muted), estimate = Ui.Label("", 12, Ui.Muted), error = Ui.Label("", 13, Ui.Warning), codecStatus = Ui.Label("Check the recording engine to load video choices.", 12, Ui.Muted);
-    readonly TextBlock profileStatus = Ui.Label("", 13, Ui.Warning);
-    readonly TextBlock profileHeading = Ui.Label("", 14, new SolidColorBrush(Color.Parse("#F2F2F2")), FontWeight.SemiBold);
-    readonly Border profileCard = new()
+    readonly TextBox _clips = new() { Name = "OutputDirectory" }, _screenshots = new() { Name = "ScreenshotDirectory" };
+    readonly TextBox _cacheFolder = new() { Name = "ReplayCacheDirectory" }, _cacheBudget = new() { Name = "ReplayCacheBudgetGB" };
+    readonly TextBlock _budgetError = Ui.Label("", 12, Ui.Warning), _cacheUsage = Ui.Label("", 12, Ui.Muted), _outputDemandStatus = Ui.Label("", 12, Ui.Muted);
+    readonly Dictionary<TextBox, TextBlock> _folderErrors = [];
+    readonly Func<string, string, Task<string>> _selectFolder;
+    readonly Button _reset;
+    bool _loadingStorage;
+    readonly ShortcutEditor _saveShortcut = new("Save", false), _overlayShortcut = new("Overlay", true), _screenshotShortcut = new("Screenshot", true);
+    readonly ToggleSwitch _recording = new() { Name = "RecordingEnabled", OnContent = "On", OffContent = "Off" };
+    readonly TextBlock _state = Ui.Label("Paused", 15, Ui.Warning, FontWeight.SemiBold), _stateDetail = Ui.Label("", 12, Ui.Muted), _estimate = Ui.Label("", 12, Ui.Muted), _error = Ui.Label("", 13, Ui.Warning), _codecStatus = Ui.Label("Check the recording engine to load video choices.", 12, Ui.Muted);
+    readonly TextBlock _profileStatus = Ui.Label("", 13, Ui.Warning);
+    readonly TextBlock _profileHeading = Ui.Label("", 14, new SolidColorBrush(Color.Parse("#F2F2F2")), FontWeight.SemiBold);
+    readonly Border _profileCard = new()
     {
         Name = "ProfileEntryPresentation",
         Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
@@ -86,42 +86,42 @@ internal sealed class SettingsPanel : UserControl
         CornerRadius = new CornerRadius(12),
         Padding = new Thickness(16)
     };
-    readonly Button reviewPreferences = Ui.Button("Review preferences");
-    readonly TextBlock audioFormat = Ui.Label("", 13, Ui.Muted);
-    readonly ComboBox audioTracks = new()
+    readonly Button _reviewPreferences = Ui.Button("Review preferences");
+    readonly TextBlock _audioFormat = Ui.Label("", 13, Ui.Muted);
+    readonly ComboBox _audioTracks = new()
     {
         Name = "AudioTracks",
         ItemsSource = new[] { "One mixed track", "Two separate tracks" },
         HorizontalAlignment = HorizontalAlignment.Stretch
     };
-    readonly TextBlock trackWarning = Ui.Label(
+    readonly TextBlock _trackWarning = Ui.Label(
         "Two tracks require a matching storage calibration for this playback device.",
         13,
         Ui.Muted);
-    readonly TextBlock appliedTracks = Ui.Label("", 13, Ui.Muted);
-    readonly TextBlock microphoneShortcut = Ui.Label("", 14);
-    readonly PlaybackSelector playback = new();
-    readonly MicrophoneSelector microphone;
-    bool microphoneBusy;
-    string microphoneError;
-    readonly Button apply;
-    readonly Button repairEngine = Ui.Button("Repair recording engine"), recheckEngine = Ui.Button("Check engine again");
-    readonly TextBlock engineStatus = Ui.Label("Recording engine not checked.", 12, Ui.Muted);
-    readonly ContentControl page = new() { Name = "ProfileEditor" };
-    readonly List<StackPanel> pages = [];
-    readonly List<Button> navigation = [];
-    bool updating, loaded, probing, hasProfileDraft;
-    string lastProfileHeading;
-    string capabilityContext;
-    bool probeInvalidated;
+    readonly TextBlock _appliedTracks = Ui.Label("", 13, Ui.Muted);
+    readonly TextBlock _microphoneShortcut = Ui.Label("", 14);
+    readonly PlaybackSelector _playback = new();
+    readonly MicrophoneSelector _microphone;
+    bool _microphoneBusy;
+    string _microphoneError;
+    readonly Button _apply;
+    readonly Button _repairEngine = Ui.Button("Repair recording engine"), _recheckEngine = Ui.Button("Check engine again");
+    readonly TextBlock _engineStatus = Ui.Label("Recording engine not checked.", 12, Ui.Muted);
+    readonly ContentControl _page = new() { Name = "ProfileEditor" };
+    readonly List<StackPanel> _pages = [];
+    readonly List<Button> _navigation = [];
+    bool _updating, _loaded, _probing, _hasProfileDraft;
+    string _lastProfileHeading;
+    string _capabilityContext;
+    bool _probeInvalidated;
     public Action CloseRequested;
     internal Settings Submitted
     {
         get; private set;
     }
-    internal string Error => error.Text;
-    internal bool CodecCheckFinished => !probing;
-    internal string EngineStatus => engineStatus.Text;
+    internal string Error => _error.Text;
+    internal bool CodecCheckFinished => !_probing;
+    internal string EngineStatus => _engineStatus.Text;
     internal int SelectedPage
     {
         get; private set;
@@ -130,42 +130,42 @@ internal sealed class SettingsPanel : UserControl
     public SettingsPanel(IWindowsRecorder session, Func<string, string, Task<string>> folderPicker = null)
     {
         Background = Ui.Background;
-        recorder = session;
-        selectFolder = folderPicker ?? PickFolderAsync;
-        hasProfileDraft = ProfileEntry.Describe(session).CanEdit;
+        _recorder = session;
+        _selectFolder = folderPicker ?? PickFolderAsync;
+        _hasProfileDraft = ProfileEntry.Describe(session).CanEdit;
         if (session is WorkerRecorder { Microphone: not null } worker)
         {
-            microphone = new();
-            microphone.Requested += async command =>
+            _microphone = new();
+            _microphone.Requested += async command =>
             {
-                if (microphoneBusy)
+                if (_microphoneBusy)
                 {
                     return;
                 }
-                microphoneBusy = true;
-                microphone.IsEnabled = false;
+                _microphoneBusy = true;
+                _microphone.IsEnabled = false;
                 try
                 {
                     await worker.SetMicrophoneAsync(command);
                 }
                 catch (Exception ex)
                 {
-                    error.Text = ex.Message;
+                    _error.Text = ex.Message;
                 }
                 finally
                 {
-                    microphoneBusy = false;
+                    _microphoneBusy = false;
                     RefreshMicrophone();
                 }
             };
         }
         LoadDraft(ProfileEntry.HasUsableConfig(session.Config) ? session.Config : new Settings());
-        startup.IsEnabled = !RecorderHost.Development;
-        startup.IsChecked = WindowsStartup.Enabled;
-        estimate.Name = "RollingCacheEstimate";
-        audioFormat.Name = "AudioFormat";
+        _startup.IsEnabled = !RecorderHost.Development;
+        _startup.IsChecked = WindowsStartup.Enabled;
+        _estimate.Name = "RollingCacheEstimate";
+        _audioFormat.Name = "AudioFormat";
         ToolTip.SetTip(
-            estimate,
+            _estimate,
             "Estimate from the selected duration and bitrates, including 10 seconds of cache headroom. Actual disk usage varies.");
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Margin = new Thickness(28, 24) };
         var heading = new Grid
@@ -183,42 +183,42 @@ internal sealed class SettingsPanel : UserControl
             Spacing = 8,
             VerticalAlignment = VerticalAlignment.Center
         };
-        quickScreenshot = Ui.Button(
+        _quickScreenshot = Ui.Button(
             "Screenshot",
             () =>
             {
-                if (CanUseCaptureActions() && !recorder.ScreenshotInProgress)
+                if (CanUseCaptureActions() && !_recorder.ScreenshotInProgress)
                 {
-                    recorder.TakeScreenshot();
+                    _recorder.TakeScreenshot();
                 }
             });
-        quickScreenshot.Name = "QuickScreenshot";
-        actions.Children.Add(quickScreenshot);
-        quickSave = Ui.Button(
+        _quickScreenshot.Name = "QuickScreenshot";
+        actions.Children.Add(_quickScreenshot);
+        _quickSave = Ui.Button(
             "Save replay",
             () =>
             {
-                if (CanUseCaptureActions() && recorder.CanSave)
+                if (CanUseCaptureActions() && _recorder.CanSave)
                 {
-                    recorder.SaveReplay();
+                    _recorder.SaveReplay();
                 }
             },
             true);
-        quickSave.Name = "QuickSaveReplay";
-        actions.Children.Add(quickSave);
+        _quickSave.Name = "QuickSaveReplay";
+        actions.Children.Add(_quickSave);
         Grid.SetColumn(actions, 1);
         heading.Children.Add(actions);
         root.Children.Add(heading);
         var header = new StackPanel { Spacing = 18 };
         var statusGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var statusText = new StackPanel { Spacing = 5 };
-        statusText.Children.Add(state);
-        statusText.Children.Add(stateDetail);
+        statusText.Children.Add(_state);
+        statusText.Children.Add(_stateDetail);
         statusGrid.Children.Add(statusText);
-        recording.VerticalAlignment = VerticalAlignment.Center;
-        AutomationProperties.SetName(recording, "Replay recording");
-        Grid.SetColumn(recording, 1);
-        statusGrid.Children.Add(recording);
+        _recording.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetName(_recording, "Replay recording");
+        Grid.SetColumn(_recording, 1);
+        statusGrid.Children.Add(_recording);
         header.Children.Add(
             new Border
             {
@@ -229,34 +229,34 @@ internal sealed class SettingsPanel : UserControl
                 Padding = new Thickness(18, 16),
                 Child = statusGrid
             });
-        Notices = new NoticeActions(recorder);
+        Notices = new NoticeActions(_recorder);
         header.Children.Add(Notices);
-        profileStatus.Name = "ProfileCompatibility";
-        profileStatus.Foreground = new SolidColorBrush(Color.Parse("#B8B8B8"));
-        AutomationProperties.SetName(profileStatus, "Recording profile compatibility");
-        profileHeading.Name = "ProfileEntryHeading";
-        reviewPreferences.Name = "ReviewProfilePreferences";
-        reviewPreferences.HorizontalAlignment = HorizontalAlignment.Left;
-        reviewPreferences.Background = new SolidColorBrush(Color.Parse("#262626"));
-        reviewPreferences.BorderBrush = new SolidColorBrush(Color.Parse("#686868"));
-        reviewPreferences.Foreground = new SolidColorBrush(Color.Parse("#F2F2F2"));
-        reviewPreferences.CornerRadius = new CornerRadius(8);
-        reviewPreferences.MinHeight = 36;
-        AutomationProperties.SetName(reviewPreferences, "Review recording preferences");
-        ToolTip.SetTip(reviewPreferences, "Open Capture preferences without applying changes.");
-        reviewPreferences.Click += (_, _) =>
+        _profileStatus.Name = "ProfileCompatibility";
+        _profileStatus.Foreground = new SolidColorBrush(Color.Parse("#B8B8B8"));
+        AutomationProperties.SetName(_profileStatus, "Recording profile compatibility");
+        _profileHeading.Name = "ProfileEntryHeading";
+        _reviewPreferences.Name = "ReviewProfilePreferences";
+        _reviewPreferences.HorizontalAlignment = HorizontalAlignment.Left;
+        _reviewPreferences.Background = new SolidColorBrush(Color.Parse("#262626"));
+        _reviewPreferences.BorderBrush = new SolidColorBrush(Color.Parse("#686868"));
+        _reviewPreferences.Foreground = new SolidColorBrush(Color.Parse("#F2F2F2"));
+        _reviewPreferences.CornerRadius = new CornerRadius(8);
+        _reviewPreferences.MinHeight = 36;
+        AutomationProperties.SetName(_reviewPreferences, "Review recording preferences");
+        ToolTip.SetTip(_reviewPreferences, "Open Capture preferences without applying changes.");
+        _reviewPreferences.Click += (_, _) =>
         {
-            if (ProfileEntry.Describe(recorder).CanEdit)
+            if (ProfileEntry.Describe(_recorder).CanEdit)
             {
                 SelectPage(0);
             }
         };
         var profileBody = new StackPanel { Spacing = 8 };
-        profileBody.Children.Add(profileHeading);
-        profileBody.Children.Add(profileStatus);
-        profileBody.Children.Add(reviewPreferences);
-        profileCard.Child = profileBody;
-        header.Children.Add(profileCard);
+        profileBody.Children.Add(_profileHeading);
+        profileBody.Children.Add(_profileStatus);
+        profileBody.Children.Add(_reviewPreferences);
+        _profileCard.Child = profileBody;
+        header.Children.Add(_profileCard);
         var tabs = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -265,10 +265,10 @@ internal sealed class SettingsPanel : UserControl
         };
         foreach (string name in new[] { "Capture", "Audio", "Controls", "Storage" })
         {
-            int index = navigation.Count;
+            int index = _navigation.Count;
             var button = Ui.Button(name, () =>
                 {
-                    if (ProfileEntry.Describe(recorder).CanEdit)
+                    if (ProfileEntry.Describe(_recorder).CanEdit)
                     {
                         SelectPage(index);
                     }
@@ -278,19 +278,19 @@ internal sealed class SettingsPanel : UserControl
             button.Padding = new Thickness(18, 10);
             button.BorderThickness = new Thickness(1);
             AutomationProperties.SetName(button, name + " settings");
-            navigation.Add(button);
+            _navigation.Add(button);
             tabs.Children.Add(button);
         }
         header.Children.Add(tabs);
-        pages.Add(CapturePage());
-        pages.Add(AudioPage());
-        pages.Add(ControlsPage());
-        pages.Add(StoragePage());
+        _pages.Add(CapturePage());
+        _pages.Add(AudioPage());
+        _pages.Add(ControlsPage());
+        _pages.Add(StoragePage());
         // Status and navigation scroll with the form in short work areas;
         // the title and footer retain their space without shrinking controls.
         var body = new StackPanel();
         body.Children.Add(header);
-        body.Children.Add(page);
+        body.Children.Add(_page);
         var scroll = new ScrollViewer
         {
             Content = body,
@@ -300,21 +300,21 @@ internal sealed class SettingsPanel : UserControl
         Grid.SetRow(scroll, 1);
         root.Children.Add(scroll);
         var footer = new StackPanel { Spacing = 10, Margin = new Thickness(0, 14, 0, 0) };
-        footer.Children.Add(error);
+        footer.Children.Add(_error);
         var footerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
         var info = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        info.Children.Add(estimate);
+        info.Children.Add(_estimate);
         var logs = Ui.Button(
             "Diagnostic logs",
             () =>
             {
                 try
                 {
-                    RecorderHost.OpenFolder(recorder.DataDirectory);
+                    RecorderHost.OpenFolder(_recorder.DataDirectory);
                 }
                 catch (Exception ex)
                 {
-                    error.Text = ex.Message;
+                    _error.Text = ex.Message;
                 }
             });
         logs.Padding = new Thickness(0);
@@ -325,75 +325,75 @@ internal sealed class SettingsPanel : UserControl
         var close = Ui.Button("Close", () => CloseRequested?.Invoke());
         Grid.SetColumn(close, 1);
         footerGrid.Children.Add(close);
-        reset = Ui.Button("Reset edits", ResetEdits);
-        reset.Name = "ResetStorageEdits";
-        reset.HorizontalAlignment = HorizontalAlignment.Left;
-        footer.Children.Insert(0, reset);
-        apply = Ui.Button("Apply changes", primary: true);
-        apply.Name = "ApplySettings";
-        apply.Click += async (_, _) => await ApplyAsync();
-        Grid.SetColumn(apply, 2);
-        footerGrid.Children.Add(apply);
-        repairEngine.Name = "RepairRecordingEngine";
-        recheckEngine.Name = "RecheckRecordingEngine";
-        engineStatus.Name = "RecordingEngineStatus";
-        repairEngine.Click += async (_, _) => await RepairEngineAsync();
-        recheckEngine.Click += async (_, _) => await ProbeAsync();
+        _reset = Ui.Button("Reset edits", ResetEdits);
+        _reset.Name = "ResetStorageEdits";
+        _reset.HorizontalAlignment = HorizontalAlignment.Left;
+        footer.Children.Insert(0, _reset);
+        _apply = Ui.Button("Apply changes", primary: true);
+        _apply.Name = "ApplySettings";
+        _apply.Click += async (_, _) => await ApplyAsync();
+        Grid.SetColumn(_apply, 2);
+        footerGrid.Children.Add(_apply);
+        _repairEngine.Name = "RepairRecordingEngine";
+        _recheckEngine.Name = "RecheckRecordingEngine";
+        _engineStatus.Name = "RecordingEngineStatus";
+        _repairEngine.Click += async (_, _) => await RepairEngineAsync();
+        _recheckEngine.Click += async (_, _) => await ProbeAsync();
         footer.Children.Add(footerGrid);
         Grid.SetRow(footer, 2);
         root.Children.Add(footer);
         Content = root;
-        recording.PropertyChanged += (_, e) =>
+        _recording.PropertyChanged += (_, e) =>
         {
-            if (!updating && e.Property == ToggleButton.IsCheckedProperty && ProfileEntry.Describe(recorder).CanEdit && !recorder.Applying && recorder.ProfileStatus?.RequiresCorrection == false)
+            if (!_updating && e.Property == ToggleButton.IsCheckedProperty && ProfileEntry.Describe(_recorder).CanEdit && !_recorder.Applying && _recorder.ProfileStatus?.RequiresCorrection == false)
             {
-                recorder.Pause(recording.IsChecked != true);
+                _recorder.Pause(_recording.IsChecked != true);
             }
         };
-        minutes.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == NumericUpDown.ValueProperty)
-            {
-                Estimate();
-            }
-        };
-        bitrate.PropertyChanged += (_, e) =>
+        _minutes.PropertyChanged += (_, e) =>
         {
             if (e.Property == NumericUpDown.ValueProperty)
             {
                 Estimate();
             }
         };
-        audio.PropertyChanged += (_, e) =>
+        _bitrate.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == NumericUpDown.ValueProperty)
+            {
+                Estimate();
+            }
+        };
+        _audio.PropertyChanged += (_, e) =>
         {
             if (e.Property == ToggleButton.IsCheckedProperty)
             {
                 UpdateAudioSummary();
             }
         };
-        audioTracks.SelectionChanged += (_, _) => UpdateAudioSummary();
-        captureMode.SelectionChanged += (_, _) =>
+        _audioTracks.SelectionChanged += (_, _) => UpdateAudioSummary();
+        _captureMode.SelectionChanged += (_, _) =>
         {
-            if (captureMode.SelectedIndex != 1)
+            if (_captureMode.SelectedIndex != 1)
             {
                 ClearWindowChoice();
             }
             UpdateSourceSummary();
         };
-        codec.SelectionChanged += (_, _) =>
+        _codec.SelectionChanged += (_, _) =>
         {
-            if (!probing && ProfileEntry.Describe(recorder).CanEdit && codec.SelectedItem is EncoderOption chosen)
+            if (!_probing && ProfileEntry.Describe(_recorder).CanEdit && _codec.SelectedItem is EncoderOption chosen)
             {
-                codecDraft = chosen.Codec;
+                _codecDraft = chosen.Codec;
             }
         };
-        window.SelectionChanged += (_, _) => UpdateSourceSummary();
+        _window.SelectionChanged += (_, _) => UpdateSourceSummary();
         DetachedFromVisualTree += (_, _) => ClearWindowChoice();
-        foreach (var field in new[] { clips, screenshots, cacheFolder, cacheBudget })
+        foreach (var field in new[] { _clips, _screenshots, _cacheFolder, _cacheBudget })
         {
             field.TextChanged += (_, _) =>
             {
-                if (!loadingStorage)
+                if (!_loadingStorage)
                 {
                     ClearStorageErrors();
                     Estimate();
@@ -409,83 +409,83 @@ internal sealed class SettingsPanel : UserControl
     }
     void RefreshMicrophone(bool reset = false)
     {
-        if (microphone == null || recorder is not WorkerRecorder worker)
+        if (_microphone == null || _recorder is not WorkerRecorder worker)
         {
             return;
         }
-        microphone.IsEnabled = !microphoneBusy && !worker.Applying && worker.Microphone != null &&
+        _microphone.IsEnabled = !_microphoneBusy && !worker.Applying && worker.Microphone != null &&
             worker.Phase is not (CapturePhase.Reconnecting or CapturePhase.Unknown);
         var shortcut = worker.Phase is CapturePhase.Reconnecting or CapturePhase.Unknown || worker.Applying
             ? MicrophoneShortcutStatus.Inactive : worker.MicrophoneShortcut;
-        microphoneShortcut.Text = shortcut switch
+        _microphoneShortcut.Text = shortcut switch
         {
             MicrophoneShortcutStatus.Ready => "Alt+F2",
             MicrophoneShortcutStatus.Conflict => "Alt+F2 is assigned to another F10 action.",
             MicrophoneShortcutStatus.Unavailable => "Alt+F2 unavailable. Use the microphone button in Audio.",
             _ => "Alt+F2 · inactive"
         };
-        microphoneShortcut.Foreground = shortcut switch
+        _microphoneShortcut.Foreground = shortcut switch
         {
             MicrophoneShortcutStatus.Ready => Ui.Text,
             MicrophoneShortcutStatus.Inactive => Ui.Muted,
             _ => Ui.Warning
         };
-        AutomationProperties.SetHelpText(microphoneShortcut, microphoneShortcut.Text);
-        microphone.ShortcutReady = shortcut == MicrophoneShortcutStatus.Ready;
+        AutomationProperties.SetHelpText(_microphoneShortcut, _microphoneShortcut.Text);
+        _microphone.ShortcutReady = shortcut == MicrophoneShortcutStatus.Ready;
         if (worker.Microphone != null)
         {
-            microphone.Load(worker.Microphone, worker.MicrophoneDevices ?? [], reset);
+            _microphone.Load(worker.Microphone, worker.MicrophoneDevices ?? [], reset);
         }
-        if (microphoneError != null && error.Text == microphoneError)
+        if (_microphoneError != null && _error.Text == _microphoneError)
         {
-            error.Text = "";
+            _error.Text = "";
         }
-        microphoneError = worker.MicrophoneError;
-        if (microphoneError != null)
+        _microphoneError = worker.MicrophoneError;
+        if (_microphoneError != null)
         {
-            error.Text = microphoneError;
+            _error.Text = _microphoneError;
         }
     }
 
     void LoadDraft(Settings config)
     {
         ClearWindowChoice();
-        onlyNewFootage.IsChecked = config.OnlyNewFootage;
-        minutes.Value = config.ReplayMinutes;
-        bitrate.Value = config.BitrateMbps;
-        display.Value = config.DisplayIndex;
-        fps.SelectedItem = config.FramesPerSecond;
-        selectedExecutable = config.WindowExecutable;
-        selectedClass = config.WindowClass;
-        captureMode.SelectedIndex = config.CaptureMode == "window" ? 1 : 0;
-        codecDraft = config.VideoCodec;
-        playback.Load(config);
-        audioTracks.SelectedIndex = config.AudioTracks == "separate" ? 1 : 0;
+        _onlyNewFootage.IsChecked = config.OnlyNewFootage;
+        _minutes.Value = config.ReplayMinutes;
+        _bitrate.Value = config.BitrateMbps;
+        _display.Value = config.DisplayIndex;
+        _fps.SelectedItem = config.FramesPerSecond;
+        _selectedExecutable = config.WindowExecutable;
+        _selectedClass = config.WindowClass;
+        _captureMode.SelectedIndex = config.CaptureMode == "window" ? 1 : 0;
+        _codecDraft = config.VideoCodec;
+        _playback.Load(config);
+        _audioTracks.SelectedIndex = config.AudioTracks == "separate" ? 1 : 0;
         RefreshMicrophone(reset: true);
-        audio.IsChecked = config.SystemAudio;
-        clips.Text = config.OutputDirectory;
-        screenshots.Text = config.ScreenshotDirectory;
-        loadingStorage = true;
-        cacheFolder.Text = config.ReplayCacheDirectory.Length == 0 ? ReplayCacheLocations.Default(recorder.DataDirectory) : config.ReplayCacheDirectory;
-        cacheBudget.Text = (config.ReplayCacheBudgetBytes / 1_000_000_000m).ToString("0.#########", CultureInfo.CurrentCulture);
-        loadingStorage = false;
-        saveShortcut.Load(config.SaveKey, config.SaveModifiers);
-        overlayShortcut.Load(config.OverlayKey, config.OverlayModifiers);
-        screenshotShortcut.Load(config.ScreenshotKey, config.ScreenshotModifiers);
+        _audio.IsChecked = config.SystemAudio;
+        _clips.Text = config.OutputDirectory;
+        _screenshots.Text = config.ScreenshotDirectory;
+        _loadingStorage = true;
+        _cacheFolder.Text = config.ReplayCacheDirectory.Length == 0 ? ReplayCacheLocations.Default(_recorder.DataDirectory) : config.ReplayCacheDirectory;
+        _cacheBudget.Text = (config.ReplayCacheBudgetBytes / 1_000_000_000m).ToString("0.#########", CultureInfo.CurrentCulture);
+        _loadingStorage = false;
+        _saveShortcut.Load(config.SaveKey, config.SaveModifiers);
+        _overlayShortcut.Load(config.OverlayKey, config.OverlayModifiers);
+        _screenshotShortcut.Load(config.ScreenshotKey, config.ScreenshotModifiers);
     }
     internal async Task EnterAsync()
     {
-        if (loaded)
+        if (_loaded)
         {
             return;
         }
-        loaded = true;
-        if (ProfileEntry.Describe(recorder).AutoCheckEngine)
+        _loaded = true;
+        if (ProfileEntry.Describe(_recorder).AutoCheckEngine)
         {
             await ProbeAsync();
         }
     }
-    bool CanUseCaptureActions() => ProfileEntry.Describe(recorder).CanEdit && recorder.ProfileStatus?.ActivationRequired == false && !recorder.Applying;
+    bool CanUseCaptureActions() => ProfileEntry.Describe(_recorder).CanEdit && _recorder.ProfileStatus?.ActivationRequired == false && !_recorder.Applying;
     static NumericUpDown Number(string name, decimal minimum, decimal maximum) => new()
     {
         Name = name,
@@ -533,96 +533,96 @@ internal sealed class SettingsPanel : UserControl
     StackPanel CapturePage()
     {
         var body = Page("Capture", "Choose replay length, save behavior and recording quality.");
-        Row(body, "Video source", "Record a display or one application window.", captureMode);
-        windowSelection.Children.Add(window);
+        Row(body, "Video source", "Record a display or one application window.", _captureMode);
+        _windowSelection.Children.Add(_window);
         var refresh = Ui.Button("Refresh windows", RefreshWindows);
         refresh.HorizontalAlignment = HorizontalAlignment.Left;
-        windowSelection.Children.Add(refresh);
-        targetPolicy.Name = "WindowCapturePolicy";
-        windowSelection.Children.Add(targetPolicy);
-        body.Children.Add(windowSelection);
-        body.Children.Add(screenshotPolicy);
-        Row(body, "Replay saves", "Start after the last replay saved in this recording session.", onlyNewFootage);
-        body.Children.Add(replayRequests);
-        Row(body, "Replay length", "Last 1–30 minutes; the cache uses disk storage.", minutes);
-        Row(body, "Video codec", "Only encoders that initialize on your GPU are offered.", codec);
-        body.Children.Add(codecStatus);
-        Row(body, "Output frame rate", "Configured FPS for saved video, not a live capture measurement.", fps);
-        Row(body, "Video bitrate", "5–100 Mbps. Higher values need more cache space.", bitrate);
-        Row(body, "Capture display", "−1 selects the primary display; 0–31 are adapter output indices.", display);
-        resolution.Name = "NativeResolutionPolicy";
-        Row(body, "Resolution", "Automatic for the selected capture source.", resolution);
+        _windowSelection.Children.Add(refresh);
+        _targetPolicy.Name = "WindowCapturePolicy";
+        _windowSelection.Children.Add(_targetPolicy);
+        body.Children.Add(_windowSelection);
+        body.Children.Add(_screenshotPolicy);
+        Row(body, "Replay saves", "Start after the last replay saved in this recording session.", _onlyNewFootage);
+        body.Children.Add(_replayRequests);
+        Row(body, "Replay length", "Last 1–30 minutes; the cache uses disk storage.", _minutes);
+        Row(body, "Video codec", "Only encoders that initialize on your GPU are offered.", _codec);
+        body.Children.Add(_codecStatus);
+        Row(body, "Output frame rate", "Configured FPS for saved video, not a live capture measurement.", _fps);
+        Row(body, "Video bitrate", "5–100 Mbps. Higher values need more cache space.", _bitrate);
+        Row(body, "Capture display", "−1 selects the primary display; 0–31 are adapter output indices.", _display);
+        _resolution.Name = "NativeResolutionPolicy";
+        Row(body, "Resolution", "Automatic for the selected capture source.", _resolution);
         return body;
     }
     StackPanel AudioPage()
     {
         var body = Page("Audio", "Apply changes to update recording.");
-        Row(body, "System audio", "Record sound from one playback device.", audio);
-        Row(body, "Playback device", "F10 keeps this device when the Windows default changes.", playback);
-        if (microphone != null)
+        Row(body, "System audio", "Record sound from one playback device.", _audio);
+        Row(body, "Playback device", "F10 keeps this device when the Windows default changes.", _playback);
+        if (_microphone != null)
         {
-            Row(body, "Microphone", "Apply the device selection before enabling it.", microphone);
+            Row(body, "Microphone", "Apply the device selection before enabling it.", _microphone);
         }
-        appliedTracks.Name = "AppliedAudioTracks";
+        _appliedTracks.Name = "AppliedAudioTracks";
         Row(
             body,
             "Audio tracks",
             "Separate tracks put system audio first and the microphone second. The microphone track stays silent when off.",
-            new StackPanel { Spacing = 5, Children = { audioTracks, audioFormat, appliedTracks, trackWarning } });
+            new StackPanel { Spacing = 5, Children = { _audioTracks, _audioFormat, _appliedTracks, _trackWarning } });
         return body;
     }
     StackPanel ControlsPage()
     {
         var body = Page("Controls", "Global shortcuts remain available while another application has focus.");
-        Row(body, "Save replay", "Save the buffered footage as an MP4.", saveShortcut);
-        Row(body, "Open overlay", "Open replay controls over desktop or borderless fullscreen apps.", overlayShortcut);
+        Row(body, "Save replay", "Save the buffered footage as an MP4.", _saveShortcut);
+        Row(body, "Open overlay", "Open replay controls over desktop or borderless fullscreen apps.", _overlayShortcut);
         Row(
             body,
             "Take screenshot",
             "Save a PNG of the applied capture source. Window mode needs a visible, unambiguous target.",
-            screenshotShortcut);
-        if (microphone != null)
+            _screenshotShortcut);
+        if (_microphone != null)
         {
-            microphoneShortcut.Name = "MicrophoneShortcut";
-            Row(body, "Mute or unmute microphone", "Enable the microphone in Audio first.", microphoneShortcut);
+            _microphoneShortcut.Name = "MicrophoneShortcut";
+            Row(body, "Mute or unmute microphone", "Enable the microphone in Audio first.", _microphoneShortcut);
         }
-        body.Children.Add(startup);
-        startup.Margin = new Thickness(0, 24, 0, 0);
+        body.Children.Add(_startup);
+        _startup.Margin = new Thickness(0, 24, 0, 0);
         return body;
     }
     StackPanel StoragePage()
     {
         var body = Page("Storage", "Saved clips and screenshots remain separate from the rolling cache.");
-        StorageFolder(body, "Recordings", clips);
-        StorageFolder(body, "Screenshots", screenshots);
-        StorageFolder(body, "Replay cache", cacheFolder);
+        StorageFolder(body, "Recordings", _clips);
+        StorageFolder(body, "Screenshots", _screenshots);
+        StorageFolder(body, "Replay cache", _cacheFolder);
         var budgetTitle = Ui.Label("Replay cache budget", 14, null, FontWeight.SemiBold);
         budgetTitle.Margin = new Thickness(0, 18, 0, 8);
         body.Children.Add(budgetTitle);
-        AutomationProperties.SetName(cacheBudget, "Replay cache budget in GB");
-        AutomationProperties.SetHelpText(cacheBudget, "Decimal gigabytes. Existing exact byte values are preserved.");
+        AutomationProperties.SetName(_cacheBudget, "Replay cache budget in GB");
+        AutomationProperties.SetHelpText(_cacheBudget, "Decimal gigabytes. Existing exact byte values are preserved.");
         var budgetRow = new Grid { ColumnDefinitions = new ColumnDefinitions("180,Auto"), ColumnSpacing = 10 };
-        cacheBudget.Padding = new Thickness(12, 8);
-        cacheBudget.MinHeight = 40;
-        cacheBudget.CornerRadius = new CornerRadius(8);
-        cacheBudget.Background = new SolidColorBrush(Color.Parse("#262626"));
-        cacheBudget.BorderBrush = new SolidColorBrush(Color.Parse("#686868"));
-        budgetRow.Children.Add(cacheBudget);
+        _cacheBudget.Padding = new Thickness(12, 8);
+        _cacheBudget.MinHeight = 40;
+        _cacheBudget.CornerRadius = new CornerRadius(8);
+        _cacheBudget.Background = new SolidColorBrush(Color.Parse("#262626"));
+        _cacheBudget.BorderBrush = new SolidColorBrush(Color.Parse("#686868"));
+        budgetRow.Children.Add(_cacheBudget);
         var unit = Ui.Label("GB", 14, Ui.Muted);
         unit.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(unit, 1);
         budgetRow.Children.Add(unit);
         body.Children.Add(budgetRow);
-        budgetError.Name = "ReplayCacheBudgetError";
-        body.Children.Add(budgetError);
-        cacheUsage.Name = "ReplayCacheUsage";
-        cacheUsage.Margin = new Thickness(0, 8, 0, 0);
-        body.Children.Add(cacheUsage);
-        outputDemandStatus.Name = "ReplayOutputDemandStatus";
-        outputDemandStatus.Margin = new Thickness(0, 6, 0, 0);
-        outputDemandStatus.TextWrapping = TextWrapping.Wrap;
-        AutomationProperties.SetName(outputDemandStatus, "Replay storage status");
-        body.Children.Add(outputDemandStatus);
+        _budgetError.Name = "ReplayCacheBudgetError";
+        body.Children.Add(_budgetError);
+        _cacheUsage.Name = "ReplayCacheUsage";
+        _cacheUsage.Margin = new Thickness(0, 8, 0, 0);
+        body.Children.Add(_cacheUsage);
+        _outputDemandStatus.Name = "ReplayOutputDemandStatus";
+        _outputDemandStatus.Margin = new Thickness(0, 6, 0, 0);
+        _outputDemandStatus.TextWrapping = TextWrapping.Wrap;
+        AutomationProperties.SetName(_outputDemandStatus, "Replay storage status");
+        body.Children.Add(_outputDemandStatus);
         body.Children.Add(
             Ui.Label(
                 "Changing folders affects future work. Existing recordings, screenshots and retained cache files stay where they are.",
@@ -636,15 +636,15 @@ internal sealed class SettingsPanel : UserControl
                 "F10 uses only its approved, verified recording engine. Repair replaces missing or rejected engine files and preserves your preferences and saved media. An internet connection may be needed.",
                 12,
                 Ui.Muted));
-        body.Children.Add(engineStatus);
+        body.Children.Add(_engineStatus);
         var engineActions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
             Margin = new Thickness(0, 12, 0, 0)
         };
-        engineActions.Children.Add(recheckEngine);
-        engineActions.Children.Add(repairEngine);
+        engineActions.Children.Add(_recheckEngine);
+        engineActions.Children.Add(_repairEngine);
         body.Children.Add(engineActions);
         return body;
     }
@@ -689,7 +689,7 @@ internal sealed class SettingsPanel : UserControl
         grid.Children.Add(browse);
         var message = Ui.Label("", 12, Ui.Warning);
         message.Name = text.Name + "Error";
-        folderErrors[text] = message;
+        _folderErrors[text] = message;
         body.Children.Add(
             new Border
             {
@@ -702,14 +702,14 @@ internal sealed class SettingsPanel : UserControl
         body.Children.Add(message);
         browse.Click += async (_, _) =>
         {
-            if (!ProfileEntry.Describe(recorder).CanEdit || recorder.Applying)
+            if (!ProfileEntry.Describe(_recorder).CanEdit || _recorder.Applying)
             {
                 return;
             }
             try
             {
-                string selected = await selectFolder("Choose " + title.ToLowerInvariant() + " folder", text.Text);
-                if (!ProfileEntry.Describe(recorder).CanEdit || recorder.Applying)
+                string selected = await _selectFolder("Choose " + title.ToLowerInvariant() + " folder", text.Text);
+                if (!ProfileEntry.Describe(_recorder).CanEdit || _recorder.Applying)
                 {
                     return;
                 }
@@ -747,25 +747,25 @@ internal sealed class SettingsPanel : UserControl
     }
     void ClearStorageErrors()
     {
-        foreach (var message in folderErrors.Values)
+        foreach (var message in _folderErrors.Values)
         {
             message.Text = "";
         }
-        budgetError.Text = "";
+        _budgetError.Text = "";
     }
     void ResetEdits()
     {
-        if (!ProfileEntry.Describe(recorder).CanEdit || recorder.Applying)
+        if (!ProfileEntry.Describe(_recorder).CanEdit || _recorder.Applying)
         {
             return;
         }
-        loadingStorage = true;
-        LoadDraft(recorder.Config);
-        startup.IsChecked = WindowsStartup.Enabled;
-        codec.SelectedItem = (codec.ItemsSource as IEnumerable<EncoderOption>)?.FirstOrDefault(item => item.Codec == recorder.Config.VideoCodec);
+        _loadingStorage = true;
+        LoadDraft(_recorder.Config);
+        _startup.IsChecked = WindowsStartup.Enabled;
+        _codec.SelectedItem = (_codec.ItemsSource as IEnumerable<EncoderOption>)?.FirstOrDefault(item => item.Codec == _recorder.Config.VideoCodec);
         ClearStorageErrors();
-        error.Text = "";
-        loadingStorage = false;
+        _error.Text = "";
+        _loadingStorage = false;
         UpdateSourceSummary();
         UpdateAudioSummary();
         UpdateState();
@@ -773,7 +773,7 @@ internal sealed class SettingsPanel : UserControl
     long StorageBudget()
     {
         if (!decimal.TryParse(
-            cacheBudget.Text,
+            _cacheBudget.Text,
             NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
             CultureInfo.CurrentCulture,
             out decimal gb)
@@ -786,11 +786,11 @@ internal sealed class SettingsPanel : UserControl
     public void SelectPage(int index)
     {
         SelectedPage = index;
-        page.Content = pages[index];
-        for (int i = 0; i < navigation.Count; i++)
+        _page.Content = _pages[index];
+        for (int i = 0; i < _navigation.Count; i++)
         {
             bool selected = i == index;
-            var button = navigation[i];
+            var button = _navigation[i];
             button.Background = selected ? Ui.Input : Brushes.Transparent;
             button.Foreground = selected ? Ui.Text : Ui.Muted;
             button.BorderBrush = selected ? Ui.Accent : Brushes.Transparent;
@@ -800,34 +800,34 @@ internal sealed class SettingsPanel : UserControl
     }
     internal async Task ProbeAsync()
     {
-        var entry = ProfileEntry.Describe(recorder);
-        if (!entry.CanEdit || recorder.Applying || recorder.Phase == CapturePhase.Recovering)
+        var entry = ProfileEntry.Describe(_recorder);
+        if (!entry.CanEdit || _recorder.Applying || _recorder.Phase == CapturePhase.Recovering)
         {
-            error.Text = entry.Reason;
+            _error.Text = entry.Reason;
             return;
         }
-        string selected = codecDraft;
-        probing = true;
-        codec.ItemsSource = Array.Empty<EncoderOption>();
-        codec.SelectedItem = null;
-        capabilityContext = null;
-        probeInvalidated = false;
-        string checkingContext = recorder.EngineCapabilityContext;
-        codecStatus.Text = engineStatus.Text = "Checking approved engine and GPU initialization…";
+        string selected = _codecDraft;
+        _probing = true;
+        _codec.ItemsSource = Array.Empty<EncoderOption>();
+        _codec.SelectedItem = null;
+        _capabilityContext = null;
+        _probeInvalidated = false;
+        string checkingContext = _recorder.EngineCapabilityContext;
+        _codecStatus.Text = _engineStatus.Text = "Checking approved engine and GPU initialization…";
         UpdateState();
         try
         {
-            var receipt = await recorder.ProbeMediaAsync();
+            var receipt = await _recorder.ProbeMediaAsync();
             var choices = receipt.Encoders;
             UpdateState();
-            if (probeInvalidated || checkingContext != recorder.EngineCapabilityContext)
+            if (_probeInvalidated || checkingContext != _recorder.EngineCapabilityContext)
             {
                 throw new IOException("Recording engine state changed during the check. Check again.");
             }
-            capabilityContext = recorder.EngineCapabilityContext;
+            _capabilityContext = _recorder.EngineCapabilityContext;
             var savedChoice = choices.FirstOrDefault(c => c.Codec == selected);
-            bool retainUnavailable = selected == recorder.Config.VideoCodec && savedChoice == null && choices.Length > 0 && recorder.ProfileStatus.ActivationRequired && recorder.ProfileStatus.RequiresCorrection && recorder.ProfileStatus.CanWrite
-                && !recorder.ProfileStatus.Issues.Any(i => i.StartsWith("VideoCodec:", StringComparison.Ordinal));
+            bool retainUnavailable = selected == _recorder.Config.VideoCodec && savedChoice == null && choices.Length > 0 && _recorder.ProfileStatus.ActivationRequired && _recorder.ProfileStatus.RequiresCorrection && _recorder.ProfileStatus.CanWrite
+                && !_recorder.ProfileStatus.Issues.Any(i => i.StartsWith("VideoCodec:", StringComparison.Ordinal));
             if (retainUnavailable)
             {
                 savedChoice = new EncoderOption
@@ -836,55 +836,55 @@ internal sealed class SettingsPanel : UserControl
                     Name = selected.Replace("_nvenc", "").ToUpperInvariant() + " · saved preference, unavailable"
                 };
             }
-            codec.ItemsSource = retainUnavailable ? choices.Append(savedChoice).ToArray() : choices;
-            codec.SelectedItem = savedChoice;
-            codecStatus.Text = choices.Length > 0 ? "Initialized: " + string.Join(" / ", choices.Select(c => c.Codec.Replace("_nvenc", "").ToUpperInvariant())) + ". Generated 256×256 frame at 30 FPS; other capture settings require their own checks." : "No GPU encoder initialized. Check the NVIDIA driver, then check again.";
+            _codec.ItemsSource = retainUnavailable ? choices.Append(savedChoice).ToArray() : choices;
+            _codec.SelectedItem = savedChoice;
+            _codecStatus.Text = choices.Length > 0 ? "Initialized: " + string.Join(" / ", choices.Select(c => c.Codec.Replace("_nvenc", "").ToUpperInvariant())) + ". Generated 256×256 frame at 30 FPS; other capture settings require their own checks." : "No GPU encoder initialized. Check the NVIDIA driver, then check again.";
             if (retainUnavailable)
             {
-                codecStatus.Text += " Corrections keep your unavailable saved codec; replay remains paused until you explicitly resume.";
+                _codecStatus.Text += " Corrections keep your unavailable saved codec; replay remains paused until you explicitly resume.";
             }
-            else if (choices.Length > 0 && codec.SelectedItem == null)
+            else if (choices.Length > 0 && _codec.SelectedItem == null)
             {
-                codecStatus.Text += " Your " + selected.Replace("_nvenc", "").ToUpperInvariant() + " choice is unavailable. Check again or explicitly choose another codec.";
+                _codecStatus.Text += " Your " + selected.Replace("_nvenc", "").ToUpperInvariant() + " choice is unavailable. Check again or explicitly choose another codec.";
             }
-            engineStatus.Text = "Approved engine " + receipt.PackageVersion + " verified at " + receipt.CheckedUtc + ". " + codecStatus.Text;
+            _engineStatus.Text = "Approved engine " + receipt.PackageVersion + " verified at " + receipt.CheckedUtc + ". " + _codecStatus.Text;
         }
         catch (Exception ex)
         {
-            codec.ItemsSource = Array.Empty<EncoderOption>();
-            codec.SelectedItem = null;
-            codecStatus.Text = engineStatus.Text = ex.Message;
+            _codec.ItemsSource = Array.Empty<EncoderOption>();
+            _codec.SelectedItem = null;
+            _codecStatus.Text = _engineStatus.Text = ex.Message;
         }
         finally
         {
-            probing = false;
+            _probing = false;
             UpdateState();
         }
     }
     internal async Task RepairEngineAsync()
     {
-        if (probing || recorder.Applying || !ProfileEntry.Describe(recorder).CanEdit || recorder.Phase == CapturePhase.Recovering)
+        if (_probing || _recorder.Applying || !ProfileEntry.Describe(_recorder).CanEdit || _recorder.Phase == CapturePhase.Recovering)
         {
             return;
         }
-        probing = true;
-        codec.ItemsSource = Array.Empty<EncoderOption>();
-        codec.SelectedItem = null;
-        codecStatus.Text = engineStatus.Text = "Repairing recording engine…";
-        error.Text = "";
+        _probing = true;
+        _codec.ItemsSource = Array.Empty<EncoderOption>();
+        _codec.SelectedItem = null;
+        _codecStatus.Text = _engineStatus.Text = "Repairing recording engine…";
+        _error.Text = "";
         UpdateState();
         try
         {
-            await recorder.RepairMediaAsync();
+            await _recorder.RepairMediaAsync();
             await ProbeAsync();
         }
         catch (Exception ex)
         {
-            error.Text = codecStatus.Text = engineStatus.Text = ex.Message;
+            _error.Text = _codecStatus.Text = _engineStatus.Text = ex.Message;
         }
         finally
         {
-            probing = false;
+            _probing = false;
             UpdateState();
         }
     }
@@ -892,72 +892,72 @@ internal sealed class SettingsPanel : UserControl
     {
         RefreshMicrophone();
         UpdateAppliedTracks();
-        if (probing && (!ProfileEntry.Describe(recorder).CanEdit || recorder.Applying || recorder.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown))
+        if (_probing && (!ProfileEntry.Describe(_recorder).CanEdit || _recorder.Applying || _recorder.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown))
         {
-            probeInvalidated = true;
+            _probeInvalidated = true;
         }
-        if (!probing && capabilityContext != null && (capabilityContext != recorder.EngineCapabilityContext || recorder.Applying || recorder.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown))
+        if (!_probing && _capabilityContext != null && (_capabilityContext != _recorder.EngineCapabilityContext || _recorder.Applying || _recorder.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown))
         {
-            capabilityContext = null;
-            codec.ItemsSource = Array.Empty<EncoderOption>();
-            codec.SelectedItem = null;
-            codecStatus.Text = engineStatus.Text = "Recording engine state changed. Check again before choosing a codec.";
+            _capabilityContext = null;
+            _codec.ItemsSource = Array.Empty<EncoderOption>();
+            _codec.SelectedItem = null;
+            _codecStatus.Text = _engineStatus.Text = "Recording engine state changed. Check again before choosing a codec.";
         }
-        updating = true;
-        recording.IsChecked = !recorder.Paused;
-        updating = false;
-        var entry = ProfileEntry.Describe(recorder);
-        if (!hasProfileDraft && entry.CanEdit)
+        _updating = true;
+        _recording.IsChecked = !_recorder.Paused;
+        _updating = false;
+        var entry = ProfileEntry.Describe(_recorder);
+        if (!_hasProfileDraft && entry.CanEdit)
         {
-            LoadDraft(recorder.Config);
-            hasProfileDraft = true;
+            LoadDraft(_recorder.Config);
+            _hasProfileDraft = true;
             UpdateSourceSummary();
             UpdateAudioSummary();
         }
         if (entry.Kind != ProfileEntryKind.Unavailable)
         {
-            lastProfileHeading = entry.Heading;
+            _lastProfileHeading = entry.Heading;
         }
-        profileHeading.Text = entry.Kind == ProfileEntryKind.Unavailable ? lastProfileHeading ?? entry.Heading : entry.Heading;
-        profileStatus.Text = entry.Reason;
-        profileStatus.IsVisible = true;
-        profileCard.IsVisible = entry.AttentionVisible;
-        reviewPreferences.IsVisible = entry.CanEdit;
-        reviewPreferences.IsEnabled = entry.CanEdit;
-        page.IsVisible = entry.CanEdit;
-        foreach (var button in navigation)
+        _profileHeading.Text = entry.Kind == ProfileEntryKind.Unavailable ? _lastProfileHeading ?? entry.Heading : entry.Heading;
+        _profileStatus.Text = entry.Reason;
+        _profileStatus.IsVisible = true;
+        _profileCard.IsVisible = entry.AttentionVisible;
+        _reviewPreferences.IsVisible = entry.CanEdit;
+        _reviewPreferences.IsEnabled = entry.CanEdit;
+        _page.IsVisible = entry.CanEdit;
+        foreach (var button in _navigation)
         {
             button.IsEnabled = entry.CanEdit;
         }
-        var status = Ui.DescribeReplay(recorder);
-        state.Text = entry.CanEdit ? status.Heading : "Recording status unavailable";
-        state.Foreground = entry.CanEdit && status.Healthy && recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
-        stateDetail.Text = entry.CanEdit ? status.Detail : "Recording readiness cannot be confirmed while this profile needs attention.";
+        var status = Ui.DescribeReplay(_recorder);
+        _state.Text = entry.CanEdit ? status.Heading : "Recording status unavailable";
+        _state.Foreground = entry.CanEdit && status.Healthy && _recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
+        _stateDetail.Text = entry.CanEdit ? status.Detail : "Recording readiness cannot be confirmed while this profile needs attention.";
         if (entry.CanEdit && (status.Healthy || status.Paused))
         {
-            var playbackMetrics = recorder.Metrics;
+            var playbackMetrics = _recorder.Metrics;
             if (playbackMetrics?.PlaybackFormatMismatch == true)
             {
-                stateDetail.Text += " Playback format incompatible. " + (status.Paused
+                _stateDetail.Text += " Playback format incompatible. " + (status.Paused
                     ? "Choose a supported format before resuming."
                     : "Recording uses silence for system audio. Retrying the selected device.");
             }
             else if (playbackMetrics?.PlaybackUnavailable == true)
             {
-                stateDetail.Text += " Playback device unavailable. " + (status.Paused
+                _stateDetail.Text += " Playback device unavailable. " + (status.Paused
                     ? "Check your device before resuming."
                     : "Recording continues with silence for system audio.");
             }
         }
-        var requests = recorder.ReplayRequests;
-        if (!requests.SequenceEqual(shownRequests))
+        var requests = _recorder.ReplayRequests;
+        if (!requests.SequenceEqual(_shownRequests))
         {
-            shownRequests = requests;
-            replayRequests.Children.Clear();
+            _shownRequests = requests;
+            _replayRequests.Children.Clear();
             if (requests.Length > 0)
             {
                 int waiting = requests.Count(r => r.State == "Queued");
-                replayRequests.Children.Add(Ui.Label($"{waiting} of {ReplayCache.WaitingCapacity} waiting", 13, Ui.Muted));
+                _replayRequests.Children.Add(Ui.Label($"{waiting} of {ReplayCache.WaitingCapacity} waiting", 13, Ui.Muted));
             }
             foreach (var request in requests)
             {
@@ -974,26 +974,26 @@ internal sealed class SettingsPanel : UserControl
                     cancel.CornerRadius = new CornerRadius(6);
                     cancel.Padding = new Thickness(10, 4);
                     cancel.MinHeight = 28;
-                    cancel.IsEnabled = !pendingCancels.Contains(request.RequestId);
+                    cancel.IsEnabled = !_pendingCancels.Contains(request.RequestId);
                     AutomationProperties.SetName(cancel, $"Cancel {request.State.ToLowerInvariant()} replay requested at {when}");
                     cancel.Click += async (_, _) =>
                     {
-                        if (!pendingCancels.Add(request.RequestId))
+                        if (!_pendingCancels.Add(request.RequestId))
                         {
                             return;
                         }
                         cancel.IsEnabled = false;
                         try
                         {
-                            await recorder.CancelReplayAsync(request.RequestId);
+                            await _recorder.CancelReplayAsync(request.RequestId);
                         }
                         catch (Exception ex)
                         {
-                            error.Text = $"Could not confirm cancellation for {when}. {ex.Message}";
+                            _error.Text = $"Could not confirm cancellation for {when}. {ex.Message}";
                         }
                         finally
                         {
-                            pendingCancels.Remove(request.RequestId);
+                            _pendingCancels.Remove(request.RequestId);
                             UpdateCancelButtons();
                         }
                     };
@@ -1001,30 +1001,30 @@ internal sealed class SettingsPanel : UserControl
                     Grid.SetColumn(cancel, 1);
                     row.Children.Add(cancel);
                 }
-                replayRequests.Children.Add(row);
+                _replayRequests.Children.Add(row);
             }
         }
-        quickSave.IsEnabled = status.CanSave && CanUseCaptureActions();
-        quickScreenshot.IsEnabled = CanUseCaptureActions() && !recorder.ScreenshotInProgress;
-        apply.IsEnabled = entry.CanEdit && !probing && codec.SelectedItem != null && !recorder.Applying;
-        codec.IsEnabled = entry.CanEdit && !probing && !recorder.Applying;
-        recheckEngine.IsEnabled = repairEngine.IsEnabled = entry.CanEdit && !probing && !recorder.Applying && recorder.Phase != CapturePhase.Recovering;
-        repairEngine.Content = recorder.Applying ? "Working…" : "Repair recording engine";
-        apply.Content = recorder.Applying ? "Applying…" : "Apply changes";
-        recording.IsEnabled = entry.CanEdit && !recorder.Applying && recorder.ProfileStatus?.RequiresCorrection == false;
-        if (reset != null)
+        _quickSave.IsEnabled = status.CanSave && CanUseCaptureActions();
+        _quickScreenshot.IsEnabled = CanUseCaptureActions() && !_recorder.ScreenshotInProgress;
+        _apply.IsEnabled = entry.CanEdit && !_probing && _codec.SelectedItem != null && !_recorder.Applying;
+        _codec.IsEnabled = entry.CanEdit && !_probing && !_recorder.Applying;
+        _recheckEngine.IsEnabled = _repairEngine.IsEnabled = entry.CanEdit && !_probing && !_recorder.Applying && _recorder.Phase != CapturePhase.Recovering;
+        _repairEngine.Content = _recorder.Applying ? "Working…" : "Repair recording engine";
+        _apply.Content = _recorder.Applying ? "Applying…" : "Apply changes";
+        _recording.IsEnabled = entry.CanEdit && !_recorder.Applying && _recorder.ProfileStatus?.RequiresCorrection == false;
+        if (_reset != null)
         {
-            reset.IsEnabled = entry.CanEdit && !recorder.Applying;
+            _reset.IsEnabled = entry.CanEdit && !_recorder.Applying;
         }
-        var metrics = recorder.Metrics;
-        if (cacheUsage != null)
+        var metrics = _recorder.Metrics;
+        if (_cacheUsage != null)
         {
             bool cacheKnown = metrics?.CacheBytes >= 0 && !string.IsNullOrEmpty(metrics.CacheBytesObservedUtc);
-            cacheUsage.Text = cacheKnown ? "Cache used (last checked): " + (metrics.CacheBytes / 1_000_000_000m).ToString("0.###", CultureInfo.CurrentCulture) + " GB" : "Cache used: unavailable";
-            ToolTip.SetTip(cacheUsage, cacheKnown ? "Last checked: " + metrics.CacheBytesObservedUtc : null);
+            _cacheUsage.Text = cacheKnown ? "Cache used (last checked): " + (metrics.CacheBytes / 1_000_000_000m).ToString("0.###", CultureInfo.CurrentCulture) + " GB" : "Cache used: unavailable";
+            ToolTip.SetTip(_cacheUsage, cacheKnown ? "Last checked: " + metrics.CacheBytesObservedUtc : null);
         }
-        bool known = metrics != null && recorder.Phase is not (CapturePhase.Unknown or CapturePhase.Reconnecting);
-        outputDemandStatus.Text = !known ? "Replay output estimate: unavailable." : metrics.ReplayOutputDemandKind switch
+        bool known = metrics != null && _recorder.Phase is not (CapturePhase.Unknown or CapturePhase.Reconnecting);
+        _outputDemandStatus.Text = !known ? "Replay output estimate: unavailable." : metrics.ReplayOutputDemandKind switch
         {
             "CalibratedEstimate" => "Replay output estimate: calibrated for the last replay selection.",
             "SourceBound" => "Replay output estimate: verified for the last replay selection.",
@@ -1032,32 +1032,32 @@ internal sealed class SettingsPanel : UserControl
         };
         if (known && !string.IsNullOrEmpty(metrics.ReplayStorageError))
         {
-            outputDemandStatus.Text += Environment.NewLine + metrics.ReplayStorageError;
+            _outputDemandStatus.Text += Environment.NewLine + metrics.ReplayStorageError;
         }
         if (known && metrics.ReplayStorageSafetyHeld)
         {
-            outputDemandStatus.Text += Environment.NewLine + "Recording stopped for storage. " + metrics.ReplayStorageSafetyReason
+            _outputDemandStatus.Text += Environment.NewLine + "Recording stopped for storage. " + metrics.ReplayStorageSafetyReason
             + " Use Resume after the storage checks pass.";
         }
         else if (known && metrics.ReplayStorageSafetyWarning)
         {
-            outputDemandStatus.Text += Environment.NewLine + "Low storage. " + metrics.ReplayStorageSafetyReason;
+            _outputDemandStatus.Text += Environment.NewLine + "Low storage. " + metrics.ReplayStorageSafetyReason;
         }
         else if (known && metrics.ReplayStorageSafetyKind == "Unmeasured")
         {
-            outputDemandStatus.Text += Environment.NewLine + "Capture growth: unmeasured.";
+            _outputDemandStatus.Text += Environment.NewLine + "Capture growth: unmeasured.";
         }
-        outputDemandStatus.Foreground = known && (!string.IsNullOrEmpty(metrics.ReplayStorageError)
+        _outputDemandStatus.Foreground = known && (!string.IsNullOrEmpty(metrics.ReplayStorageError)
             || metrics.ReplayStorageSafetyHeld || metrics.ReplayStorageSafetyWarning) ? Ui.Warning : Ui.Muted;
     }
     internal void ClearWindowChoice()
     {
-        window.ItemsSource = null;
-        foreach (var item in windowChoices)
+        _window.ItemsSource = null;
+        foreach (var item in _windowChoices)
         {
             item.Dispose();
         }
-        windowChoices.Clear();
+        _windowChoices.Clear();
     }
 
     internal void LoadWindowChoices(IEnumerable<WindowCaptureChoice> choices)
@@ -1065,15 +1065,15 @@ internal sealed class SettingsPanel : UserControl
         ClearWindowChoice();
         foreach (var choice in choices)
         {
-            windowChoices.Add(new WindowPickerItem(choice));
+            _windowChoices.Add(new WindowPickerItem(choice));
         }
-        window.ItemsSource = windowChoices;
+        _window.ItemsSource = _windowChoices;
         UpdateSourceSummary();
     }
 
     void RefreshWindows()
     {
-        if (!ProfileEntry.Describe(recorder).CanEdit)
+        if (!ProfileEntry.Describe(_recorder).CanEdit)
         {
             return;
         }
@@ -1084,53 +1084,53 @@ internal sealed class SettingsPanel : UserControl
         catch (Exception ex)
         {
             ClearWindowChoice();
-            error.Text = "Windows could not be listed: " + ex.Message;
+            _error.Text = "Windows could not be listed: " + ex.Message;
         }
     }
     void UpdateSourceSummary()
     {
-        bool selectedWindow = captureMode.SelectedIndex == 1;
-        display.IsEnabled = !selectedWindow;
-        windowSelection.IsVisible = selectedWindow;
-        resolution.Text = selectedWindow ? "Initial client area · fit on resize" : "Native · no resizing";
-        targetPolicy.Text = window.SelectedItem is WindowPickerItem ? "Apply to record only this window. Restoring it starts a fresh buffer."
-            : string.IsNullOrEmpty(selectedExecutable) ? "Choose a window and apply changes. F10 will never switch to the desktop."
-            : "Saved app · " + Path.GetFileNameWithoutExtension(selectedExecutable) + ". Choose a window again after it closes or the recorder restarts.";
-        screenshotPolicy.Text = selectedWindow ? "Experimental window capture. System audio includes all sound on the selected playback device."
+        bool selectedWindow = _captureMode.SelectedIndex == 1;
+        _display.IsEnabled = !selectedWindow;
+        _windowSelection.IsVisible = selectedWindow;
+        _resolution.Text = selectedWindow ? "Initial client area · fit on resize" : "Native · no resizing";
+        _targetPolicy.Text = _window.SelectedItem is WindowPickerItem ? "Apply to record only this window. Restoring it starts a fresh buffer."
+            : string.IsNullOrEmpty(_selectedExecutable) ? "Choose a window and apply changes. F10 will never switch to the desktop."
+            : "Saved app · " + Path.GetFileNameWithoutExtension(_selectedExecutable) + ". Choose a window again after it closes or the recorder restarts.";
+        _screenshotPolicy.Text = selectedWindow ? "Experimental window capture. System audio includes all sound on the selected playback device."
             : "Monitor capture can interrupt NVIDIA Instant Replay when F10 controls are shown on this PC.";
     }
     void UpdateAudioSummary()
     {
-        bool enabled = audio.IsChecked == true;
-        audioTracks.IsEnabled = enabled && recorder is WorkerRecorder;
-        trackWarning.IsVisible = enabled && audioTracks.SelectedIndex == 1;
-        audioFormat.Text = !enabled ? "Off · no audio track" : "AAC · stereo · 48 kHz · 192 kbps" +
-            (audioTracks.SelectedIndex == 1 ? " per track" : "");
-        playback.Enable(enabled);
+        bool enabled = _audio.IsChecked == true;
+        _audioTracks.IsEnabled = enabled && _recorder is WorkerRecorder;
+        _trackWarning.IsVisible = enabled && _audioTracks.SelectedIndex == 1;
+        _audioFormat.Text = !enabled ? "Off · no audio track" : "AAC · stereo · 48 kHz · 192 kbps" +
+            (_audioTracks.SelectedIndex == 1 ? " per track" : "");
+        _playback.Enable(enabled);
         Estimate();
     }
     void UpdateAppliedTracks()
     {
-        var saved = recorder.Config;
-        appliedTracks.Text = !ProfileEntry.HasUsableConfig(saved) ? "No applied profile" :
+        var saved = _recorder.Config;
+        _appliedTracks.Text = !ProfileEntry.HasUsableConfig(saved) ? "No applied profile" :
             !saved.SystemAudio ? "Applied · no audio track" : saved.AudioTracks == "separate"
                 ? "Applied · two separate tracks" : "Applied · one mixed track";
     }
     void Estimate()
     {
-        decimal audioMbps = audio.IsChecked != true ? 0 : audioTracks.SelectedIndex == 1 ? 0.384m : 0.192m;
-        decimal megabytes = ((minutes.Value ?? 5) * 60 + 10) * ((bitrate.Value ?? 20) + audioMbps) / 8;
-        estimate.Text = "Estimated cache ≈ " + megabytes.ToString("0") + " MB";
+        decimal audioMbps = _audio.IsChecked != true ? 0 : _audioTracks.SelectedIndex == 1 ? 0.384m : 0.192m;
+        decimal megabytes = ((_minutes.Value ?? 5) * 60 + 10) * ((_bitrate.Value ?? 20) + audioMbps) / 8;
+        _estimate.Text = "Estimated cache ≈ " + megabytes.ToString("0") + " MB";
     }
     void UpdateCancelButtons()
     {
-        foreach (var row in replayRequests.Children.OfType<Grid>())
+        foreach (var row in _replayRequests.Children.OfType<Grid>())
         {
             foreach (var button in row.Children.OfType<Button>())
             {
                 if (button.Tag is Guid id)
                 {
-                    button.IsEnabled = !pendingCancels.Contains(id);
+                    button.IsEnabled = !_pendingCancels.Contains(id);
                 }
             }
         }
@@ -1138,20 +1138,20 @@ internal sealed class SettingsPanel : UserControl
 
     internal async Task<bool> ApplyAsync()
     {
-        var entry = ProfileEntry.Describe(recorder);
-        if (!entry.CanEdit || recorder.Applying)
+        var entry = ProfileEntry.Describe(_recorder);
+        if (!entry.CanEdit || _recorder.Applying)
         {
-            error.Text = entry.Reason;
+            _error.Text = entry.Reason;
             return false;
         }
         try
         {
-            if (probing || codec.SelectedItem is not EncoderOption chosen)
+            if (_probing || _codec.SelectedItem is not EncoderOption chosen)
             {
                 throw new InvalidOperationException("Wait for an available GPU encoder.");
             }
             ClearStorageErrors();
-            foreach (var field in new[] { clips, screenshots, cacheFolder })
+            foreach (var field in new[] { _clips, _screenshots, _cacheFolder })
             {
                 try
                 {
@@ -1159,7 +1159,7 @@ internal sealed class SettingsPanel : UserControl
                 }
                 catch (Exception ex)
                 {
-                    folderErrors[field].Text = ex.Message;
+                    _folderErrors[field].Text = ex.Message;
                     throw;
                 }
             }
@@ -1170,75 +1170,75 @@ internal sealed class SettingsPanel : UserControl
             }
             catch (Exception ex)
             {
-                budgetError.Text = ex.Message;
+                _budgetError.Text = ex.Message;
                 throw;
             }
             var next = new Settings
             {
-                CaptureMode = captureMode.SelectedIndex == 1 ? "window" : "monitor",
-                WindowExecutable = selectedExecutable,
-                WindowClass = selectedClass,
-                ReplayMinutes = (int)(minutes.Value ?? 5),
-                OnlyNewFootage = onlyNewFootage.IsChecked == true,
-                BitrateMbps = (int)(bitrate.Value ?? 20),
-                DisplayIndex = (int)(display.Value ?? -1),
-                FramesPerSecond = (int)fps.SelectedItem,
+                CaptureMode = _captureMode.SelectedIndex == 1 ? "window" : "monitor",
+                WindowExecutable = _selectedExecutable,
+                WindowClass = _selectedClass,
+                ReplayMinutes = (int)(_minutes.Value ?? 5),
+                OnlyNewFootage = _onlyNewFootage.IsChecked == true,
+                BitrateMbps = (int)(_bitrate.Value ?? 20),
+                DisplayIndex = (int)(_display.Value ?? -1),
+                FramesPerSecond = (int)_fps.SelectedItem,
                 VideoCodec = chosen.Codec,
-                SystemAudio = audio.IsChecked == true,
-                OutputDirectory = clips.Text,
-                ScreenshotDirectory = screenshots.Text,
-                SaveKey = saveShortcut.Key,
-                SaveModifiers = saveShortcut.Modifiers,
-                OverlayKey = overlayShortcut.Key,
-                OverlayModifiers = overlayShortcut.Modifiers,
-                ScreenshotKey = screenshotShortcut.Key,
-                ScreenshotModifiers = screenshotShortcut.Modifiers
+                SystemAudio = _audio.IsChecked == true,
+                OutputDirectory = _clips.Text,
+                ScreenshotDirectory = _screenshots.Text,
+                SaveKey = _saveShortcut.Key,
+                SaveModifiers = _saveShortcut.Modifiers,
+                OverlayKey = _overlayShortcut.Key,
+                OverlayModifiers = _overlayShortcut.Modifiers,
+                ScreenshotKey = _screenshotShortcut.Key,
+                ScreenshotModifiers = _screenshotShortcut.Modifiers
             };
-            playback.Store(next);
-            next.AudioTracks = audioTracks.SelectedIndex == 1 ? "separate" : "mixed";
-            MicrophoneChoice.From(recorder.Config, recorder.ProfileStatus.RequiresCorrection).Store(next);
+            _playback.Store(next);
+            next.AudioTracks = _audioTracks.SelectedIndex == 1 ? "separate" : "mixed";
+            MicrophoneChoice.From(_recorder.Config, _recorder.ProfileStatus.RequiresCorrection).Store(next);
             next.ReplayCacheBudgetBytes = budget;
             next.ReplayCacheDirectory = string.Equals(
-                Path.TrimEndingDirectorySeparator(Path.GetFullPath(cacheFolder.Text)),
-                Path.TrimEndingDirectorySeparator(ReplayCacheLocations.Default(recorder.DataDirectory)),
-                StringComparison.OrdinalIgnoreCase) ? "" : cacheFolder.Text;
-            if ((minutes.Value ?? 5) * 60m * (bitrate.Value ?? 20) * 1_000_000 / 8 > budget)
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(_cacheFolder.Text)),
+                Path.TrimEndingDirectorySeparator(ReplayCacheLocations.Default(_recorder.DataDirectory)),
+                StringComparison.OrdinalIgnoreCase) ? "" : _cacheFolder.Text;
+            if ((_minutes.Value ?? 5) * 60m * (_bitrate.Value ?? 20) * 1_000_000 / 8 > budget)
             {
-                budgetError.Text = "This budget cannot hold even the selected video history. Increase it or change replay length/bitrate.";
-                throw new ArgumentException(budgetError.Text);
+                _budgetError.Text = "This budget cannot hold even the selected video history. Increase it or change replay length/bitrate.";
+                throw new ArgumentException(_budgetError.Text);
             }
             WindowSelection selection = null;
-            if (next.CaptureMode == "window" && window.SelectedItem is WindowPickerItem item)
+            if (next.CaptureMode == "window" && _window.SelectedItem is WindowPickerItem item)
             {
                 selection = item.Selection;
                 next.WindowExecutable = item.Choice.Executable;
                 next.WindowClass = item.Choice.ClassName;
             }
-            else if (next.CaptureMode == "window" && recorder.Config.CaptureMode != "window")
+            else if (next.CaptureMode == "window" && _recorder.Config.CaptureMode != "window")
             {
                 throw new IOException("Refresh windows and choose a window before applying.");
             }
             next.Validate();
-            error.Text = "";
+            _error.Text = "";
             CaptureVisibility.Configure(null);
-            if (microphone?.Pending == true && recorder is WorkerRecorder worker)
+            if (_microphone?.Pending == true && _recorder is WorkerRecorder worker)
             {
-                if (microphoneBusy || !microphone.IsEnabled || selection != null)
+                if (_microphoneBusy || !_microphone.IsEnabled || selection != null)
                 {
                     throw new InvalidOperationException("Check the microphone selection before applying.");
                 }
-                next.MicrophoneEndpointId = microphone.SelectedId;
-                await worker.ApplyMicrophoneAsync(next, startup.IsChecked == true, microphone.Revision);
+                next.MicrophoneEndpointId = _microphone.SelectedId;
+                await worker.ApplyMicrophoneAsync(next, _startup.IsChecked == true, _microphone.Revision);
                 MicrophoneChoice.From(worker.Config).Store(next);
                 RefreshMicrophone(reset: true);
             }
             else
             {
-                await recorder.ApplyAsync(next, startup.IsChecked == true, selection);
+                await _recorder.ApplyAsync(next, _startup.IsChecked == true, selection);
             }
-            CaptureVisibility.Configure(recorder.Config, recorder.CaptureModeKnown);
-            selectedExecutable = next.WindowExecutable;
-            selectedClass = next.WindowClass;
+            CaptureVisibility.Configure(_recorder.Config, _recorder.CaptureModeKnown);
+            _selectedExecutable = next.WindowExecutable;
+            _selectedClass = next.WindowClass;
             ClearWindowChoice();
             UpdateSourceSummary();
             Submitted = next;
@@ -1247,15 +1247,15 @@ internal sealed class SettingsPanel : UserControl
         }
         catch (Exception ex)
         {
-            CaptureVisibility.Configure(recorder.Config, recorder.CaptureModeKnown);
-            error.Text = ex.Message;
+            CaptureVisibility.Configure(_recorder.Config, _recorder.CaptureModeKnown);
+            _error.Text = ex.Message;
             if (ex.Message.Contains("budget", StringComparison.OrdinalIgnoreCase))
             {
-                budgetError.Text = ex.Message;
+                _budgetError.Text = ex.Message;
             }
             else if (ex.Message.Contains("cache", StringComparison.OrdinalIgnoreCase))
             {
-                folderErrors[cacheFolder].Text = ex.Message;
+                _folderErrors[_cacheFolder].Text = ex.Message;
             }
             return false;
         }
@@ -1264,36 +1264,36 @@ internal sealed class SettingsPanel : UserControl
 
 internal sealed class ShortcutEditor : StackPanel
 {
-    readonly ComboBox key;
-    readonly CheckBox ctrl, alt, shift;
-    readonly bool letters;
-    public int Key => key.SelectedIndex < 12 ? 112 + key.SelectedIndex : 65 + key.SelectedIndex - 12;
-    public int Modifiers => (ctrl.IsChecked == true ? 2 : 0) | (alt.IsChecked == true ? 1 : 0) | (shift.IsChecked == true ? 4 : 0);
+    readonly ComboBox _key;
+    readonly CheckBox _ctrl, _alt, _shift;
+    readonly bool _letters;
+    public int Key => _key.SelectedIndex < 12 ? 112 + _key.SelectedIndex : 65 + _key.SelectedIndex - 12;
+    public int Modifiers => (_ctrl.IsChecked == true ? 2 : 0) | (_alt.IsChecked == true ? 1 : 0) | (_shift.IsChecked == true ? 4 : 0);
     public ShortcutEditor(string name, bool allowLetters)
     {
-        letters = allowLetters;
+        _letters = allowLetters;
         Spacing = 7;
-        key = new ComboBox
+        _key = new ComboBox
         {
             Name = name + "Key",
             HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = Enumerable.Range(1, 12).Select(i => "F" + i).Concat(allowLetters ? Enumerable.Range(65, 26).Select(i => ((char)i).ToString()) : []).ToArray()
         };
-        Children.Add(key);
+        Children.Add(_key);
         var modifiers = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        ctrl = new CheckBox { Content = "Ctrl", Name = name + "Ctrl" };
-        alt = new CheckBox { Content = "Alt", Name = name + "Alt" };
-        shift = new CheckBox { Content = "Shift", Name = name + "Shift" };
-        modifiers.Children.Add(ctrl);
-        modifiers.Children.Add(alt);
-        modifiers.Children.Add(shift);
+        _ctrl = new CheckBox { Content = "Ctrl", Name = name + "Ctrl" };
+        _alt = new CheckBox { Content = "Alt", Name = name + "Alt" };
+        _shift = new CheckBox { Content = "Shift", Name = name + "Shift" };
+        modifiers.Children.Add(_ctrl);
+        modifiers.Children.Add(_alt);
+        modifiers.Children.Add(_shift);
         Children.Add(modifiers);
     }
     public void Load(int virtualKey, int modifiers)
     {
-        key.SelectedIndex = virtualKey >= 112 ? virtualKey - 112 : letters ? virtualKey - 65 + 12 : 0;
-        ctrl.IsChecked = (modifiers & 2) != 0;
-        alt.IsChecked = (modifiers & 1) != 0;
-        shift.IsChecked = (modifiers & 4) != 0;
+        _key.SelectedIndex = virtualKey >= 112 ? virtualKey - 112 : _letters ? virtualKey - 65 + 12 : 0;
+        _ctrl.IsChecked = (modifiers & 2) != 0;
+        _alt.IsChecked = (modifiers & 1) != 0;
+        _shift.IsChecked = (modifiers & 4) != 0;
     }
 }

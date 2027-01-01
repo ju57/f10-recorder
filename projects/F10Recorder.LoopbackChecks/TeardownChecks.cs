@@ -16,7 +16,7 @@ public sealed partial class LoopbackAudio
         {
             if (fault == "throw")
             {
-                stopReported = 0; // Exercise the exception independently of HRESULT suppression.
+                s_stopReported = 0; // Exercise the exception independently of HRESULT suppression.
             }
             CheckEndpointCleanup(fault, true);
             CheckEndpointCleanup(fault, false);
@@ -84,7 +84,7 @@ public sealed partial class LoopbackAudio
         finally
         {
             output.Resume.Set();
-            Require(audio.worker.Join(3000) && audio.ProducerAbsent, "Writer did not exit.");
+            Require(audio._worker.Join(3000) && audio.ProducerAbsent, "Writer did not exit.");
             Require(output.CanWrite == fail, "Writer exit changed stream ownership.");
             if (output.CanWrite)
             {
@@ -142,7 +142,7 @@ public sealed partial class LoopbackAudio
         try
         {
             audio.Start(output, s_endpoint.Clock);
-            Require(audio.worker.Join(5000), "Cleanup stalled.");
+            Require(audio._worker.Join(5000), "Cleanup stalled.");
         }
         finally
         {

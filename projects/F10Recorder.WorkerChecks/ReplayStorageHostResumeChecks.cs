@@ -389,7 +389,7 @@ internal static class ReplayStorageHostResumeChecks
             const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance |
                 System.Reflection.BindingFlags.NonPublic;
             var notices = typeof(RecorderHost).GetField("_notices", Fields).GetValue(host);
-            var reminder = typeof(RecorderNotifications).GetField("lastRecovery", Fields);
+            var reminder = typeof(RecorderNotifications).GetField("_lastRecovery", Fields);
             reminder.SetValue(notices, DateTime.UtcNow.AddMinutes(-3));
             host.PresentCaptureStatus(first, new(), false, false);
             Require(warnings == 2, "The periodic reminder was not delivered.");

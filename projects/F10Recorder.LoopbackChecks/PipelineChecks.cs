@@ -165,7 +165,7 @@ public sealed partial class LoopbackAudio
         }
         catch (IOException error) when (error.Message == "Invalid calibration microphone transport.") { }
         Require(!control.Attached, "Failed calibration remained attached.");
-        audio.trackLayout = AudioTrackLayout.Separate;
+        audio._trackLayout = AudioTrackLayout.Separate;
         using (var track = MicrophoneTrack.Start(audio, control))
         {
             Require(control.Attached && track.Mixer != null, "Calibration route was not selected.");
@@ -193,7 +193,7 @@ public sealed partial class LoopbackAudio
         var file = Path.Combine(path, separate ? "separate.mka" : "mix.mka");
         using Stream stream = disableDuringMargin ? new MemoryStream() : File.Create(file);
         audio.Start(stream, new MediaClock(Origin, Frequency, 0, 0), control, layout);
-        Require(audio.worker.Join(15000) && audio.ProducerAbsent, "Audio producer did not exit.");
+        Require(audio._worker.Join(15000) && audio.ProducerAbsent, "Audio producer did not exit.");
         if (audio.Failure != null)
         {
             throw new IOException(layout + " capture failed.", audio.Failure);
@@ -273,7 +273,7 @@ public sealed partial class LoopbackAudio
             s_endpoint = new Endpoint(Scenario.Loss, Invalidated);
             using var audio = new LoopbackAudio(Selected);
             s_endpoint.Owner = audio;
-            audio.mediaClock = new MediaClock(Origin, Frequency, 0, 0);
+            audio._mediaClock = new MediaClock(Origin, Frequency, 0, 0);
             if (pass == 0)
             {
                 audio.SampleRate = 44100;
@@ -330,7 +330,7 @@ public sealed partial class LoopbackAudio
                     Require(control.State.Peak > 0 && tail.AsSpan().IndexOfAnyExcept((byte)0) >= 0,
                         "Positive correction lost microphone stream.");
                 }
-                finally { audio.stopping = true; steps.Release(); }
+                finally { audio._stopping = true; steps.Release(); }
             }
             Require(control.State.Peak == null && control.State.Audible && s_mic.Stops == 1, "Timeline did not detach.");
             s_pipeline = null;
@@ -361,7 +361,7 @@ public sealed partial class LoopbackAudio
         audio.Start(output, new MediaClock(Origin, Frequency, 0, 0), control);
         try { Require(stopping.Wait(4000) && !audio.ProducerAbsent, "Input owner disappeared during blocked Start."); }
         finally { release.Set(); }
-        Require(audio.worker.Join(3000) && audio.Failure == null && audio.ProducerAbsent &&
+        Require(audio._worker.Join(3000) && audio.Failure == null && audio.ProducerAbsent &&
             s_mic.Starts == 1 && s_mic.Stops == 1 && s_mic.Reads == 0, "Input read or leaked during shutdown.");
         s_pipeline = null;
         s_mic = null;

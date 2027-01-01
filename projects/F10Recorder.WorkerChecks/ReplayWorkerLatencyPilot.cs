@@ -451,7 +451,7 @@ internal static class ReplayWorkerLatencyPilot
                 Require(a.GetProperty("pid").GetInt32() == ui.Id && a.GetProperty("birthUtc").GetDateTime() == ui.StartTime.ToUniversalTime()
                     && a.GetProperty("workerPid").GetInt32() == parent.Id && a.GetProperty("workerBirthTicks").GetInt64() == parent.StartTime.ToUniversalTime().Ticks
                     && a.GetProperty("instance").GetString() == initial.Instance && a.GetProperty("actualWorkerRecorder").GetBoolean()
-                    && !a.GetProperty("settingsEnterObserved").GetBoolean() && a.GetProperty("stickyField").GetString() == "F10Recorder.SettingsPanel.loaded:System.Boolean"
+                    && !a.GetProperty("settingsEnterObserved").GetBoolean() && a.GetProperty("stickyField").GetString() == "F10Recorder.SettingsPanel._loaded:System.Boolean"
                     && !a.GetProperty("settingsVisible").GetBoolean() && !a.GetProperty("overlayVisible").GetBoolean(), "Actual frozen hidden UI identity required.");
             }
             Call("pause", false);
@@ -471,7 +471,7 @@ internal static class ReplayWorkerLatencyPilot
                 Thread.Sleep(100);
             }
             Require(startupEndCpu != null, "Ten-second startup CPU boundary missing.");
-            ReplaySaveClock mediaClock = scheduled ? (ReplaySaveClock)typeof(CaptureSession).GetField("saveClock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(capture) : null;
+            ReplaySaveClock mediaClock = scheduled ? (ReplaySaveClock)typeof(CaptureSession).GetField("_saveClock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(capture) : null;
             Require(!scheduled || mediaClock != null && mediaClock.Frequency == Stopwatch.Frequency, "Actual common acquisition epoch required.");
             long priorSaved = 0;
             foreach (string label in new[] { "first-use", "repeat-use" })

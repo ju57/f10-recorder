@@ -130,8 +130,8 @@ internal static partial class AcceptanceUi
         App.DataDirectory = data; App.ControlTitle = WorkerIdentity.ControlTitle(data); App.Arguments = ["--paused"];
         App.RecorderFactory = null; // Actual production WorkerRecorder, never a direct/synthetic host.
         Exception failure = null; int uiExitCode = -1; bool requestedStop = false, started = false; var clock = Stopwatch.StartNew(); DispatcherTimer timer = null;
-        FieldInfo entered = typeof(SettingsPanel).GetField("loaded", BindingFlags.Instance | BindingFlags.NonPublic);
-        Need(entered?.DeclaringType == typeof(SettingsPanel) && entered.FieldType == typeof(bool), "Exact sticky SettingsPanel.loaded Boolean field required.");
+        FieldInfo entered = typeof(SettingsPanel).GetField("_loaded", BindingFlags.Instance | BindingFlags.NonPublic);
+        Need(entered?.DeclaringType == typeof(SettingsPanel) && entered.FieldType == typeof(bool), "Exact sticky SettingsPanel._loaded Boolean field required.");
         App active = null; int enterChecks = 0;
         void CheckHiddenPanel(App app)
         {
@@ -149,7 +149,7 @@ internal static partial class AcceptanceUi
             Write(evidence, "ui-ready.json", new { pid = Environment.ProcessId, birthUtc = self.StartTime.ToUniversalTime(), workerPid, workerBirthTicks,
                 instance, actualWorkerRecorder = true, job = job.Check(), mediaRoot = MediaDependency.RootDirectory,
                 settingsEnterObserved = (bool)entered.GetValue(app.SettingsWindow.Panel), enterChecks,
-                stickyField = "F10Recorder.SettingsPanel.loaded:System.Boolean",
+                stickyField = "F10Recorder.SettingsPanel._loaded:System.Boolean",
                 settingsVisible = app.SettingsWindow.IsVisible, overlayVisible = app.SettingsWindow.OverlayVisible,
                 note = "Unchanged frozen App/WorkerRecorder. No save, pause, screenshot or provisioning command sent by this launcher." });
             timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -189,7 +189,7 @@ internal static partial class AcceptanceUi
             }
             try { using var self = Process.GetCurrentProcess(); Write(evidence, "ui-closure.json", new { pid = Environment.ProcessId, birthUtc = self.StartTime.ToUniversalTime(),
                 workerPid, workerBirthTicks, instance, error = failure?.ToString(), started, requestedStop, uiExitCode, seconds = clock.Elapsed.TotalSeconds,
-                settingsEnterObserved, enterChecks, stickyField = "F10Recorder.SettingsPanel.loaded:System.Boolean",
+                settingsEnterObserved, enterChecks, stickyField = "F10Recorder.SettingsPanel._loaded:System.Boolean",
                 workerHostProcessAbsent = worker.HasExited, job = job.Check(), note = "Owned real UI shutdown. In the test, worker runs on its own thread in the collector host; caller verifies that thread joined, capture absent, processes and production preservation." }); }
             catch (Exception error) { failure ??= error; }
         }

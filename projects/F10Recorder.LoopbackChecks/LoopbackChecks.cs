@@ -13,13 +13,13 @@ public sealed partial class LoopbackAudio
     static Endpoint s_endpoint;
 
     static IMMDeviceEnumerator CreateEnumerator() =>
-        s_pipeline != null && Thread.CurrentThread == s_endpoint.Owner.worker ? s_endpoint : (IMMDeviceEnumerator)s_mic ?? s_endpoint;
+        s_pipeline != null && Thread.CurrentThread == s_endpoint.Owner._worker ? s_endpoint : (IMMDeviceEnumerator)s_mic ?? s_endpoint;
     static bool MicrophoneAllowed() => s_mic.Allowed;
     static bool QueryPerformanceCounter(out long value)
     {
         if (s_mic != null) { value = s_mic.Now; return true; }
         value = s_endpoint.Qpc;
-        if (Thread.CurrentThread != s_endpoint.Owner.worker)
+        if (Thread.CurrentThread != s_endpoint.Owner._worker)
         {
             Interlocked.Increment(ref s_endpoint.WriterReads);
         }
@@ -83,7 +83,7 @@ public sealed partial class LoopbackAudio
             "A converted cold start borrowed the native 48 kHz storage scope.");
         using var stream = new MemoryStream();
         audio.Start(stream, s_endpoint.Clock);
-        Require(audio.worker.Join(4000) && audio.Failure == null && s_endpoint.Conversions == 1 &&
+        Require(audio._worker.Join(4000) && audio.Failure == null && s_endpoint.Conversions == 1 &&
             s_endpoint.Starts.SequenceEqual([0]) && s_endpoint.Stops == 1, "Cold adapter failed.");
         using var expected = new MemoryStream();
         var writer = new TimestampedAudio(expected, 48000, 2, "f32le");
@@ -106,7 +106,7 @@ public sealed partial class LoopbackAudio
         Require(audio.Unavailable, "Absent device appeared available at cold start.");
         using var stream = new MemoryStream();
         audio.Start(stream, s_endpoint.Clock);
-        Require(audio.worker.Join(4000) && audio.Failure == null && !audio.Unavailable &&
+        Require(audio._worker.Join(4000) && audio.Failure == null && !audio.Unavailable &&
             s_endpoint.Starts.SequenceEqual([0]) && s_endpoint.States[0] == State.Active && !audio.ContinuousPlayback,
             "An immediate return between probing and starting retained a stale warning.");
     }
@@ -126,7 +126,7 @@ public sealed partial class LoopbackAudio
             Require(audio.LaunchFormat == (48000, 2, "f32le"), "Wrong measured startup format.");
             using var stream = new MemoryStream();
             audio.Start(stream, s_endpoint.Clock);
-            Require(audio.worker.Join(4000) && audio.ProducerAbsent, "Format recovery did not exit.");
+            Require(audio._worker.Join(4000) && audio.ProducerAbsent, "Format recovery did not exit.");
             Require(audio.LaunchFormat == (48000, 2, "f32le"), "A retry changed the launch scope.");
             Require(audio.Failure == null, audio.Failure?.ToString());
             Require(s_endpoint.Conversions == 1 && s_endpoint.Starts.SequenceEqual([0, 4000]) && s_endpoint.Stops == 2 &&
@@ -148,7 +148,7 @@ public sealed partial class LoopbackAudio
             && audio.MatchesStream(48000, 2, 8, "f32le"), "Unexpected startup availability or stream format.");
         using var stream = new MemoryStream();
         audio.Start(stream, s_endpoint.Clock);
-        Require(audio.worker.Join(4000) && audio.ProducerAbsent, "Loopback did not stop.");
+        Require(audio._worker.Join(4000) && audio.ProducerAbsent, "Loopback did not stop.");
         byte[] bytes = stream.ToArray();
         string name = $"{scenario}-{loss:X8}";
         File.WriteAllText(Path.Combine(Log.DirectoryPath, name + ".json"), JsonSerializer.Serialize(new {
