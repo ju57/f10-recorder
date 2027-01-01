@@ -273,8 +273,8 @@ internal static class ReplayCapacityDrainPilot
             engine = new ReplayEngine(settings, data, true, false, null, coordinator);
             engine.CaptureStatusChanged += () => { if (coordinator.Stopped && engine.Paused) Interlocked.CompareExchange(ref pauseAt, Tick(), 0); };
             engine.Pause(false); Wait(() => ready.Task.IsCompleted, 15000, "Real capture bootstrap deadline."); source = ready.Task.GetAwaiter().GetResult();
-            audio = (LoopbackAudio)typeof(CaptureSession).GetField("audio", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(source);
-            var sourceProcess = (Process)typeof(CaptureSession).GetField("process", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(source);
+            audio = (LoopbackAudio)typeof(CaptureSession).GetField("_audio", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(source);
+            var sourceProcess = (Process)typeof(CaptureSession).GetField("_process", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(source);
             DateTime birth = sourceProcess.StartTime.ToUniversalTime();
             ffmpeg = Process.GetProcessById(sourceProcess.Id); _ = ffmpeg.SafeHandle;
             Require(ffmpeg.StartTime.ToUniversalTime() == birth && !sourceProcess.HasExited, "Exact retained source process birth required.");
