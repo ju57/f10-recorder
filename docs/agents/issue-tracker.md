@@ -71,8 +71,8 @@ record evidence on the relevant issues or PRs. Link to it from the summary.
 
 Report each fact independently against the current agreed scope.
 Show counts and link each child by issue number. Explain significant
-scope changes, exclude duplicates and cancellations from totals and
-never count them as delivered. For non-code work use the agreed
+scope changes. Exclude [duplicates](#backlog-maintenance) and
+cancellations from all counts. For non-code work use the agreed
 deliverable and mark inapplicable stages N/A.
 Exclude those children from the corresponding stage totals.
 
@@ -113,6 +113,7 @@ Implemented 2/3   #1 #2
 Reviewed    1/3   #1
 Integrated  2/3   #1 #2
 Delivered   0/3   —
+Pending implementation   #3
 Combined review pending
 Build passed at A (run link). Changes at B unverified.
 Integration checks failed at B (run link). No earlier pass recorded.
