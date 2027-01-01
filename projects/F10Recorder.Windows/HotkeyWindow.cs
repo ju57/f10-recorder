@@ -23,40 +23,40 @@ internal sealed class HotkeyWindow : IDisposable
     {
         get; private set;
     }
-    readonly WindowProcedure procedure;
-    readonly string className = "F10Recorder.Shortcuts." + Guid.NewGuid().ToString("N");
-    readonly IntPtr module;
-    IntPtr window;
+    readonly WindowProcedure _procedure;
+    readonly string _className = "F10Recorder.Shortcuts." + Guid.NewGuid().ToString("N");
+    readonly IntPtr _module;
+    IntPtr _window;
     internal MicrophoneShortcut Microphone
     {
         get; private set;
     }
 
     internal void BindMicrophone(WorkerMicrophone control) =>
-        Microphone = new(control, (id, flags, key) => Native.RegisterHotKey(window, id, flags, key),
-            id => Native.UnregisterHotKey(window, id), GetTickCount64);
+        Microphone = new(control, (id, flags, key) => Native.RegisterHotKey(_window, id, flags, key),
+            id => Native.UnregisterHotKey(_window, id), GetTickCount64);
     public HotkeyWindow(string title = ControlTitle)
     {
-        module = GetModuleHandle(null);
-        procedure = Dispatch;
+        _module = GetModuleHandle(null);
+        _procedure = Dispatch;
         var definition = new WindowClass
         {
             Size = (uint)Marshal.SizeOf<WindowClass>(),
-            Procedure = Marshal.GetFunctionPointerForDelegate(procedure),
-            Instance = module,
-            ClassName = className
+            Procedure = Marshal.GetFunctionPointerForDelegate(_procedure),
+            Instance = _module,
+            ClassName = _className
         };
         if (RegisterClass(ref definition) == 0)
         {
             throw new Win32Exception();
         }
-        window = CreateWindow(0, className, title, 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, module, IntPtr.Zero);
-        if (window == IntPtr.Zero)
+        _window = CreateWindow(0, _className, title, 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, _module, IntPtr.Zero);
+        if (_window == IntPtr.Zero)
         {
-            UnregisterClass(className, module);
+            UnregisterClass(_className, _module);
             throw new Win32Exception();
         }
-        if (!RegisterSessionNotifications(window, 0))
+        if (!RegisterSessionNotifications(_window, 0))
         {
             Log.Write("Session-change notifications unavailable: " + Marshal.GetLastWin32Error());
         }
@@ -106,14 +106,14 @@ internal sealed class HotkeyWindow : IDisposable
     public void Register(Settings settings)
     {
         Microphone?.Validate(settings);
-        Native.UnregisterHotKey(window, 1);
-        Native.UnregisterHotKey(window, 2);
-        Native.UnregisterHotKey(window, 3);
-        SaveRegistered = Native.RegisterHotKey(window, 1, (uint)settings.SaveModifiers | 0x4000,
+        Native.UnregisterHotKey(_window, 1);
+        Native.UnregisterHotKey(_window, 2);
+        Native.UnregisterHotKey(_window, 3);
+        SaveRegistered = Native.RegisterHotKey(_window, 1, (uint)settings.SaveModifiers | 0x4000,
             (uint)settings.SaveKey);
-        OverlayRegistered = Native.RegisterHotKey(window, 2, (uint)settings.OverlayModifiers | 0x4000,
+        OverlayRegistered = Native.RegisterHotKey(_window, 2, (uint)settings.OverlayModifiers | 0x4000,
             (uint)settings.OverlayKey);
-        ScreenshotRegistered = Native.RegisterHotKey(window, 3, (uint)settings.ScreenshotModifiers | 0x4000,
+        ScreenshotRegistered = Native.RegisterHotKey(_window, 3, (uint)settings.ScreenshotModifiers | 0x4000,
             (uint)settings.ScreenshotKey);
         var failures = new List<string>();
         if (!SaveRegistered)
@@ -136,19 +136,19 @@ internal sealed class HotkeyWindow : IDisposable
     }
     public void Dispose()
     {
-        if (window == IntPtr.Zero)
+        if (_window == IntPtr.Zero)
         {
             return;
         }
         Microphone?.Dispose();
-        Native.UnregisterHotKey(window, 1);
-        Native.UnregisterHotKey(window, 2);
-        Native.UnregisterHotKey(window, 3);
-        UnregisterSessionNotifications(window);
-        DestroyWindow(window);
-        window = IntPtr.Zero;
-        UnregisterClass(className, module);
-        GC.KeepAlive(procedure);
+        Native.UnregisterHotKey(_window, 1);
+        Native.UnregisterHotKey(_window, 2);
+        Native.UnregisterHotKey(_window, 3);
+        UnregisterSessionNotifications(_window);
+        DestroyWindow(_window);
+        _window = IntPtr.Zero;
+        UnregisterClass(_className, _module);
+        GC.KeepAlive(_procedure);
     }
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     delegate IntPtr WindowProcedure(IntPtr window, uint message,

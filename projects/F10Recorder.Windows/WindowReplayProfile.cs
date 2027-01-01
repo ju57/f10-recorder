@@ -7,7 +7,7 @@ namespace F10Recorder;
 // WindowCaptureTarget still verifies the per-window marker on every read.
 internal sealed class WindowReplayBinding
 {
-    (long Handle, int Process, long Birth)? original;
+    (long Handle, int Process, long Birth)? _original;
 
     long? _interruptedGeneration;
     internal long? InterruptedGeneration => _interruptedGeneration;
@@ -71,8 +71,8 @@ internal sealed class WindowReplayBinding
         if (target is { Available: true, ProcessId: > 0, ProcessStartedUtcTicks: > 0, Generation: > 0 })
         {
             var identity = (target.Handle, target.ProcessId, target.ProcessStartedUtcTicks);
-            original ??= identity;
-            if (original.Value == identity)
+            _original ??= identity;
+            if (_original.Value == identity)
             {
                 return target;
             }

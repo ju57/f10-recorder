@@ -25,31 +25,31 @@ internal readonly record struct CaptureAttempt(long Value);
 internal sealed class CaptureLifecycle
 {
     CaptureStatus _retirementWait;
-    readonly object gate = new();
-    readonly Action<string> diagnostic;
-    CaptureStatus status;
-    long generation, transition;
-    bool paused, closing, restart, active;
+    readonly object _gate = new();
+    readonly Action<string> _diagnostic;
+    CaptureStatus _status;
+    long _generation, _transition;
+    bool _paused, _closing, _restart, _active;
     long? _environmentChangeQpc;
     long? _observedExitQpc;
     Guid? _attemptWarningId;
     SourceInterruption? _pendingLoss;
-    Func<bool> processAlive;
+    Func<bool> _processAlive;
     internal event Action CaptureStatusChanged;
     internal CaptureLifecycle(bool paused, Action<string> diagnostic = null)
     {
-        this.paused = paused;
-        this.diagnostic = diagnostic ?? Log.Write;
-        status = new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
+        this._paused = paused;
+        this._diagnostic = diagnostic ?? Log.Write;
+        _status = new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
             paused ? "Paused" : "Starting replay buffer…");
     }
     internal bool Paused
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return paused;
+                return _paused;
             }
         }
     }
@@ -57,9 +57,9 @@ internal sealed class CaptureLifecycle
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return closing;
+                return _closing;
             }
         }
     }
@@ -67,9 +67,9 @@ internal sealed class CaptureLifecycle
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return restart;
+                return _restart;
             }
         }
     }
@@ -79,11 +79,11 @@ internal sealed class CaptureLifecycle
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
                 // A status read can discover process exit before supervision
                 // has stopped the live timeline. Wait for the source cutoff.
-                return !paused && !closing && !restart && !(active && status.Phase == CapturePhase.Recovering);
+                return !_paused && !_closing && !_restart && !(_active && _status.Phase == CapturePhase.Recovering);
             }
         }
     }
@@ -91,7 +91,7 @@ internal sealed class CaptureLifecycle
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
                 return _environmentChangeQpc;
             }
@@ -103,7 +103,7 @@ internal sealed class CaptureLifecycle
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
                 return _observedExitQpc ?? _environmentChangeQpc;
             }
@@ -116,9 +116,9 @@ internal sealed class CaptureLifecycle
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return !paused && !closing && (!restart || _environmentChangeQpc.HasValue);
+                return !_paused && !_closing && (!_restart || _environmentChangeQpc.HasValue);
             }
         }
     }
@@ -128,22 +128,22 @@ internal sealed class CaptureLifecycle
     // new recording intent and a reset from the preceding paused poll.
     internal (bool Paused, long Reset) ReadSupervisorRequest()
     {
-        lock (gate)
+        lock (_gate)
         {
-            return (paused, restart ? generation : 0);
+            return (_paused, _restart ? _generation : 0);
         }
     }
 
     void ClearRestart()
     {
-        restart = false;
+        _restart = false;
         _environmentChangeQpc = null;
     }
     internal void CompleteReset(long request)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (request != 0 && generation == request)
+            if (request != 0 && _generation == request)
             {
                 ClearRestart();
             }
@@ -153,9 +153,9 @@ internal sealed class CaptureLifecycle
     // nothing to restart while unavailable. Never consume a newer command.
     internal bool AcknowledgeUnavailableEnvironmentChange(long request)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (request == 0 || request != generation || !_environmentChangeQpc.HasValue || paused || closing)
+            if (request == 0 || request != _generation || !_environmentChangeQpc.HasValue || _paused || _closing)
             {
                 return false;
             }
@@ -163,10 +163,10 @@ internal sealed class CaptureLifecycle
             return true;
         }
     }
-    bool Current(CaptureAttempt attempt) => active && !paused && !closing && attempt.Value == generation;
+    bool Current(CaptureAttempt attempt) => _active && !_paused && !_closing && attempt.Value == _generation;
     internal bool IsCurrent(CaptureAttempt attempt)
     {
-        lock (gate)
+        lock (_gate)
         {
             return Current(attempt);
         }
@@ -175,18 +175,18 @@ internal sealed class CaptureLifecycle
     internal bool TryBeginAttempt(string message, out CaptureAttempt attempt)
     {
         string log;
-        lock (gate)
+        lock (_gate)
         {
             attempt = default;
-            if (paused || closing)
+            if (_paused || _closing)
             {
                 return false;
             }
-            attempt = new(++generation);
-            active = true;
+            attempt = new(++_generation);
+            _active = true;
             _observedExitQpc = null;
             ClearRestart();
-            processAlive = null;
+            _processAlive = null;
             log = Set(new(CapturePhase.Starting, false, message), "begin attempt");
         }
         Notify(log);
@@ -194,13 +194,13 @@ internal sealed class CaptureLifecycle
     }
     internal bool AttachProcess(CaptureAttempt attempt, Func<bool> alive)
     {
-        lock (gate)
+        lock (_gate)
         {
             if (!Current(attempt))
             {
                 return false;
             }
-            processAlive = alive;
+            _processAlive = alive;
             return true;
         }
     }
@@ -209,9 +209,9 @@ internal sealed class CaptureLifecycle
         long? videoProgressQpc = null)
     {
         string log;
-        lock (gate)
+        lock (_gate)
         {
-            if (!Current(attempt) || ready && (phase != CapturePhase.Buffering || processAlive == null))
+            if (!Current(attempt) || ready && (phase != CapturePhase.Buffering || _processAlive == null))
             {
                 return;
             }
@@ -243,14 +243,14 @@ internal sealed class CaptureLifecycle
     internal void EndAttempt(CaptureAttempt attempt)
     {
         string log;
-        lock (gate)
+        lock (_gate)
         {
             if (!Current(attempt))
             {
                 return;
             }
             Invalidate();
-            log = Set(status.Ready ? new(CapturePhase.Starting, false, "Restarting replay buffer…") : status,
+            log = Set(_status.Ready ? new(CapturePhase.Starting, false, "Restarting replay buffer…") : _status,
                 "end attempt");
         }
         Notify(log);
@@ -260,9 +260,9 @@ internal sealed class CaptureLifecycle
     internal void DiscoveryFailed(long observedReset, string message)
     {
         string log;
-        lock (gate)
+        lock (_gate)
         {
-            if (closing || paused || active || (restart ? generation : 0) != observedReset)
+            if (_closing || _paused || _active || (_restart ? _generation : 0) != observedReset)
             {
                 return;
             }
@@ -274,11 +274,11 @@ internal sealed class CaptureLifecycle
     internal void WaitForHistoryRetirement()
     {
         string log;
-        lock (gate)
+        lock (_gate)
         {
             // Only the supervisor between producers can enter this wait.
             // Compare the shared state by identity, never by its display text.
-            if (closing || paused || restart || active || ReferenceEquals(status, _retirementWait))
+            if (_closing || _paused || _restart || _active || ReferenceEquals(_status, _retirementWait))
             {
                 return;
             }
@@ -305,7 +305,7 @@ internal sealed class CaptureLifecycle
         Guid? recoveryWarningId = null, CaptureAttempt? attempt = null, bool windowReturned = false)
     {
         string log;
-        lock (gate)
+        lock (_gate)
         {
             if (attempt.HasValue && !Current(attempt.Value))
             {
@@ -314,23 +314,23 @@ internal sealed class CaptureLifecycle
             // A display reset invalidates the attempt before the window
             // producer stops. Remember that interruption without consuming
             // the reset or overwriting a newer owner command.
-            if (paused || closing || restart && !(_environmentChangeQpc.HasValue && producerInterrupted))
+            if (_paused || _closing || _restart && !(_environmentChangeQpc.HasValue && producerInterrupted))
             {
                 return;
             }
-            bool invalidated = active;
+            bool invalidated = _active;
             bool windowLoss = WindowTargetSnapshot.IsWindowLoss(phase);
             if (windowLoss)
             {
                 // A command reply can show the status before the event poll.
                 // Keep one identity through both paths and every repeat poll.
-                if (producerInterrupted || invalidated || phase != status.Phase)
+                if (producerInterrupted || invalidated || phase != _status.Phase)
                 {
                     recoveryWarningId ??= Guid.NewGuid();
                 }
                 else
                 {
-                    recoveryWarningId ??= status.RecoveryWarningId;
+                    recoveryWarningId ??= _status.RecoveryWarningId;
                 }
             }
             if (invalidated)
@@ -349,13 +349,13 @@ internal sealed class CaptureLifecycle
     internal void Close()
     {
         string log;
-        lock (gate)
+        lock (_gate)
         {
-            if (closing)
+            if (_closing)
             {
                 return;
             }
-            closing = true;
+            _closing = true;
             Invalidate();
             log = Set(new(CapturePhase.Stopped, false, "Recorder is stopping."), "shutdown");
         }
@@ -364,9 +364,9 @@ internal sealed class CaptureLifecycle
     internal void Restart(bool environmentChange = false)
     {
         string log;
-        lock (gate)
+        lock (_gate)
         {
-            if (closing)
+            if (_closing)
             {
                 return;
             }
@@ -376,15 +376,15 @@ internal sealed class CaptureLifecycle
             }
             // Coalesce topology notifications at the first observation.
             // A later notification must never convert an explicit restart.
-            _environmentChangeQpc = environmentChange && (!restart || _environmentChangeQpc.HasValue)
+            _environmentChangeQpc = environmentChange && (!_restart || _environmentChangeQpc.HasValue)
                 ? _environmentChangeQpc ?? Stopwatch.GetTimestamp() : null;
             // A topology notification is not a return. Keep the existing
             // outage until the supervisor sees a change or begins an attempt.
-            bool waiting = _environmentChangeQpc.HasValue && !active && status.RecoveryWarningId.HasValue;
-            restart = true;
+            bool waiting = _environmentChangeQpc.HasValue && !_active && _status.RecoveryWarningId.HasValue;
+            _restart = true;
             Invalidate();
-            log = Set(waiting ? status : new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
-                paused ? "Paused" : "Restarting replay buffer…"), "restart requested");
+            log = Set(waiting ? _status : new(_paused ? CapturePhase.Paused : CapturePhase.Starting, false,
+                _paused ? "Paused" : "Restarting replay buffer…"), "restart requested");
         }
         Notify(log);
     }
@@ -395,16 +395,16 @@ internal sealed class CaptureLifecycle
     internal Action ChangePause(bool value)
     {
         string log;
-        lock (gate)
+        lock (_gate)
         {
-            if (closing || paused == value)
+            if (_closing || _paused == value)
             {
                 return null;
             }
-            paused = value;
+            _paused = value;
             _pendingLoss = null;
             _environmentChangeQpc = null;
-            restart = true;
+            _restart = true;
             Invalidate();
             log = Set(new(value ? CapturePhase.Paused : CapturePhase.Starting, false,
                 value ? "Paused" : "Starting replay buffer…"), value ? "pause requested" : "resume requested");
@@ -413,15 +413,15 @@ internal sealed class CaptureLifecycle
     }
     void Invalidate()
     {
-        generation++;
-        active = false;
-        processAlive = null;
+        _generation++;
+        _active = false;
+        _processAlive = null;
     }
     bool ProcessAlive()
     {
         try
         {
-            return processAlive != null && processAlive();
+            return _processAlive != null && _processAlive();
         }
         catch (InvalidOperationException)
         {
@@ -444,33 +444,33 @@ internal sealed class CaptureLifecycle
     {
         CaptureStatus result;
         string log = null;
-        lock (gate)
+        lock (_gate)
         {
             // This read may reject readiness, never establish it. A later live
             // process still needs fresh supervisor evidence before becoming ready.
             // A completed segment can already exist before the first
             // Buffering message. Startup without an attached process is normal.
-            bool attached = active && processAlive != null && status.Phase == CapturePhase.Starting;
-            if ((status.Ready || attached) && (!active || !ProcessAlive()))
+            bool attached = _active && _processAlive != null && _status.Phase == CapturePhase.Starting;
+            if ((_status.Ready || attached) && (!_active || !ProcessAlive()))
             {
                 log = ObserveExit();
             }
-            result = status;
+            result = _status;
             // Only the owner delivering to the UI consumes the observation.
             // A retry can supersede an outage before its callback runs.
             if (presenting && _pendingLoss is { } loss)
             {
-                if (status.Phase is CapturePhase.Starting or CapturePhase.Buffering ||
-                    status.Phase == CapturePhase.Recovering && loss.WindowLoss)
+                if (_status.Phase is CapturePhase.Starting or CapturePhase.Buffering ||
+                    _status.Phase == CapturePhase.Recovering && loss.WindowLoss)
                 {
-                    result = status with
+                    result = _status with
                     {
                         EarlierLoss = loss
                     };
                 }
-                else if (WindowTargetSnapshot.IsWindowLoss(status.Phase))
+                else if (WindowTargetSnapshot.IsWindowLoss(_status.Phase))
                 {
-                    result = status with
+                    result = _status with
                     {
                         NewTargetLoss = true
                     };
@@ -503,17 +503,17 @@ internal sealed class CaptureLifecycle
         // Compare resolved IDs, including generated discovery failures. A
         // repeated observation is not a new loss. If both events arrive
         // before delivery, the window loss is still the more specific one.
-        bool changed = status.Phase != next.Phase || status.RecoveryWarningId != next.RecoveryWarningId;
+        bool changed = _status.Phase != next.Phase || _status.RecoveryWarningId != next.RecoveryWarningId;
         bool windowLoss = windowReturned || WindowTargetSnapshot.IsWindowLoss(next.Phase);
         if ((interrupted || changed && (windowLoss || next.Phase == CapturePhase.Recovering)) &&
             (windowLoss || _pendingLoss is not { WindowLoss: true }))
         {
             _pendingLoss = new SourceInterruption(next.RecoveryWarningId ?? Guid.NewGuid(), windowLoss);
         }
-        bool meaningful = reason != null || changed || status.Ready != next.Ready;
-        status = next;
+        bool meaningful = reason != null || changed || _status.Ready != next.Ready;
+        _status = next;
         return meaningful ?
-            $"Capture transition {++transition}; attempt={generation}; phase={next.Phase}; ready={next.Ready}; reason={reason ?? next.Message}" : null;
+            $"Capture transition {++_transition}; attempt={_generation}; phase={next.Phase}; ready={next.Ready}; reason={reason ?? next.Message}" : null;
     }
     void Notify(string log)
     {
@@ -543,7 +543,7 @@ internal sealed class CaptureLifecycle
     {
         try
         {
-            diagnostic(message);
+            _diagnostic(message);
         }
         catch (Exception)
         {

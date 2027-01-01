@@ -145,7 +145,7 @@ internal static class ReplayRetirementChecks
     internal static Action AttachTestProcess(ReplayEngine engine, bool publishReady)
     {
         var capture = Field<CaptureLifecycle>(engine, "capture");
-        var generation = typeof(CaptureLifecycle).GetField("generation", BindingFlags.Instance | BindingFlags.NonPublic);
+        var generation = typeof(CaptureLifecycle).GetField("_generation", BindingFlags.Instance | BindingFlags.NonPublic);
         var attempt = new CaptureAttempt((long)generation.GetValue(capture));
         bool alive = true;
         Require(capture.AttachProcess(attempt, () => alive), "Missing active attempt.");

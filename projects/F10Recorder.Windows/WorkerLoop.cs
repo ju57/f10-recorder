@@ -9,25 +9,25 @@ namespace F10Recorder;
 internal sealed class WorkerLoop : SynchronizationContext
 {
     const uint Dispatch = 0x8002;
-    readonly ConcurrentQueue<Action> actions = new();
-    readonly uint thread;
-    bool stopped;
+    readonly ConcurrentQueue<Action> _actions = new();
+    readonly uint _thread;
+    bool _stopped;
     internal Action Tick;
     internal WorkerLoop()
     {
-        thread = GetCurrentThreadId();
+        _thread = GetCurrentThreadId();
         PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
         SetSynchronizationContext(this);
     }
     public override void Post(SendOrPostCallback callback, object state) => Post(() => callback(state));
     internal void Post(Action action)
     {
-        if (stopped)
+        if (_stopped)
         {
             return;
         }
-        actions.Enqueue(action);
-        if (!PostThreadMessage(thread, Dispatch, UIntPtr.Zero, IntPtr.Zero))
+        _actions.Enqueue(action);
+        if (!PostThreadMessage(_thread, Dispatch, UIntPtr.Zero, IntPtr.Zero))
         {
             throw new Win32Exception();
         }
@@ -67,7 +67,7 @@ internal sealed class WorkerLoop : SynchronizationContext
                 }
                 if (message.Window == IntPtr.Zero && message.Id == Dispatch)
                 {
-                    while (actions.TryDequeue(out var action))
+                    while (_actions.TryDequeue(out var action))
                     {
                         action();
                     }
@@ -85,7 +85,7 @@ internal sealed class WorkerLoop : SynchronizationContext
         }
         finally
         {
-            stopped = true;
+            _stopped = true;
             KillTimer(IntPtr.Zero, timer);
             SetSynchronizationContext(null);
         }

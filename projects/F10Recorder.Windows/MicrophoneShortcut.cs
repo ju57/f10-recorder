@@ -18,9 +18,9 @@ internal sealed class MicrophoneShortcut(WorkerMicrophone input, Func<int, uint,
     {
         get; private set;
     }
-    MicrophoneRevision revision;
-    long since;
-    bool owned, disposed, dispatching;
+    MicrophoneRevision _revision;
+    long _since;
+    bool _owned, _disposed, _dispatching;
 
     internal static bool Assigned(Settings s) =>
         s.SaveKey == F2 && s.SaveModifiers == Alt || s.OverlayKey == F2 && s.OverlayModifiers == Alt ||
@@ -28,7 +28,7 @@ internal sealed class MicrophoneShortcut(WorkerMicrophone input, Func<int, uint,
 
     internal void Validate(Settings next)
     {
-        if (owned && Assigned(next))
+        if (_owned && Assigned(next))
         {
             throw new InvalidOperationException("Alt+F2 is in use for microphone mute. Choose another shortcut.");
         }
@@ -36,7 +36,7 @@ internal sealed class MicrophoneShortcut(WorkerMicrophone input, Func<int, uint,
 
     internal void Sync(Settings settings, bool active, bool retry = false)
     {
-        if (disposed)
+        if (_disposed)
         {
             return;
         }
@@ -49,26 +49,26 @@ internal sealed class MicrophoneShortcut(WorkerMicrophone input, Func<int, uint,
             Status = conflict ? MicrophoneShortcutStatus.Conflict : MicrophoneShortcutStatus.Inactive;
             return;
         }
-        if (!owned)
+        if (!_owned)
         {
-            if (!retry && Status == MicrophoneShortcutStatus.Unavailable && revision == state.Revision)
+            if (!retry && Status == MicrophoneShortcutStatus.Unavailable && _revision == state.Revision)
             {
                 return;
             }
-            owned = register(Id, Alt | NoRepeat, F2);
-            since = milliseconds();
+            _owned = register(Id, Alt | NoRepeat, F2);
+            _since = milliseconds();
         }
-        Status = owned ? MicrophoneShortcutStatus.Ready : MicrophoneShortcutStatus.Unavailable;
-        if (revision != state.Revision || retry)
+        Status = _owned ? MicrophoneShortcutStatus.Ready : MicrophoneShortcutStatus.Unavailable;
+        if (_revision != state.Revision || retry)
         {
-            since = milliseconds();
+            _since = milliseconds();
         }
-        revision = state.Revision;
+        _revision = state.Revision;
     }
 
     internal bool Dispatch(nint id, nint payload, uint messageTime)
     {
-        if (disposed || dispatching || !owned || Status != MicrophoneShortcutStatus.Ready ||
+        if (_disposed || _dispatching || !_owned || Status != MicrophoneShortcutStatus.Ready ||
             id != Id || payload != (nint)((F2 << 16) | Alt))
         {
             return false;
@@ -77,45 +77,45 @@ internal sealed class MicrophoneShortcut(WorkerMicrophone input, Func<int, uint,
         // MSG.time wraps at 32 bits. Subtract before widening to reconstruct
         // the original press, including the time spent waiting in the queue.
         uint age = unchecked((uint)now - messageTime);
-        if (age >= WorkerProtocol.CommandTimeout.TotalMilliseconds || now - age <= since)
+        if (age >= WorkerProtocol.CommandTimeout.TotalMilliseconds || now - age <= _since)
         {
             return false;
         }
         var state = input.State;
-        if (revision != state.Revision || !state.CanMix ||
+        if (_revision != state.Revision || !state.CanMix ||
             state.Choice.Mode is not ("enabled" or "muted"))
         {
             return false;
         }
         var action = state.Choice.Mode == "enabled" ? MicrophoneAction.Mute : MicrophoneAction.Unmute;
         long issued = Stopwatch.GetTimestamp() - age * Stopwatch.Frequency / 1000;
-        dispatching = true;
+        _dispatching = true;
         try
         {
-            input.Change(new(revision, action), issued, CancellationToken.None);
+            input.Change(new(_revision, action), issued, CancellationToken.None);
             return true;
         }
         finally
         {
             // Reject duplicates and presses queued while a preference write ran.
-            since = milliseconds();
-            revision = input.State.Revision;
-            dispatching = false;
+            _since = milliseconds();
+            _revision = input.State.Revision;
+            _dispatching = false;
         }
     }
 
     void Release()
     {
-        if (owned && unregister(Id))
+        if (_owned && unregister(Id))
         {
-            owned = false;
+            _owned = false;
         }
-        revision = default;
+        _revision = default;
     }
 
     public void Dispose()
     {
-        disposed = true;
+        _disposed = true;
         Status = MicrophoneShortcutStatus.Inactive;
         Release();
     }
