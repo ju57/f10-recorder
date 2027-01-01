@@ -30,32 +30,32 @@ internal sealed partial class ReplayCache
         internal ReplayProducerProof WaitingProof;
         internal string ProtectionError;
         internal bool CleanupUncertain;
-        Dictionary<string, ReplayOutputInput> admittedInputs;
+        Dictionary<string, ReplayOutputInput> _admittedInputs;
         internal readonly Dictionary<string, FileStream> Readers = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, Segment> Inputs = new(StringComparer.OrdinalIgnoreCase);
 
         // The last pre-rename callback and a cancel request compete for this job only.
         // Once abort begins, cleanup must still be able to run its storage guards.
         const int Open = 0, Requested = 1, Aborting = 2, Publishing = 3;
-        int decision;
-        internal string State => Volatile.Read(ref decision) switch
+        int _decision;
+        internal string State => Volatile.Read(ref _decision) switch
         {
             Requested or Aborting => "Canceling",
             Publishing => "Publishing",
             _ => "Exporting"
         };
-        internal bool RequestCancellation() => Interlocked.CompareExchange(ref decision, Requested, Open) != Publishing;
+        internal bool RequestCancellation() => Interlocked.CompareExchange(ref _decision, Requested, Open) != Publishing;
         internal void CheckCancellation()
         {
-            if (Volatile.Read(ref decision) == Requested &&
-                Interlocked.CompareExchange(ref decision, Aborting, Requested) == Requested)
+            if (Volatile.Read(ref _decision) == Requested &&
+                Interlocked.CompareExchange(ref _decision, Aborting, Requested) == Requested)
             {
                 throw new ReplayRequestCanceledException();
             }
         }
         internal void BeginPublication()
         {
-            if (Interlocked.CompareExchange(ref decision, Publishing, Open) != Open)
+            if (Interlocked.CompareExchange(ref _decision, Publishing, Open) != Open)
             {
                 throw new ReplayRequestCanceledException();
             }
@@ -65,7 +65,7 @@ internal sealed partial class ReplayCache
         {
             if (holdFiles)
             {
-                admittedInputs ??= Output.Selection.Inputs.ToDictionary(s => s.Path, StringComparer.OrdinalIgnoreCase);
+                _admittedInputs ??= Output.Selection.Inputs.ToDictionary(s => s.Path, StringComparer.OrdinalIgnoreCase);
             }
             foreach (var segment in SelectInputs(Session, available, Interval.End, Interval.Seconds))
             {
@@ -78,7 +78,7 @@ internal sealed partial class ReplayCache
                     var reader = new FileStream(segment.Path, FileMode.Open, FileAccess.Read,
                         FileShare.Read | FileShare.Delete);
                     Readers.Add(segment.Path, reader);
-                    if (admittedInputs.TryGetValue(segment.Path, out var input)
+                    if (_admittedInputs.TryGetValue(segment.Path, out var input)
                         &&
                             (files.Observe(segment.Path) != input.Extent ||
                             Native.DirectoryIdentity(reader.SafeFileHandle) != input.Extent.Identity))
@@ -126,19 +126,19 @@ internal sealed partial class ReplayCache
         }
     }
 
-    readonly List<ReplayJob> waiting = [];
-    readonly Dictionary<string, Session> abandonedWaiters = new();
-    volatile ReplayJob activeJob;
+    readonly List<ReplayJob> _waiting = [];
+    readonly Dictionary<string, Session> _abandonedWaiters = new();
+    volatile ReplayJob _activeJob;
     internal const int WaitingCapacity = 2;
 
     // Called under gate for both status and submission. A slot does not reserve storage.
     string CapacityRejection()
     {
-        if (waiting.Count >= WaitingCapacity)
+        if (_waiting.Count >= WaitingCapacity)
         {
             return "The replay queue is full.";
         }
-        return saving && volumeReservations == null
+        return _saving && _volumeReservations == null
             ? "A replay is already being saved. Waiting requests require storage reservations."
             : null;
     }
@@ -148,7 +148,7 @@ internal sealed partial class ReplayCache
     {
         // Keep the last completion next to the queue it belongs to. Timing diagnostics
         // are separate from the immutable request rows and never grant admission.
-        lock (gate)
+        lock (_gate)
         {
             return (ReadSnapshot(sessionId, onlyNewFootage), LastKnownStatus);
         }
@@ -156,7 +156,7 @@ internal sealed partial class ReplayCache
 
     internal ReplaySnapshot ReadSnapshot(ReplaySessionId? sessionId, bool onlyNewFootage)
     {
-        lock (gate)
+        lock (_gate)
         {
             var buffer = sessionId is { } id ? ReadBuffer(id, onlyNewFootage) : default;
             return new(buffer.BufferedSeconds, buffer.EligibleSeconds, CapacityRejection() == null, CopyRequests());
@@ -165,7 +165,7 @@ internal sealed partial class ReplayCache
 
     internal ReplayRequestStatus[] GetRequests()
     {
-        lock (gate)
+        lock (_gate)
         {
             return CopyRequests().ToArray();
         }
@@ -173,7 +173,7 @@ internal sealed partial class ReplayCache
 
     ImmutableArray<ReplayRequestStatus> CopyRequests()
     {
-        if (activeJob == null)
+        if (_activeJob == null)
         {
             return [];
         }
@@ -184,9 +184,9 @@ internal sealed partial class ReplayCache
                 RequestedUtc = request.RequestedUtc
             };
 
-        var rows = ImmutableArray.CreateBuilder<ReplayRequestStatus>(waiting.Count + 1);
-        rows.Add(Row(activeJob.Request, activeJob.State));
-        foreach (var job in waiting)
+        var rows = ImmutableArray.CreateBuilder<ReplayRequestStatus>(_waiting.Count + 1);
+        rows.Add(Row(_activeJob.Request, _activeJob.State));
+        foreach (var job in _waiting)
         {
             rows.Add(Row(job.Request, "Queued"));
         }
@@ -207,7 +207,7 @@ internal sealed partial class ReplayCache
         ];
         try
         {
-            job.WaitingProof = waitingReservations.ReserveWaiting(job.Owner, claims, files);
+            job.WaitingProof = _waitingReservations.ReserveWaiting(job.Owner, claims, _files);
         }
         catch
         {
@@ -220,12 +220,12 @@ internal sealed partial class ReplayCache
     {
         try
         {
-            waitingReservations.Release(owner, acceptedWork: true);
-            abandonedWaiters.Remove(owner);
+            _waitingReservations.Release(owner, acceptedWork: true);
+            _abandonedWaiters.Remove(owner);
         }
         catch (Exception error) when (StorageFailure(error))
         {
-            abandonedWaiters[owner] = session;
+            _abandonedWaiters[owner] = session;
             session.PreserveEvidence = true;
             Report("Waiting replay storage release is unconfirmed: " + error.Message);
         }
@@ -233,21 +233,21 @@ internal sealed partial class ReplayCache
 
     bool ReleaseAbandonedWaiters()
     {
-        if (abandonedWaiters.Count == 0)
+        if (_abandonedWaiters.Count == 0)
         {
             return true;
         }
-        foreach (var entry in abandonedWaiters.ToArray())
+        foreach (var entry in _abandonedWaiters.ToArray())
         {
             ReleaseWaiting(entry.Key, entry.Value);
         }
-        return abandonedWaiters.Count == 0;
+        return _abandonedWaiters.Count == 0;
     }
 
     void PrepareActive(ReplayJob job, bool wasWaiting)
     {
-        volumeReservationOwner = job.Owner;
-        volumeReservationHeld = wasWaiting;
+        _volumeReservationOwner = job.Owner;
+        _volumeReservationHeld = wasWaiting;
         try
         {
             if (wasWaiting)
@@ -260,7 +260,7 @@ internal sealed partial class ReplayCache
                 job.BindForExport();
                 foreach (var input in job.Output.Selection.Inputs)
                 {
-                    if (files.Observe(input.Path) != input.Extent)
+                    if (_files.Observe(input.Path) != input.Extent)
                     {
                         throw new IOException("A protected waiting replay input changed.");
                     }
@@ -270,36 +270,36 @@ internal sealed partial class ReplayCache
                     throw new IOException("The waiting replay storage calibration changed.");
                 }
             }
-            if (useRequestAuthority && volumeReservations != null)
+            if (_useRequestAuthority && _volumeReservations != null)
             {
-                pendingAuthoritySession = volumeReservations.BeginRequestSession();
+                _pendingAuthoritySession = _volumeReservations.BeginRequestSession();
             }
             // Update replaces this request's waiting claims under the same
             // ledger lock. No peer can spend the reservation during promotion.
             RequireStorageCapacity(job.Plan, job.Snapshot, job.Target, job.Output,
                 producer: job.Session.Source.ProducerProof, waitingProof: job.WaitingProof);
-            pendingAllocations = job.Plan;
-            pendingTarget = job.Target;
-            pendingSnapshot = job.Snapshot;
-            pendingOutput = job.Output;
-            pendingSource = job.Session.Source;
+            _pendingAllocations = job.Plan;
+            _pendingTarget = job.Target;
+            _pendingSnapshot = job.Snapshot;
+            _pendingOutput = job.Output;
+            _pendingSource = job.Session.Source;
             if (job.Output != null)
             {
-                outputDemand = job.Output.Demand;
+                _outputDemand = job.Output.Demand;
             }
         }
         catch
         {
             // No producer for this job has launched. Update may have failed
             // after persistence, even on a first admission.
-            if (volumeReservations != null)
+            if (_volumeReservations != null)
             {
-                volumeReservationHeld = true;
+                _volumeReservationHeld = true;
             }
-            if (ReleasePendingStorage() && pendingAuthoritySession != null)
+            if (ReleasePendingStorage() && _pendingAuthoritySession != null)
             {
-                pendingAuthoritySession.Dispose();
-                pendingAuthoritySession = null;
+                _pendingAuthoritySession.Dispose();
+                _pendingAuthoritySession = null;
             }
             throw;
         }
@@ -314,8 +314,8 @@ internal sealed partial class ReplayCache
             session.Pins.Add(input.Path);
         }
         session.PendingEnd = job.Interval.End;
-        activeJob = job;
-        saving = true;
+        _activeJob = job;
+        _saving = true;
         _ = Task.Run(() => RunJob(job));
     }
 
@@ -324,7 +324,7 @@ internal sealed partial class ReplayCache
         var session = job.Session;
         var elapsed = Stopwatch.StartNew();
         var timing = job.Timing;
-        timing.WorkStarted = time.GetTimestamp();
+        timing.WorkStarted = _time.GetTimestamp();
         ReplaySaveResult result;
         try
         {
@@ -348,21 +348,21 @@ internal sealed partial class ReplayCache
                 State = "Failed"
             };
         }
-        lock (gate)
+        lock (_gate)
         {
             session.PendingEnd = null;
             bool stopped = PendingProducerStopped();
-            if (timing.PreparedOwnedInputs == 0 || retainedNativeRequest == null && stopped)
+            if (timing.PreparedOwnedInputs == 0 || _retainedNativeRequest == null && stopped)
             {
                 session.Reserved.Clear();
                 session.Pins.Clear();
             }
-            if (stopped && ReleasePendingStorage() && pendingAuthoritySession != null)
+            if (stopped && ReleasePendingStorage() && _pendingAuthoritySession != null)
             {
                 try
                 {
-                    pendingAuthoritySession.Dispose();
-                    pendingAuthoritySession = null;
+                    _pendingAuthoritySession.Dispose();
+                    _pendingAuthoritySession = null;
                 }
                 catch (Exception error)
                 {
@@ -370,8 +370,8 @@ internal sealed partial class ReplayCache
                     Report("Authority request closure uncertain: " + error.Message);
                 }
             }
-            if (result.State == "Canceled" && (!stopped || volumeReservationHeld || retainedNativeRequest != null ||
-                pendingAuthoritySession != null || pendingSource != null || activeOutputObservation != null ||
+            if (result.State == "Canceled" && (!stopped || _volumeReservationHeld || _retainedNativeRequest != null ||
+                _pendingAuthoritySession != null || _pendingSource != null || _activeOutputObservation != null ||
                     job.CleanupUncertain))
             {
                 result = result with
@@ -380,8 +380,8 @@ internal sealed partial class ReplayCache
                     Error = "Replay cancellation cleanup is unconfirmed. Evidence was retained."
                 };
             }
-            activeJob = null;
-            saving = false;
+            _activeJob = null;
+            _saving = false;
             Complete(job, result);
             StartNext();
         }
@@ -390,13 +390,13 @@ internal sealed partial class ReplayCache
     void Complete(ReplayJob job, ReplaySaveResult result)
     {
         job.CloseReaders();
-        job.Timing.CompletionReady = time.GetTimestamp();
-        lastSave = result with
+        job.Timing.CompletionReady = _time.GetTimestamp();
+        _lastSave = result with
         {
             Request = job.Request
         };
         job.Session.Saves.Remove(job.Completion.Task);
-        job.Completion.SetResult(lastSave);
+        job.Completion.SetResult(_lastSave);
     }
 
     internal string Cancel(Guid id)
@@ -406,26 +406,26 @@ internal sealed partial class ReplayCache
             return "Select a replay to cancel.";
         }
         // Signal the active job without waiting behind the native rename lock.
-        var current = activeJob;
+        var current = _activeJob;
         if (current?.Request.RequestId == id)
         {
             return current.RequestCancellation() ? null : "Replay publication has already begun.";
         }
         // Recheck under the gate in case a waiting job has just been promoted.
-        lock (gate)
+        lock (_gate)
         {
-            if (activeJob?.Request.RequestId == id)
+            if (_activeJob?.Request.RequestId == id)
             {
-                return activeJob.RequestCancellation() ? null : "Replay publication has already begun.";
+                return _activeJob.RequestCancellation() ? null : "Replay publication has already begun.";
             }
-            var job = waiting.FirstOrDefault(item => item.Request.RequestId == id);
+            var job = _waiting.FirstOrDefault(item => item.Request.RequestId == id);
             if (job == null)
             {
                 return "That replay is no longer active.";
             }
-            waiting.Remove(job);
+            _waiting.Remove(job);
             ReleaseWaiting(job.Owner, job.Session);
-            bool uncertain = abandonedWaiters.ContainsKey(job.Owner);
+            bool uncertain = _abandonedWaiters.ContainsKey(job.Owner);
             Complete(job,
                 new(false, null, uncertain ? "Canceled replay storage release is unconfirmed." : "Replay canceled.",
                 0, 0, job.Interval, Timing: job.Timing)
@@ -438,14 +438,14 @@ internal sealed partial class ReplayCache
 
     void StartNext()
     {
-        while (waiting.Count != 0)
+        while (_waiting.Count != 0)
         {
-            var job = waiting[0];
-            waiting.RemoveAt(0);
+            var job = _waiting[0];
+            _waiting.RemoveAt(0);
             try
             {
-                if (retainedNativeRequest != null || pendingSource != null || pendingOutput != null ||
-                    volumeReservationHeld || activeOutputObservation != null || pendingAuthoritySession != null)
+                if (_retainedNativeRequest != null || _pendingSource != null || _pendingOutput != null ||
+                    _volumeReservationHeld || _activeOutputObservation != null || _pendingAuthoritySession != null)
                 {
                     throw new IOException("The previous replay has unconfirmed resource ownership.");
                 }
@@ -455,7 +455,7 @@ internal sealed partial class ReplayCache
                     if (job.Interval.Seconds < MinimumSaveSeconds)
                     {
                         ReleaseWaiting(job.Owner, job.Session);
-                        bool uncertain = abandonedWaiters.ContainsKey(job.Owner);
+                        bool uncertain = _abandonedWaiters.ContainsKey(job.Owner);
                         Complete(job,
                             new(false, null,
                             uncertain ? "Skipped replay storage release is unconfirmed." : "Skipped: no new footage",
@@ -467,8 +467,8 @@ internal sealed partial class ReplayCache
                     }
                 }
                 PrepareActive(job, wasWaiting: true);
-                job.Timing.QueueMilliseconds = time.GetElapsedTime(job.Timing.Accepted.Value,
-                    time.GetTimestamp()).TotalMilliseconds;
+                job.Timing.QueueMilliseconds = _time.GetElapsedTime(job.Timing.Accepted.Value,
+                    _time.GetTimestamp()).TotalMilliseconds;
                 Start(job);
                 return;
             }

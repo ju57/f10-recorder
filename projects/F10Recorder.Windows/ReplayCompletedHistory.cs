@@ -21,26 +21,26 @@ internal sealed class ReplayCompletedHistory : IDisposable
         internal long Allowance;
         internal int References = 1; // rolling history (or the active builder)
     }
-    readonly object gate = new();
-    readonly ReplaySessionInfo info;
-    readonly ReplayGuardDirectory directory;
-    readonly long maximumBytes;
-    readonly int maximumEntries;
-    readonly long maximumMetadata;
+    readonly object _gate = new();
+    readonly ReplaySessionInfo _info;
+    readonly ReplayGuardDirectory _directory;
+    readonly long _maximumBytes;
+    readonly int _maximumEntries;
+    readonly long _maximumMetadata;
     internal Action<CancellationToken> BeforeParseForChecks;
-    readonly Dictionary<string, Entry> entries = new(StringComparer.OrdinalIgnoreCase);
-    readonly Queue<Segment> queue = new();
-    readonly HashSet<string> scheduled = new(StringComparer.OrdinalIgnoreCase);
-    readonly CancellationTokenSource cancellation = new();
-    readonly Task worker;
-    string oldest = "";
-    string preparingPath;
-    Entry active;
-    int liveEntries;
-    long bytes, metadata, prepared, readBytes, allocated, borrowed, preparationFailures;
-    double milliseconds;
-    bool closing, directoryClosed;
-    static readonly List<ReplayCompletedHistory> retained = [];
+    readonly Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
+    readonly Queue<Segment> _queue = new();
+    readonly HashSet<string> _scheduled = new(StringComparer.OrdinalIgnoreCase);
+    readonly CancellationTokenSource _cancellation = new();
+    readonly Task _worker;
+    string _oldest = "";
+    string _preparingPath;
+    Entry _active;
+    int _liveEntries;
+    long _bytes, _metadata, _prepared, _readBytes, _allocated, _borrowed, _preparationFailures;
+    double _milliseconds;
+    bool _closing, _directoryClosed;
+    static readonly List<ReplayCompletedHistory> s_retained = [];
 
     internal ReplayCompletedHistory(ReplaySessionInfo info, int maximumEntries = MaximumEntries,
         long maximumMetadata = MaximumMetadata)
@@ -49,13 +49,13 @@ internal sealed class ReplayCompletedHistory : IDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(maximumEntries));
         }
-        this.maximumEntries = maximumEntries;
-        this.maximumMetadata = maximumMetadata;
-        this.info = info;
-        maximumBytes = checked((long)((info.ReplaySeconds + 30) * info.NominalBitsPerSecond / 8d * 1.5));
+        this._maximumEntries = maximumEntries;
+        this._maximumMetadata = maximumMetadata;
+        this._info = info;
+        _maximumBytes = checked((long)((info.ReplaySeconds + 30) * info.NominalBitsPerSecond / 8d * 1.5));
         var capacity = ReplayStorage.ObserveCapacity(info.Directory);
-        directory = new(info.Directory, Native.DirectoryIdentity(info.Directory), capacity.Volume);
-        worker = Task.Factory.StartNew(Work, CancellationToken.None, TaskCreationOptions.LongRunning,
+        _directory = new(info.Directory, Native.DirectoryIdentity(info.Directory), capacity.Volume);
+        _worker = Task.Factory.StartNew(Work, CancellationToken.None, TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
     }
 
@@ -63,46 +63,46 @@ internal sealed class ReplayCompletedHistory : IDisposable
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return new(liveEntries, queue.Count, active != null, bytes, metadata, prepared, readBytes, allocated,
-                    milliseconds, borrowed, preparationFailures);
+                return new(_liveEntries, _queue.Count, _active != null, _bytes, _metadata, _prepared, _readBytes, _allocated,
+                    _milliseconds, _borrowed, _preparationFailures);
             }
         }
     }
 
     internal void Offer(IEnumerable<Segment> completed)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (closing)
+            if (_closing)
             {
                 return;
             }
             foreach (var segment in completed)
             {
-                if (queue.Count == MaximumPending)
+                if (_queue.Count == MaximumPending)
                 {
                     break;
                 }
-                if (StringComparer.OrdinalIgnoreCase.Compare(segment.Path, oldest) < 0 ||
-                    scheduled.Contains(segment.Path))
+                if (StringComparer.OrdinalIgnoreCase.Compare(segment.Path, _oldest) < 0 ||
+                    _scheduled.Contains(segment.Path))
                 {
                     continue;
                 }
-                if (scheduled.Count >= maximumEntries + MaximumPending)
+                if (_scheduled.Count >= _maximumEntries + MaximumPending)
                 {
                     break;
                 }
-                scheduled.Add(segment.Path);
-                queue.Enqueue(new()
+                _scheduled.Add(segment.Path);
+                _queue.Enqueue(new()
                 {
                     Path = segment.Path,
                     Start = segment.Start,
                     End = segment.End
                 });
             }
-            Monitor.PulseAll(gate);
+            Monitor.PulseAll(_gate);
         }
     }
 
@@ -117,13 +117,13 @@ internal sealed class ReplayCompletedHistory : IDisposable
             throw new IOException("Replay tail exceeds the inspection limit.");
         }
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        using var ticket = directory.OpenAsyncRead(Path.GetFileName(tail.Path), extent);
+        using var ticket = _directory.OpenAsyncRead(Path.GetFileName(tail.Path), extent);
         using var source = ticket.OpenHistoryRead(timeout.Token);
         // Use the session layout. The separate-track reader also requires
         // identical AAC sample coverage before either track can bound a save.
-        var index = ReplayTransportReader.ReadForExport(source, extent.Length, info.FramesPerSecond,
-            info.RecordAudio, info.TrackLayout, timeout.Token.ThrowIfCancellationRequested);
-        return ReplayHybridPlan.RetainedEnd(new(tail.Start, tail.End, index), info.FramesPerSecond, info.RecordAudio);
+        var index = ReplayTransportReader.ReadForExport(source, extent.Length, _info.FramesPerSecond,
+            _info.RecordAudio, _info.TrackLayout, timeout.Token.ThrowIfCancellationRequested);
+        return ReplayHybridPlan.RetainedEnd(new(tail.Start, tail.End, index), _info.FramesPerSecond, _info.RecordAudio);
     }
 
     void Work()
@@ -131,68 +131,68 @@ internal sealed class ReplayCompletedHistory : IDisposable
         while (true)
         {
             Segment segment;
-            lock (gate)
+            lock (_gate)
             {
-                while (!closing && queue.Count == 0)
+                while (!_closing && _queue.Count == 0)
                 {
-                    Monitor.Wait(gate);
+                    Monitor.Wait(_gate);
                 }
-                if (closing)
+                if (_closing)
                 {
                     return;
                 }
-                segment = queue.Dequeue();
-                preparingPath = segment.Path;
+                segment = _queue.Dequeue();
+                _preparingPath = segment.Path;
             }
             Entry entry = null;
             long started = Stopwatch.GetTimestamp(), before = GC.GetAllocatedBytesForCurrentThread();
             try
             {
-                cancellation.Token.ThrowIfCancellationRequested();
+                _cancellation.Token.ThrowIfCancellationRequested();
                 var extent = ReplayStorage.Observe(segment.Path);
                 if (extent.Length <= 0 || extent.Length > MaximumPreparedInput)
                 {
                     continue;
                 }
-                lock (gate)
+                lock (_gate)
                 {
-                    if (closing || liveEntries >= maximumEntries || extent.Length > maximumBytes - bytes
-                        || StringComparer.OrdinalIgnoreCase.Compare(segment.Path, oldest) < 0)
+                    if (_closing || _liveEntries >= _maximumEntries || extent.Length > _maximumBytes - _bytes
+                        || StringComparer.OrdinalIgnoreCase.Compare(segment.Path, _oldest) < 0)
                     {
                         continue;
                     }
                 }
-                var ticket = directory.OpenAsyncRead(Path.GetFileName(segment.Path), extent);
+                var ticket = _directory.OpenAsyncRead(Path.GetFileName(segment.Path), extent);
                 entry = new(segment, ticket, extent);
-                lock (gate)
+                lock (_gate)
                 {
-                    active = entry;
-                    liveEntries++;
-                    bytes = checked(bytes + extent.Length);
+                    _active = entry;
+                    _liveEntries++;
+                    _bytes = checked(_bytes + extent.Length);
                 }
-                BeforeParseForChecks?.Invoke(cancellation.Token);
-                using (var source = ticket.OpenHistoryRead(cancellation.Token))
+                BeforeParseForChecks?.Invoke(_cancellation.Token);
+                using (var source = ticket.OpenHistoryRead(_cancellation.Token))
                 {
                     void Check()
                     {
-                        cancellation.Token.ThrowIfCancellationRequested();
+                        _cancellation.Token.ThrowIfCancellationRequested();
                         if (Stopwatch.GetElapsedTime(started).TotalSeconds > 30)
                         {
                             throw new TimeoutException("Completed replay preparation deadline exceeded.");
                         }
                     }
-                    var index = ReplayTransportReader.ReadForExport(source, extent.Length, info.FramesPerSecond,
-                        info.RecordAudio, info.TrackLayout, Check);
+                    var index = ReplayTransportReader.ReadForExport(source, extent.Length, _info.FramesPerSecond,
+                        _info.RecordAudio, _info.TrackLayout, Check);
                     long allowance = ReplayPreparedIndexAcquisition.Allowance(index);
-                    lock (gate)
+                    lock (_gate)
                     {
-                        readBytes = checked(readBytes + extent.Length);
-                        prepared++;
-                        if (allowance <= maximumMetadata - metadata)
+                        _readBytes = checked(_readBytes + extent.Length);
+                        _prepared++;
+                        if (allowance <= _maximumMetadata - _metadata)
                         {
                             entry.Index = index;
                             entry.Allowance = allowance;
-                            metadata += allowance;
+                            _metadata += allowance;
                         }
                     }
                 }
@@ -204,15 +204,15 @@ internal sealed class ReplayCompletedHistory : IDisposable
                 // No failed parse is a healthy metadata hit. A request performs
                 // its ordinary fresh parse; source corruption is not certified
                 // or replaced by an unsupported result from this background job.
-                lock (gate)
+                lock (_gate)
                 {
-                    if (error is not OperationCanceledException || !cancellation.IsCancellationRequested)
+                    if (error is not OperationCanceledException || !_cancellation.IsCancellationRequested)
                     {
-                        preparationFailures++;
+                        _preparationFailures++;
                     }
                     if (entry?.Index != null)
                     {
-                        metadata -= entry.Allowance;
+                        _metadata -= entry.Allowance;
                         entry.Allowance = 0;
                         entry.Index = null;
                     }
@@ -220,24 +220,24 @@ internal sealed class ReplayCompletedHistory : IDisposable
             }
             finally
             {
-                lock (gate)
+                lock (_gate)
                 {
-                    allocated = checked(allocated + GC.GetAllocatedBytesForCurrentThread() - before);
-                    milliseconds += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                    active = null;
-                    preparingPath = null;
+                    _allocated = checked(_allocated + GC.GetAllocatedBytesForCurrentThread() - before);
+                    _milliseconds += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                    _active = null;
+                    _preparingPath = null;
                     if (entry != null)
                     {
-                        if (!closing && StringComparer.OrdinalIgnoreCase.Compare(segment.Path, oldest) >= 0)
+                        if (!_closing && StringComparer.OrdinalIgnoreCase.Compare(segment.Path, _oldest) >= 0)
                         {
-                            entries.Add(segment.Path, entry);
+                            _entries.Add(segment.Path, entry);
                         }
                         else
                         {
                             Release(entry);
                         }
                     }
-                    Monitor.PulseAll(gate);
+                    Monitor.PulseAll(_gate);
                 }
             }
         }
@@ -250,26 +250,26 @@ internal sealed class ReplayCompletedHistory : IDisposable
 
     internal void Trim(string keepFrom)
     {
-        lock (gate)
+        lock (_gate)
         {
-            oldest = keepFrom;
-            foreach (string path in entries.Keys.Where(p => StringComparer.OrdinalIgnoreCase.Compare(p,
-                oldest) < 0).ToArray())
+            _oldest = keepFrom;
+            foreach (string path in _entries.Keys.Where(p => StringComparer.OrdinalIgnoreCase.Compare(p,
+                _oldest) < 0).ToArray())
             {
-                var entry = entries[path];
-                entries.Remove(path);
+                var entry = _entries[path];
+                _entries.Remove(path);
                 Release(entry);
             }
-            scheduled.RemoveWhere(p => StringComparer.OrdinalIgnoreCase.Compare(p, oldest) < 0 && p != preparingPath);
+            _scheduled.RemoveWhere(p => StringComparer.OrdinalIgnoreCase.Compare(p, _oldest) < 0 && p != _preparingPath);
         }
     }
     internal string[] ActivePaths
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return preparingPath == null ? [] : [preparingPath];
+                return _preparingPath == null ? [] : [_preparingPath];
             }
         }
     }
@@ -291,54 +291,54 @@ internal sealed class ReplayCompletedHistory : IDisposable
         }
         catch
         {
-            lock (retained)
+            lock (s_retained)
             {
-                if (!retained.Contains(this))
+                if (!s_retained.Contains(this))
                 {
-                    retained.Add(this);
+                    s_retained.Add(this);
                 }
             }
             throw;
         }
         entry.References = 0;
-        liveEntries--;
-        bytes -= entry.Extent.Length;
-        metadata -= entry.Allowance;
-        if (closing && liveEntries == 0 && !directoryClosed)
+        _liveEntries--;
+        _bytes -= entry.Extent.Length;
+        _metadata -= entry.Allowance;
+        if (_closing && _liveEntries == 0 && !_directoryClosed)
         {
-            directory.Dispose();
-            directoryClosed = true;
+            _directory.Dispose();
+            _directoryClosed = true;
         }
     }
 
     internal sealed class Snapshot : IDisposable
     {
-        readonly ReplayCompletedHistory owner;
-        readonly Dictionary<string, Entry> owned;
-        readonly Dictionary<string, ReplayTransportIndex> indices = new(StringComparer.OrdinalIgnoreCase);
-        bool disposed;
+        readonly ReplayCompletedHistory _owner;
+        readonly Dictionary<string, Entry> _owned;
+        readonly Dictionary<string, ReplayTransportIndex> _indices = new(StringComparer.OrdinalIgnoreCase);
+        bool _disposed;
         Snapshot(ReplayCompletedHistory owner, Dictionary<string, Entry> owned)
         {
-            this.owner = owner;
-            this.owned = owned;
+            this._owner = owner;
+            this._owned = owned;
         }
         internal static Snapshot Acquire(ReplayCompletedHistory owner, IReadOnlyList<Segment> selection, Action check)
         {
             var owned = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
-            lock (owner.gate)
+            lock (owner._gate)
             {
-                if (owner.closing)
+                if (owner._closing)
                 {
                     return null;
                 }
                 foreach (var segment in selection)
                 {
-                    if (owner.entries.TryGetValue(segment.Path, out var entry) &&
+                    if (owner._entries.TryGetValue(segment.Path, out var entry) &&
                         entry.Segment.Start == segment.Start && entry.Segment.End == segment.End)
                     {
                         entry.References++;
                         owned.Add(segment.Path, entry);
-                        owner.borrowed++;
+                        owner._borrowed++;
                     }
                 }
             }
@@ -358,18 +358,18 @@ internal sealed class ReplayCompletedHistory : IDisposable
                 throw;
             }
         }
-        internal int Count => owned.Count;
+        internal int Count => _owned.Count;
         void Prepare(Action check)
         {
             var guard = new ReplayPlanningGuard(check);
             guard.CheckNow();
-            foreach (var pair in owned)
+            foreach (var pair in _owned)
             {
                 guard.Check();
                 _ = Extent(pair.Key);
                 if (pair.Value.Index != null)
                 {
-                    indices.Add(pair.Key, ReplayPreparedIndexAcquisition.Copy(pair.Value.Index));
+                    _indices.Add(pair.Key, ReplayPreparedIndexAcquisition.Copy(pair.Value.Index));
                 }
             }
             guard.CheckNow();
@@ -377,16 +377,16 @@ internal sealed class ReplayCompletedHistory : IDisposable
         internal ReplayTransportIndex Index(string path)
         {
             Require();
-            return indices.GetValueOrDefault(path);
+            return _indices.GetValueOrDefault(path);
         }
         internal bool Contains(string path)
         {
             Require();
-            return owned.ContainsKey(path);
+            return _owned.ContainsKey(path);
         }
         void Require()
         {
-            if (disposed)
+            if (_disposed)
             {
                 throw new ObjectDisposedException(nameof(Snapshot));
             }
@@ -394,7 +394,7 @@ internal sealed class ReplayCompletedHistory : IDisposable
         internal ReplayFileExtent Extent(string path)
         {
             Require();
-            var entry = owned[path];
+            var entry = _owned[path];
             var actual = entry.Ticket.Observe().Extent;
             if (actual.Volume != entry.Extent.Volume || actual.Identity != entry.Extent.Identity ||
                 actual.Length != entry.Extent.Length
@@ -407,7 +407,7 @@ internal sealed class ReplayCompletedHistory : IDisposable
         internal ReplayFileExtent Admit(string path, ReplayGuardDirectory target)
         {
             Require();
-            if (target.OriginalPath != owner.directory.OriginalPath || target.Identity != owner.directory.Identity)
+            if (target.OriginalPath != _owner._directory.OriginalPath || target.Identity != _owner._directory.Identity)
             {
                 throw new IOException("Prepared replay input is outside its owned session directory.");
             }
@@ -415,19 +415,19 @@ internal sealed class ReplayCompletedHistory : IDisposable
         }
         public void Dispose()
         {
-            lock (owner.gate)
+            lock (_owner._gate)
             {
-                if (disposed)
+                if (_disposed)
                 {
                     return;
                 }
                 List<Exception> errors = [];
-                foreach (var pair in owned.ToArray())
+                foreach (var pair in _owned.ToArray())
                 {
                     try
                     {
-                        owner.Release(pair.Value);
-                        owned.Remove(pair.Key);
+                        _owner.Release(pair.Value);
+                        _owned.Remove(pair.Key);
                     }
                     catch (Exception error)
                     {
@@ -438,49 +438,49 @@ internal sealed class ReplayCompletedHistory : IDisposable
                 {
                     throw new AggregateException("Completed replay snapshot closure is uncertain.", errors);
                 }
-                disposed = true;
+                _disposed = true;
             }
         }
     }
 
     public void Dispose()
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (!closing)
+            if (!_closing)
             {
-                closing = true;
-                queue.Clear();
-                cancellation.Cancel();
-                Monitor.PulseAll(gate);
+                _closing = true;
+                _queue.Clear();
+                _cancellation.Cancel();
+                Monitor.PulseAll(_gate);
             }
         }
         // A timeout retains the task/tickets and directory; it never certifies
         // closure or allows the caller to delete their source namespace.
-        if (!worker.Wait(2000))
+        if (!_worker.Wait(2000))
         {
-            lock (retained)
+            lock (s_retained)
             {
-                if (!retained.Contains(this))
+                if (!s_retained.Contains(this))
                 {
-                    retained.Add(this);
+                    s_retained.Add(this);
                 }
             }
             throw new IOException("Completed replay history reader closure is uncertain.");
         }
-        worker.GetAwaiter().GetResult();
-        lock (gate)
+        _worker.GetAwaiter().GetResult();
+        lock (_gate)
         {
-            foreach (var pair in entries.ToArray())
+            foreach (var pair in _entries.ToArray())
             {
                 Release(pair.Value);
-                entries.Remove(pair.Key);
+                _entries.Remove(pair.Key);
             }
-            scheduled.Clear();
-            if (liveEntries == 0 && !directoryClosed)
+            _scheduled.Clear();
+            if (_liveEntries == 0 && !_directoryClosed)
             {
-                directory.Dispose();
-                directoryClosed = true;
+                _directory.Dispose();
+                _directoryClosed = true;
             }
         }
     }

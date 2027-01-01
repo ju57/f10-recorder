@@ -208,10 +208,10 @@ internal sealed partial class ReplayCache : IDisposable
         internal readonly HashSet<string> Pins = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, Segment> Reserved = new(StringComparer.OrdinalIgnoreCase);
         internal double? PendingEnd;
-        double lastPublished = double.NaN;
-        internal double? PublishedEnd => double.IsNaN(Volatile.Read(ref lastPublished)) ? null :
-            Volatile.Read(ref lastPublished);
-        internal void Published(double end) => Volatile.Write(ref lastPublished, Math.Max(PublishedEnd ?? 0, end));
+        double _lastPublished = double.NaN;
+        internal double? PublishedEnd => double.IsNaN(Volatile.Read(ref _lastPublished)) ? null :
+            Volatile.Read(ref _lastPublished);
+        internal void Published(double end) => Volatile.Write(ref _lastPublished, Math.Max(PublishedEnd ?? 0, end));
         internal bool Retiring;
         internal bool PreserveEvidence;
         internal bool PreserveAllSnapshots;
@@ -231,28 +231,28 @@ internal sealed partial class ReplayCache : IDisposable
         internal long Bytes, BytesAt;
     }
 
-    readonly object gate = new();
-    readonly Dictionary<ReplaySessionId, Session> sessions = new();
-    readonly ReplayFiles files;
-    readonly ReplaySnapshotInventory snapshotInventory;
-    readonly bool reuseCompletedInputMetadata;
-    readonly bool reuseActiveOutputMetadata;
-    ReplayActiveOutputObservation activeOutputObservation;
+    readonly object _gate = new();
+    readonly Dictionary<ReplaySessionId, Session> _sessions = new();
+    readonly ReplayFiles _files;
+    readonly ReplaySnapshotInventory _snapshotInventory;
+    readonly bool _reuseCompletedInputMetadata;
+    readonly bool _reuseActiveOutputMetadata;
+    ReplayActiveOutputObservation _activeOutputObservation;
     internal Action<ReplayActiveOutputObservation> ActiveOutputCreatedForChecks;
-    ReplayFiles OutputFiles => activeOutputObservation ?? files;
-    readonly ReplayVolumeReservations volumeReservations, waitingReservations;
-    string volumeReservationOwner;
-    bool volumeReservationHeld;
-    IReplaySessionSource pendingSource;
-    string reservationError;
-    readonly TimeProvider time;
-    readonly Func<Task> waitForSegment;
-    readonly Action<string> diagnostic;
-    readonly string[] cacheDirectories;
-    readonly long cacheBudgetBytes;
-    Dictionary<string, long> pendingAllocations = new(StringComparer.OrdinalIgnoreCase);
-    ReplayVolumeCapacity pendingTarget;
-    string pendingSnapshot;
+    ReplayFiles OutputFiles => _activeOutputObservation ?? _files;
+    readonly ReplayVolumeReservations _volumeReservations, _waitingReservations;
+    string _volumeReservationOwner;
+    bool _volumeReservationHeld;
+    IReplaySessionSource _pendingSource;
+    string _reservationError;
+    readonly TimeProvider _time;
+    readonly Func<Task> _waitForSegment;
+    readonly Action<string> _diagnostic;
+    readonly string[] _cacheDirectories;
+    readonly long _cacheBudgetBytes;
+    Dictionary<string, long> _pendingAllocations = new(StringComparer.OrdinalIgnoreCase);
+    ReplayVolumeCapacity _pendingTarget;
+    string _pendingSnapshot;
     sealed class OutputClaim(IReplaySessionSource source, string directory, string partial, ReplayVolumeCapacity target,
         ReplayOutputDemand demand, ReplayOutputSelection selection)
     {
@@ -265,21 +265,21 @@ internal sealed partial class ReplayCache : IDisposable
         internal readonly Dictionary<string, string> WorkIdentities = new(StringComparer.OrdinalIgnoreCase);
     }
     sealed class OutputEvidenceInvalid(string message) : IOException(message);
-    OutputClaim pendingOutput;
-    ReplayCapacityObservation<bool> capacityObservation;
-    long capacityObservedAt;
-    bool capacityQuiescing;
-    bool capacityRequireNext;
-    long capacityLastAttemptAt, capacityLastPolicyAt;
-    long capacityRequiredPolicyAt;
-    int pendingProducerUpdates;
-    ReplayStorageCheckTiming capacityTiming;
-    long capacityLastTimedQuery;
-    ReplayOutputDemand outputDemand = ReplayOutputDemand.Unmeasured("Output/finalization calibration has not been established.");
-    bool closing, saving;
-    readonly bool useRequestAuthority;
-    readonly bool useOwnedProductionFiles;
-    ReplayRootedFiles retainedNativeRequest;
+    OutputClaim _pendingOutput;
+    ReplayCapacityObservation<bool> _capacityObservation;
+    long _capacityObservedAt;
+    bool _capacityQuiescing;
+    bool _capacityRequireNext;
+    long _capacityLastAttemptAt, _capacityLastPolicyAt;
+    long _capacityRequiredPolicyAt;
+    int _pendingProducerUpdates;
+    ReplayStorageCheckTiming _capacityTiming;
+    long _capacityLastTimedQuery;
+    ReplayOutputDemand _outputDemand = ReplayOutputDemand.Unmeasured("Output/finalization calibration has not been established.");
+    bool _closing, _saving;
+    readonly bool _useRequestAuthority;
+    readonly bool _useOwnedProductionFiles;
+    ReplayRootedFiles _retainedNativeRequest;
     internal Action<ReplayRootedFiles> OwnedRequestCreatedForChecks;
     internal Func<Task> CapacityDelayForChecks;
     // Qualification alone serializes its inventory with namespace mutations.
@@ -287,10 +287,10 @@ internal sealed partial class ReplayCache : IDisposable
     // happens before this seam, outside Cache and native metadata locks.
     internal Action<Action> SerializeNamespaceMutationForChecks;
     internal bool RetainSourceNamespaceForQualificationChecks;
-    IDisposable pendingAuthoritySession;
-    Action nativeNamespaceChanged;
-    ReplaySaveResult lastSave;
-    Task close;
+    IDisposable _pendingAuthoritySession;
+    Action _nativeNamespaceChanged;
+    ReplaySaveResult _lastSave;
+    Task _close;
 
     internal ReplayCache(ReplayFiles files = null, TimeProvider time = null,
         Func<Task> waitForSegment = null, Action<string> diagnostic = null, string cacheDirectory = null,
@@ -298,8 +298,8 @@ internal sealed partial class ReplayCache : IDisposable
         ReplayVolumeReservations volumeReservations = null,
         ReplayFileMode? fileMode = null, bool? reuseCompletedInputMetadata = null)
     {
-        this.files = files ?? new ReplayFiles(ReplayFileMode.Production);
-        (bool OwnedExport, bool Authority, bool Inventory, bool Output) policy = (fileMode ?? this.files.Mode) switch
+        this._files = files ?? new ReplayFiles(ReplayFileMode.Production);
+        (bool OwnedExport, bool Authority, bool Inventory, bool Output) policy = (fileMode ?? this._files.Mode) switch
         {
             ReplayFileMode.Production => (true, true, true, true),
             ReplayFileMode.Conservative => (false, false, false, false),
@@ -308,24 +308,24 @@ internal sealed partial class ReplayCache : IDisposable
             ReplayFileMode.OwnedSessionForChecks => (false, true, true, false),
             _ => throw new ArgumentOutOfRangeException(nameof(fileMode))
         };
-        useOwnedProductionFiles = policy.OwnedExport;
-        useRequestAuthority = policy.Authority;
+        _useOwnedProductionFiles = policy.OwnedExport;
+        _useRequestAuthority = policy.Authority;
         if (policy.Inventory)
         {
-            snapshotInventory = new();
+            _snapshotInventory = new();
         }
         if (reuseCompletedInputMetadata == true && !policy.Inventory)
         {
             throw new ArgumentException("Completed-input metadata reuse requires explicit native inventory semantics.");
         }
-        this.reuseCompletedInputMetadata = reuseCompletedInputMetadata ?? policy.Inventory;
-        reuseActiveOutputMetadata = policy.Output;
-        this.volumeReservations = volumeReservations;
-        waitingReservations = volumeReservations?.CreatePeer();
-        this.time = time ?? TimeProvider.System;
-        this.waitForSegment = waitForSegment ?? (() => Task.Delay(TimeSpan.FromMilliseconds(100), this.time));
-        this.diagnostic = diagnostic ?? Log.Write;
-        cacheDirectories = cacheDirectory == null && retainedDirectories == null ? null
+        this._reuseCompletedInputMetadata = reuseCompletedInputMetadata ?? policy.Inventory;
+        _reuseActiveOutputMetadata = policy.Output;
+        this._volumeReservations = volumeReservations;
+        _waitingReservations = volumeReservations?.CreatePeer();
+        this._time = time ?? TimeProvider.System;
+        this._waitForSegment = waitForSegment ?? (() => Task.Delay(TimeSpan.FromMilliseconds(100), this._time));
+        this._diagnostic = diagnostic ?? Log.Write;
+        _cacheDirectories = cacheDirectory == null && retainedDirectories == null ? null
             : (cacheDirectory == null ? Enumerable.Empty<string>() :
                 new[] { cacheDirectory }).Concat(retainedDirectories ??
                 []).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -333,33 +333,33 @@ internal sealed partial class ReplayCache : IDisposable
         {
             throw new ArgumentException("Replay-cache budget must be positive.");
         }
-        this.cacheBudgetBytes = cacheBudgetBytes;
+        this._cacheBudgetBytes = cacheBudgetBytes;
     }
 
     internal ReplaySessionId RegisterSession(IReplaySessionSource source)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (closing)
+            if (_closing)
             {
                 throw new InvalidOperationException("Replay cache is closing.");
             }
-            if (sessions.Values.Any(s => ReferenceEquals(s.Source, source)))
+            if (_sessions.Values.Any(s => ReferenceEquals(s.Source, source)))
             {
                 throw new InvalidOperationException("Session already registered.");
             }
             var id = new ReplaySessionId(Guid.NewGuid());
-            nativeNamespaceChanged?.Invoke();
+            _nativeNamespaceChanged?.Invoke();
             bool preserve = source.PreserveEvidence;
             var session = new Session(source) { PreserveEvidence = preserve, PreserveAllSnapshots = preserve };
-            if (useOwnedProductionFiles && source.SupportsOwnedExport && ReplaySaveExport.Supports(session.Info))
+            if (_useOwnedProductionFiles && source.SupportsOwnedExport && ReplaySaveExport.Supports(session.Info))
             {
                 session.History = new(session.Info);
             }
-            sessions.Add(id, session);
-            if (!saving && pendingOutput == null)
+            _sessions.Add(id, session);
+            if (!_saving && _pendingOutput == null)
             {
-                outputDemand = source.OutputDemandStatus;
+                _outputDemand = source.OutputDemandStatus;
             }
             return id;
         }
@@ -369,33 +369,33 @@ internal sealed partial class ReplayCache : IDisposable
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
                 try
                 {
-                    return new(saving, lastSave, ReplayStorage.Bytes(Inventory()), reservationError, outputDemand,
-                        cacheBytesObservedUtc);
+                    return new(_saving, _lastSave, ReplayStorage.Bytes(Inventory()), _reservationError, _outputDemand,
+                        _cacheBytesObservedUtc);
                 }
                 catch (Exception ex) when (StorageFailure(ex))
                 {
-                    return new(saving, lastSave, null, ex.Message, outputDemand);
+                    return new(_saving, _lastSave, null, ex.Message, _outputDemand);
                 }
             }
         }
     }
-    long? lastObservedCacheBytes;
-    string cacheBytesObservedUtc, inventoryError;
+    long? _lastObservedCacheBytes;
+    string _cacheBytesObservedUtc, _inventoryError;
     // Diagnostics only. Current save state is live; byte usage is explicitly the
     // last complete observation. No admission, claim or capacity decision uses it.
     internal ReplayCacheStatus LastKnownStatus
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                string error = reservationError == null ? inventoryError : inventoryError == null
-                    ? reservationError : reservationError + " " + inventoryError;
-                return new(saving, lastSave, lastObservedCacheBytes, error, outputDemand, cacheBytesObservedUtc);
+                string error = _reservationError == null ? _inventoryError : _inventoryError == null
+                    ? _reservationError : _reservationError + " " + _inventoryError;
+                return new(_saving, _lastSave, _lastObservedCacheBytes, error, _outputDemand, _cacheBytesObservedUtc);
             }
         }
     }
@@ -403,9 +403,9 @@ internal sealed partial class ReplayCache : IDisposable
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return saving;
+                return _saving;
             }
         }
     }
@@ -416,35 +416,35 @@ internal sealed partial class ReplayCache : IDisposable
     // first-pass filtering can then suppress the monitor's finally release.
     bool RequiresSaveEvidenceRetention(Exception error) => error is OutputEvidenceInvalid or
         ReplayOutputIdentityException
-        || volumeReservationHeld && StorageFailure(error);
+        || _volumeReservationHeld && StorageFailure(error);
     Dictionary<string, ReplayFileExtent> Inventory()
     {
         try
         {
             Dictionary<string, ReplayFileExtent> inventory;
-            snapshotInventory?.BeginScan();
+            _snapshotInventory?.BeginScan();
             try
             {
-                inventory = ReplayStorage.Inventory(cacheDirectories == null
-                    ? sessions.Values.Select(s => s.Info.Directory).Where(Directory.Exists) :
-                        ReplayCacheLocations.Existing(cacheDirectories), snapshotInventory ?? files);
+                inventory = ReplayStorage.Inventory(_cacheDirectories == null
+                    ? _sessions.Values.Select(s => s.Info.Directory).Where(Directory.Exists) :
+                        ReplayCacheLocations.Existing(_cacheDirectories), _snapshotInventory ?? _files);
             }
             finally
             {
-                snapshotInventory?.EndScan();
+                _snapshotInventory?.EndScan();
             }
             // Publish diagnostic data only after the entire scan and handle
             // cleanup succeed. The dictionary itself is never cached or reused.
-            lastObservedCacheBytes = ReplayStorage.Bytes(inventory);
-            cacheBytesObservedUtc = time.GetUtcNow().ToString("o");
-            inventoryError = null;
+            _lastObservedCacheBytes = ReplayStorage.Bytes(inventory);
+            _cacheBytesObservedUtc = _time.GetUtcNow().ToString("o");
+            _inventoryError = null;
             return inventory;
         }
         catch (Exception error) when (StorageFailure(error))
         {
-            lastObservedCacheBytes = null;
-            cacheBytesObservedUtc = null;
-            inventoryError = error.Message;
+            _lastObservedCacheBytes = null;
+            _cacheBytesObservedUtc = null;
+            _inventoryError = error.Message;
             throw;
         }
     }
@@ -455,9 +455,9 @@ internal sealed partial class ReplayCache : IDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(proposedBudgetBytes));
         }
-        lock (gate)
+        lock (_gate)
         {
-            RequireBudget(pendingAllocations, proposedBudgetBytes);
+            RequireBudget(_pendingAllocations, proposedBudgetBytes);
         }
     }
 
@@ -466,11 +466,11 @@ internal sealed partial class ReplayCache : IDisposable
     {
         var inventory = observed ?? Inventory();
         long committed = ReplayStorage.Bytes(inventory);
-        foreach (var job in waiting)
+        foreach (var job in _waiting)
         {
             committed = checked(committed + job.InputPeak);
         }
-        var claims = includeActive ? proposed.Concat(pendingAllocations) : proposed;
+        var claims = includeActive ? proposed.Concat(_pendingAllocations) : proposed;
         foreach (var claim in claims)
         {
             // Observed allocation already affects physical usage. Only its future
@@ -478,7 +478,7 @@ internal sealed partial class ReplayCache : IDisposable
             long allocated = inventory.TryGetValue(claim.Key, out var extent) ? extent.AllocatedBytes : 0;
             committed = checked(committed + Math.Max(0, claim.Value - allocated));
         }
-        if (committed > (ceiling ?? cacheBudgetBytes))
+        if (committed > (ceiling ?? _cacheBudgetBytes))
         {
             throw new ReplayCacheBudgetExceededException("Replay-cache budget cannot hold retained footage and temporary input copies. Increase the budget or release retained material explicitly.");
         }
@@ -504,84 +504,84 @@ internal sealed partial class ReplayCache : IDisposable
 
     void RequireKnownInputCapacity(IReadOnlyDictionary<string, long> proposed, string snapshot,
         ReplayVolumeCapacity target)
-        => RequireStorageCapacity(proposed, snapshot, target, pendingOutput);
+        => RequireStorageCapacity(proposed, snapshot, target, _pendingOutput);
 
     // Periodic capacity does not re-inventory protected inputs or discharge
     // materialized allocation. Full validation remains at admission, rebinding
     // and release; native input/output owners still check identity per callback.
     void RequireAcceptedCapacity(string snapshot, ReplayVolumeCapacity target)
     {
-        if (volumeReservations == null || !volumeReservationHeld)
+        if (_volumeReservations == null || !_volumeReservationHeld)
         {
-            RequireKnownInputCapacity(pendingAllocations, snapshot, target);
-            if (pendingOutput != null &&
-                pendingOutput.Source.EstimateOutput(pendingOutput.Selection) != pendingOutput.Demand)
+            RequireKnownInputCapacity(_pendingAllocations, snapshot, target);
+            if (_pendingOutput != null &&
+                _pendingOutput.Source.EstimateOutput(_pendingOutput.Selection) != _pendingOutput.Demand)
             {
                 throw new OutputEvidenceInvalid("Replay output calibration changed during export; evidence is retained.");
             }
             return;
         }
-        if (Stopwatch.GetElapsedTime(capacityObservedAt).TotalMilliseconds > ReplayCapacityPolicy.CoverageMilliseconds)
+        if (Stopwatch.GetElapsedTime(_capacityObservedAt).TotalMilliseconds > ReplayCapacityPolicy.CoverageMilliseconds)
         {
             throw new IOException("Accepted replay capacity monitoring exhausted its conservative cover.");
         }
-        if (capacityObservation != null)
+        if (_capacityObservation != null)
         {
-            var query = capacityObservation;
+            var query = _capacityObservation;
             try
             {
-                if (capacityObservation.TryComplete(out var completed))
+                if (_capacityObservation.TryComplete(out var completed))
                 {
-                    capacityObservation = null;
+                    _capacityObservation = null;
                     if (!completed.Value ||
                         Stopwatch.GetElapsedTime(completed.Started,
                         completed.Finished).TotalMilliseconds > ReplayCapacityPolicy.CoverageMilliseconds)
                     {
                         throw new IOException("Accepted replay capacity query exhausted its conservative cover.");
                     }
-                    capacityObservedAt = Math.Max(capacityObservedAt, completed.Started);
-                    capacityLastPolicyAt = completed.Started;
+                    _capacityObservedAt = Math.Max(_capacityObservedAt, completed.Started);
+                    _capacityLastPolicyAt = completed.Started;
                 }
             }
             catch (ReplayVolumeReservationBusyException)
             {
-                capacityObservation = null;
+                _capacityObservation = null;
             }
             finally
             {
-                if (capacityTiming != null)
+                if (_capacityTiming != null)
                 {
-                    capacityTiming.CapacityQueryPending = query.Running;
-                    if (!query.Running && query.LastFinished != 0 && query.LastStarted != capacityLastTimedQuery)
+                    _capacityTiming.CapacityQueryPending = query.Running;
+                    if (!query.Running && query.LastFinished != 0 && query.LastStarted != _capacityLastTimedQuery)
                     {
                         double work = Stopwatch.GetElapsedTime(query.LastStarted, query.LastFinished).TotalMilliseconds;
-                        capacityTiming.CapacityCompletions++;
-                        capacityTiming.CapacityQueryMilliseconds += work;
-                        capacityTiming.MaximumCapacityQueryMilliseconds = Math.Max(capacityTiming.MaximumCapacityQueryMilliseconds, work);
-                        capacityLastTimedQuery = query.LastStarted;
+                        _capacityTiming.CapacityCompletions++;
+                        _capacityTiming.CapacityQueryMilliseconds += work;
+                        _capacityTiming.MaximumCapacityQueryMilliseconds = Math.Max(_capacityTiming.MaximumCapacityQueryMilliseconds, work);
+                        _capacityLastTimedQuery = query.LastStarted;
                     }
                 }
             }
         }
-        if (capacityObservation == null && !capacityQuiescing
-            && (capacityRequiredPolicyAt == 0 || capacityLastPolicyAt < capacityRequiredPolicyAt)
-            && Stopwatch.GetElapsedTime(capacityLastAttemptAt).TotalMilliseconds >= ReplayCapacityPolicy.IntervalMilliseconds
-            && (capacityRequireNext ||
-                Stopwatch.GetElapsedTime(capacityObservedAt).TotalMilliseconds >= ReplayCapacityPolicy.IntervalMilliseconds))
+        if (_capacityObservation == null && !_capacityQuiescing
+            && (_capacityRequiredPolicyAt == 0 || _capacityLastPolicyAt < _capacityRequiredPolicyAt)
+            && Stopwatch.GetElapsedTime(_capacityLastAttemptAt).TotalMilliseconds >= ReplayCapacityPolicy.IntervalMilliseconds
+            && (_capacityRequireNext ||
+                Stopwatch.GetElapsedTime(_capacityObservedAt).TotalMilliseconds >= ReplayCapacityPolicy.IntervalMilliseconds))
         {
             // Immutable request bindings; query work never enters the Cache gate.
             var targets = new List<(string Path, ReplayVolumeCapacity Target)> { (snapshot, target) };
-            var output = pendingOutput;
+            var output = _pendingOutput;
             if (output != null &&
                 !string.Equals(target.Volume, output.Target.Volume, StringComparison.OrdinalIgnoreCase))
             {
                 targets.Add((output.Directory, output.Target));
             }
-            capacityObservation = new(() =>
+            _capacityObservation = new(() =>
             {
                 foreach (var item in targets)
                 {
-                    var value = volumeReservations.ObserveUnreserved(item.Path, files);
+                    var value = _volumeReservations.ObserveUnreserved(item.Path, _files);
                     RequireTarget(item.Target, new(value.Volume, value.AllocationUnit, 0));
                     if (value.Bytes < 0)
                     {
@@ -594,18 +594,18 @@ internal sealed partial class ReplayCache : IDisposable
                 }
                 return true;
             });
-            capacityObservation.Start();
-            if (capacityTiming != null)
+            _capacityObservation.Start();
+            if (_capacityTiming != null)
             {
-                capacityTiming.CapacityQueries++;
-                capacityTiming.CapacityQueryPending = true;
+                _capacityTiming.CapacityQueries++;
+                _capacityTiming.CapacityQueryPending = true;
             }
-            capacityLastAttemptAt = Stopwatch.GetTimestamp();
-            capacityRequireNext = false;
+            _capacityLastAttemptAt = Stopwatch.GetTimestamp();
+            _capacityRequireNext = false;
         }
     }
 
-    ReplayNativeExportScope.Snapshot nativeSnapshot;
+    ReplayNativeExportScope.Snapshot _nativeSnapshot;
     sealed class DeferredNativeClose(ReplayExportRequest request, IReplaySessionSource source,
         ReplayRootedFiles files, bool ownsFiles, string owner)
     {
@@ -616,18 +616,18 @@ internal sealed partial class ReplayCache : IDisposable
         internal readonly string Owner = owner;
         internal bool LeaseClosed, ScopeClosed, RegistryClosed;
     }
-    DeferredNativeClose deferredNativeClose;
+    DeferredNativeClose _deferredNativeClose;
 
     // Cache gate held; actual producers/readers have already joined. These are
     // idempotent resource closes, never a task/process join under the gate.
     void CloseDeferredNative()
     {
-        var deferred = deferredNativeClose;
+        var deferred = _deferredNativeClose;
         if (deferred == null)
         {
             return;
         }
-        if (deferred.Owner != volumeReservationOwner || !ReferenceEquals(deferred.Source, pendingSource)
+        if (deferred.Owner != _volumeReservationOwner || !ReferenceEquals(deferred.Source, _pendingSource)
             || !deferred.Source.OutputProducerStopped || !deferred.Request.NativeFiles.CanDispose)
         {
             throw new IOException("Deferred native closure no longer has its exact stopped request owner.");
@@ -660,7 +660,7 @@ internal sealed partial class ReplayCache : IDisposable
             deferred.Files.Dispose();
             deferred.RegistryClosed = true;
         }
-        deferredNativeClose = null;
+        _deferredNativeClose = null;
     }
     long ObserveOutputEvidence(OutputClaim output, IReadOnlyDictionary<string, ReplayNamespaceIdentity> namespaces)
     {
@@ -669,14 +669,14 @@ internal sealed partial class ReplayCache : IDisposable
         {
             try
             {
-                var attributes = nativeSnapshot != null ?
-                    (FileAttributes)(nativeSnapshot.Main?.Attributes ?? throw new FileNotFoundException()) :
+                var attributes = _nativeSnapshot != null ?
+                    (FileAttributes)(_nativeSnapshot.Main?.Attributes ?? throw new FileNotFoundException()) :
                     File.GetAttributes(output.Partial);
                 if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
                 {
                     throw new IOException("Replay output is not an ordinary file.");
                 }
-                var extent = ReplayStorage.Validate(nativeSnapshot != null ? nativeSnapshot.Main.Extent :
+                var extent = ReplayStorage.Validate(_nativeSnapshot != null ? _nativeSnapshot.Main.Extent :
                     OutputFiles.Observe(output.Partial));
                 RequireTarget(output.Target, new(extent.Volume, extent.AllocationUnit, 0));
                 if (output.MaterializedIdentity != null &&
@@ -712,7 +712,7 @@ internal sealed partial class ReplayCache : IDisposable
                     throw new OutputEvidenceInvalid("Materialized replay output directory disappeared; snapshot is retained.");
                 }
             }
-            var workspace = nativeSnapshot?.Work ?? ReplayOutputWorkspace.Observe(output.Partial, files);
+            var workspace = _nativeSnapshot?.Work ?? ReplayOutputWorkspace.Observe(output.Partial, _files);
             if (output.WorkIdentities.Keys.Any(path => !workspace.ContainsKey(path)))
             {
                 throw new OutputEvidenceInvalid("Materialized replay workspace output disappeared; protected evidence is retained.");
@@ -738,7 +738,7 @@ internal sealed partial class ReplayCache : IDisposable
                         throw new OutputEvidenceInvalid("Replay scratch exceeded its declared per-file peak.");
                     }
                 }
-                else if (volumeReservations != null)
+                else if (_volumeReservations != null)
                 {
                     throw new OutputEvidenceInvalid("Replay scratch has no declared shared-storage claims.");
                 }
@@ -783,7 +783,7 @@ internal sealed partial class ReplayCache : IDisposable
                 inventory.ToDictionary(e => e.Key, e => new ReplayNamespaceIdentity(e.Value.Volume, e.Value.Identity),
                 StringComparer.OrdinalIgnoreCase));
             trace?.Phase("InputCapacity");
-            var capacity = ReplayStorage.ValidateCapacity(files.ObserveCapacity(snapshot));
+            var capacity = ReplayStorage.ValidateCapacity(_files.ObserveCapacity(snapshot));
             RequireTarget(target, capacity);
             trace?.Phase("InputClaims");
             long remaining = 0;
@@ -801,7 +801,7 @@ internal sealed partial class ReplayCache : IDisposable
             if (output != null)
             {
                 trace?.Phase("OutputCapacity");
-                var outputCapacity = ReplayStorage.ValidateCapacity(files.ObserveCapacity(output.Directory));
+                var outputCapacity = ReplayStorage.ValidateCapacity(_files.ObserveCapacity(output.Directory));
                 RequireTarget(output.Target, outputCapacity);
                 long outputRemaining = Math.Max(0, output.Demand.PeakAllocatedBytes - outputAllocated);
                 if (string.Equals(capacity.Volume, outputCapacity.Volume, StringComparison.OrdinalIgnoreCase))
@@ -822,7 +822,7 @@ internal sealed partial class ReplayCache : IDisposable
             {
                 throw new IOException("Known-input capacity cannot hold remaining replay snapshot copies and concat data on their target volume.");
             }
-            if (volumeReservations != null)
+            if (_volumeReservations != null)
             {
                 trace?.Phase("ReservationClaims");
                 var claims = new List<ReplayVolumeClaim>();
@@ -850,19 +850,19 @@ internal sealed partial class ReplayCache : IDisposable
                     }
                 }
                 trace?.Phase("ReservationLedger");
-                using var evidence = useRequestAuthority && nativeSnapshot != null
-                    ? nativeSnapshot.Owner?.BorrowReservationEvidence(nativeSnapshot, volumeReservationOwner) : null;
-                if (useRequestAuthority && claims.Count != 0)
+                using var evidence = _useRequestAuthority && _nativeSnapshot != null
+                    ? _nativeSnapshot.Owner?.BorrowReservationEvidence(_nativeSnapshot, _volumeReservationOwner) : null;
+                if (_useRequestAuthority && claims.Count != 0)
                 {
-                    volumeReservationHeld = true;
+                    _volumeReservationHeld = true;
                 } // A throwing Update may already have persisted.
-                volumeReservations.Update(volumeReservationOwner, claims, OutputFiles,
-                    producer ?? pendingSource?.ProducerProof, acceptedWork: saving || waitingProof != null,
+                _volumeReservations.Update(_volumeReservationOwner, claims, OutputFiles,
+                    producer ?? _pendingSource?.ProducerProof, acceptedWork: _saving || waitingProof != null,
                     evidence: evidence, waitingProof: waitingProof);
-                volumeReservationHeld = claims.Count != 0;
-                reservationError = null;
+                _volumeReservationHeld = claims.Count != 0;
+                _reservationError = null;
             }
-            capacityObservedAt = Stopwatch.GetTimestamp(); // Successful full capacity boundary, never a callback/busy timestamp.
+            _capacityObservedAt = Stopwatch.GetTimestamp(); // Successful full capacity boundary, never a callback/busy timestamp.
         }
         catch (Exception error)
         {
@@ -880,7 +880,7 @@ internal sealed partial class ReplayCache : IDisposable
         double start)
     {
         binding = null;
-        var previous = allowTailReadiness ? null : pendingOutput;
+        var previous = allowTailReadiness ? null : _pendingOutput;
         string exporter = session.Source.OutputDemandIdentity;
         if (string.IsNullOrWhiteSpace(exporter))
         {
@@ -897,7 +897,7 @@ internal sealed partial class ReplayCache : IDisposable
             RequireQualifiedOutput(demand);
             return null;
         }
-        binding = ReplayOutputSelection.Create(session.Info, exporter, root, end, closed, selection, files, start);
+        binding = ReplayOutputSelection.Create(session.Info, exporter, root, end, closed, selection, _files, start);
         demand = session.Source.EstimateOutput(binding);
         if (demand == null || !Enum.IsDefined(demand.Kind))
         {
@@ -913,7 +913,7 @@ internal sealed partial class ReplayCache : IDisposable
             {
                 throw new IOException("Unmeasured replay output demand needs a reason.");
             }
-            if (allowTailReadiness && volumeReservations != null && !closed
+            if (allowTailReadiness && _volumeReservations != null && !closed
                 && demand.Readiness is { AwaitingCompletedTail: true, ModelIdentity.Length: 64 })
             {
                 return null;
@@ -944,7 +944,7 @@ internal sealed partial class ReplayCache : IDisposable
         {
             throw new IOException("Replay output demand revision or exporter changed after reservation.");
         }
-        var target = ReplayStorage.ValidateCapacity(files.ObserveCapacity(root));
+        var target = ReplayStorage.ValidateCapacity(_files.ObserveCapacity(root));
         RequireTarget(new(demand.Volume, demand.AllocationUnit, 0), target);
         if (previous != null)
         {
@@ -955,14 +955,14 @@ internal sealed partial class ReplayCache : IDisposable
 
     void RequireQualifiedOutput(ReplayOutputDemand demand)
     {
-        if (!saving)
+        if (!_saving)
         {
-            outputDemand = demand;
+            _outputDemand = demand;
         }
         // The production engine always joins the account ledger. A collector
         // without that ledger can still measure an unqualified source, but must
         // not describe its necessary-only admission as storage sufficiency.
-        if (volumeReservations != null)
+        if (_volumeReservations != null)
         {
             throw new IOException("Replay output/finalization demand is unmeasured: " + demand.Reason);
         }
@@ -1007,13 +1007,13 @@ internal sealed partial class ReplayCache : IDisposable
 
     bool PendingProducerStopped()
     {
-        if (pendingSource == null)
+        if (_pendingSource == null)
         {
-            return OutputStopped(pendingOutput);
+            return OutputStopped(_pendingOutput);
         }
         try
         {
-            return pendingSource.OutputProducerStopped;
+            return _pendingSource.OutputProducerStopped;
         }
         catch (Exception)
         {
@@ -1023,28 +1023,28 @@ internal sealed partial class ReplayCache : IDisposable
 
     bool ReleasePendingStorage()
     {
-        if (capacityObservation?.Running == true || pendingProducerUpdates != 0)
+        if (_capacityObservation?.Running == true || _pendingProducerUpdates != 0)
         {
-            reservationError = "Replay capacity observer closure is unconfirmed; storage remains reserved.";
-            Report(reservationError);
+            _reservationError = "Replay capacity observer closure is unconfirmed; storage remains reserved.";
+            Report(_reservationError);
             return false;
         }
-        if (activeOutputObservation?.HasOwnedResources == true)
+        if (_activeOutputObservation?.HasOwnedResources == true)
         {
-            reservationError = "Replay output observer closure is unconfirmed; storage remains reserved.";
-            Report(reservationError);
+            _reservationError = "Replay output observer closure is unconfirmed; storage remains reserved.";
+            Report(_reservationError);
             return false;
         }
-        if (volumeReservationHeld)
+        if (_volumeReservationHeld)
         {
             try
             {
-                volumeReservations.Release(volumeReservationOwner, acceptedWork: saving);
+                _volumeReservations.Release(_volumeReservationOwner, acceptedWork: _saving);
             }
             catch (Exception ex) when (StorageFailure(ex))
             {
-                reservationError = "Replay storage release is unconfirmed: " + ex.Message;
-                Report(reservationError);
+                _reservationError = "Replay storage release is unconfirmed: " + ex.Message;
+                Report(_reservationError);
                 return false;
             }
         }
@@ -1054,37 +1054,37 @@ internal sealed partial class ReplayCache : IDisposable
         }
         catch (Exception error) when (StorageFailure(error) || error is ObjectDisposedException or AggregateException)
         {
-            reservationError = "Replay deferred native closure is unconfirmed: " + error.Message;
-            Report(reservationError);
+            _reservationError = "Replay deferred native closure is unconfirmed: " + error.Message;
+            Report(_reservationError);
             return false;
         }
-        volumeReservationHeld = false;
-        pendingAllocations.Clear();
-        pendingTarget = null;
-        pendingSnapshot = null;
-        pendingOutput = null;
-        pendingSource = null;
-        capacityObservation = null;
-        capacityQuiescing = false;
-        capacityRequireNext = false;
-        capacityObservedAt = 0;
-        capacityLastAttemptAt = capacityLastPolicyAt = 0;
-        capacityRequiredPolicyAt = 0;
-        capacityTiming = null;
-        capacityLastTimedQuery = 0;
-        reservationError = null;
+        _volumeReservationHeld = false;
+        _pendingAllocations.Clear();
+        _pendingTarget = null;
+        _pendingSnapshot = null;
+        _pendingOutput = null;
+        _pendingSource = null;
+        _capacityObservation = null;
+        _capacityQuiescing = false;
+        _capacityRequireNext = false;
+        _capacityObservedAt = 0;
+        _capacityLastAttemptAt = _capacityLastPolicyAt = 0;
+        _capacityRequiredPolicyAt = 0;
+        _capacityTiming = null;
+        _capacityLastTimedQuery = 0;
+        _reservationError = null;
         return true;
     }
 
     Dictionary<string, long> PlanSnapshot(IReadOnlyList<Segment> selection, string extension, string snapshot,
         out ReplayVolumeCapacity target, Action service = null)
     {
-        target = ReplayStorage.ValidateCapacity(files.ObserveCapacity(snapshot));
+        target = ReplayStorage.ValidateCapacity(_files.ObserveCapacity(snapshot));
         var result = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < selection.Count; i++)
         {
             service?.Invoke();
-            var extent = ReplayStorage.Validate(files.Observe(selection[i].Path));
+            var extent = ReplayStorage.Validate(_files.Observe(selection[i].Path));
             result.Add(Path.Combine(snapshot, i.ToString("D6") + extension),
                 AllocationBytes(extent.Length, target.AllocationUnit));
         }
@@ -1141,7 +1141,7 @@ internal sealed partial class ReplayCache : IDisposable
 
     internal ReplaySessionStatus GetStatus(ReplaySessionId id)
     {
-        lock (gate)
+        lock (_gate)
         {
             return ReadBuffer(id, onlyNewFootage: false);
         }
@@ -1149,14 +1149,14 @@ internal sealed partial class ReplayCache : IDisposable
 
     ReplaySessionStatus ReadBuffer(ReplaySessionId id, bool onlyNewFootage)
     {
-        if (!sessions.TryGetValue(id, out var session) || session.Retiring)
+        if (!_sessions.TryGetValue(id, out var session) || session.Retiring)
         {
             return default;
         }
         try
         {
             var segments = ReadSegments(session);
-            if (session.BytesAt == 0 || time.GetElapsedTime(session.BytesAt).TotalSeconds >= 1)
+            if (session.BytesAt == 0 || _time.GetElapsedTime(session.BytesAt).TotalSeconds >= 1)
             {
                 session.Bytes = Directory.GetFiles(session.Info.Directory, "chunk-*" + session.Info.Extension)
                     .Sum(path =>
@@ -1171,7 +1171,7 @@ internal sealed partial class ReplayCache : IDisposable
                             return 0L;
                         }
                     });
-                session.BytesAt = time.GetTimestamp();
+                session.BytesAt = _time.GetTimestamp();
             }
             if (segments.Count == 0)
             {
@@ -1251,7 +1251,7 @@ internal sealed partial class ReplayCache : IDisposable
             phase = next;
             at = now;
         }
-        lock (gate)
+        lock (_gate)
         {
             if (timing != null)
             {
@@ -1262,29 +1262,29 @@ internal sealed partial class ReplayCache : IDisposable
             }
             try
             {
-                if (!sessions.TryGetValue(id, out var session) || session.Retiring)
+                if (!_sessions.TryGetValue(id, out var session) || session.Retiring)
                 {
                     return;
                 }
                 Phase("capacity");
                 // Qualified output claims remain owned while the synchronous export
                 // can grow. Unmeasured sources retain the existing maintenance path.
-                if (pendingOutput != null)
+                if (_pendingOutput != null)
                 {
-                    RequireAcceptedCapacity(pendingSnapshot, pendingTarget);
+                    RequireAcceptedCapacity(_pendingSnapshot, _pendingTarget);
                 }
                 Phase("segments");
                 var segments = ReadSegments(session);
                 Phase("reserve");
                 // Reserve newly closed inputs even if the save task has not resumed.
                 ReserveCompleted(session, segments);
-                foreach (var job in waiting)
+                foreach (var job in _waiting)
                 {
                     if (job.Session == session && job.ProtectionError == null)
                     {
                         try
                         {
-                            job.Protect(segments, files, holdFiles: true);
+                            job.Protect(segments, _files, holdFiles: true);
                         }
                         catch (Exception error) when (StorageFailure(error))
                         {
@@ -1300,7 +1300,7 @@ internal sealed partial class ReplayCache : IDisposable
                 if (segments.Count == 0)
                 {
                     Phase("budget");
-                    RequireBudget(pendingAllocations);
+                    RequireBudget(_pendingAllocations);
                     Phase("health");
                     session.Source.CheckCaptureHealth(0);
                     Phase(null);
@@ -1310,7 +1310,7 @@ internal sealed partial class ReplayCache : IDisposable
                 if (newest < session.LastEnd)
                 {
                     Phase("budget");
-                    RequireBudget(pendingAllocations);
+                    RequireBudget(_pendingAllocations);
                     Phase("health");
                     session.Source.CheckCaptureHealth(session.LastEnd);
                     Phase(null);
@@ -1327,11 +1327,11 @@ internal sealed partial class ReplayCache : IDisposable
                 {
                     pruningPins.UnionWith(session.History.ActivePaths);
                 }
-                if (activeJob?.Session == session)
+                if (_activeJob?.Session == session)
                 {
-                    pruningPins.UnionWith(activeJob.Readers.Keys);
+                    pruningPins.UnionWith(_activeJob.Readers.Keys);
                 }
-                foreach (var job in waiting)
+                foreach (var job in _waiting)
                 {
                     if (job.Session == session)
                     {
@@ -1341,7 +1341,7 @@ internal sealed partial class ReplayCache : IDisposable
                 if (RetainSourceNamespaceForQualificationChecks && session.PreserveEvidence)
                 { /* Explicit bounded qualification retention; budgets/health still run below. */
                 }
-                else if (useOwnedProductionFiles)
+                else if (_useOwnedProductionFiles)
                 {
                     if (Directory.GetFiles(session.Info.Directory, "chunk-*" + session.Info.Extension)
                         .Any(path => StringComparer.OrdinalIgnoreCase.Compare(path, oldest) < 0 &&
@@ -1349,7 +1349,7 @@ internal sealed partial class ReplayCache : IDisposable
                     {
                         Cleanup(() => ReplayCacheFileOperations.Prune(session.Info.Directory,
                             session.Info.Extension, oldest, pruningPins,
-                            () => nativeNamespaceChanged?.Invoke()), session.Info.Directory);
+                            () => _nativeNamespaceChanged?.Invoke()), session.Info.Directory);
                     }
                 }
                 else
@@ -1360,7 +1360,7 @@ internal sealed partial class ReplayCache : IDisposable
                         if (StringComparer.OrdinalIgnoreCase.Compare(path, oldest) < 0 &&
                             !pruningPins.Contains(path))
                         {
-                            Cleanup(() => files.DeleteFile(path), path);
+                            Cleanup(() => _files.DeleteFile(path), path);
                         }
                     }
                 }
@@ -1371,7 +1371,7 @@ internal sealed partial class ReplayCache : IDisposable
                 // crosses a write or survives into the next maintenance call.
                 // Keep custom providers' Observe semantics and count each direct
                 // chunk path, including unfinished chunks and hardlink aliases.
-                var inventory = useOwnedProductionFiles ? Inventory() : null;
+                var inventory = _useOwnedProductionFiles ? Inventory() : null;
                 bool refreshBudget = false;
                 if (Directory.GetFiles(session.Info.Directory, "chunk-*" + session.Info.Extension).Sum(p =>
                 {
@@ -1382,13 +1382,13 @@ internal sealed partial class ReplayCache : IDisposable
                     // A newly discovered chunk must not be missing from budget
                     // accounting just because it appeared after the inventory.
                     refreshBudget = true;
-                    return files.Observe(p).Length;
+                    return _files.Observe(p).Length;
                 }) > limit)
                 {
                     throw new ReplayCacheBudgetExceededException("Replay cache exceeded its byte limit. Increase the cache budget or change recording settings explicitly.");
                 }
                 Phase("budget");
-                RequireBudget(pendingAllocations, observed: refreshBudget ? null : inventory);
+                RequireBudget(_pendingAllocations, observed: refreshBudget ? null : inventory);
                 Phase("health");
                 session.Source.CheckCaptureHealth(newest);
                 Phase(null);
@@ -1422,21 +1422,21 @@ internal sealed partial class ReplayCache : IDisposable
         }
     }
     internal Action<ReplayMaintenanceTiming> MaintenanceObservedForChecks;
-    internal int? NativeSnapshotHandleCountForChecks => snapshotInventory?.HandleCount;
+    internal int? NativeSnapshotHandleCountForChecks => _snapshotInventory?.HandleCount;
     internal ReplayHistoryStatus CompletedHistoryStatusForChecks(ReplaySessionId id)
     {
-        lock (gate)
+        lock (_gate)
         {
-            return sessions.TryGetValue(id, out var session) ? session.History?.Status : null;
+            return _sessions.TryGetValue(id, out var session) ? session.History?.Status : null;
         }
     }
     internal bool ActiveOutputOwnsResourcesForChecks
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return activeOutputObservation?.HasOwnedResources == true;
+                return _activeOutputObservation?.HasOwnedResources == true;
             }
         }
     }
@@ -1444,9 +1444,9 @@ internal sealed partial class ReplayCache : IDisposable
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return pendingAuthoritySession != null;
+                return _pendingAuthoritySession != null;
             }
         }
     }
@@ -1456,13 +1456,13 @@ internal sealed partial class ReplayCache : IDisposable
 
     internal SaveSubmission TrySave(ReplaySessionId id, long triggerTimestamp, string destination, bool onlyNewFootage)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (closing)
+            if (_closing)
             {
                 return new("Recorder is stopping.", null);
             }
-            if (retainedNativeRequest != null)
+            if (_retainedNativeRequest != null)
             {
                 return new("Previous replay file ownership is uncertain; restart only after its producers are stopped.",
                     null);
@@ -1475,21 +1475,21 @@ internal sealed partial class ReplayCache : IDisposable
             {
                 return new("A waiting replay still owns a storage reservation.", null);
             }
-            if (!saving &&
-                (pendingSource != null || pendingOutput != null || volumeReservationHeld ||
-                activeOutputObservation != null || pendingAuthoritySession != null))
+            if (!_saving &&
+                (_pendingSource != null || _pendingOutput != null || _volumeReservationHeld ||
+                _activeOutputObservation != null || _pendingAuthoritySession != null))
             {
                 if (!PendingProducerStopped())
                 {
                     return new("Previous replay exporter cleanup is unconfirmed; retained storage remains reserved.",
                         null);
                 }
-                if (activeOutputObservation != null)
+                if (_activeOutputObservation != null)
                 {
                     try
                     {
-                        activeOutputObservation.Dispose();
-                        activeOutputObservation = null;
+                        _activeOutputObservation.Dispose();
+                        _activeOutputObservation = null;
                     }
                     catch (Exception error) when (StorageFailure(error))
                     {
@@ -1501,12 +1501,12 @@ internal sealed partial class ReplayCache : IDisposable
                     return new("Previous replay storage release is unconfirmed; retained claims block another save.",
                         null);
                 }
-                if (pendingAuthoritySession != null)
+                if (_pendingAuthoritySession != null)
                 {
                     try
                     {
-                        pendingAuthoritySession.Dispose();
-                        pendingAuthoritySession = null;
+                        _pendingAuthoritySession.Dispose();
+                        _pendingAuthoritySession = null;
                     }
                     catch (Exception error) when (StorageFailure(error))
                     {
@@ -1514,7 +1514,7 @@ internal sealed partial class ReplayCache : IDisposable
                     }
                 }
             }
-            if (!sessions.TryGetValue(id, out var session) || session.Retiring)
+            if (!_sessions.TryGetValue(id, out var session) || session.Retiring)
             {
                 return new("The replay buffer is warming up or recovering.", null);
             }
@@ -1581,7 +1581,7 @@ internal sealed partial class ReplayCache : IDisposable
                 var output = PlanOutput(session, selection, end, root, partial,
                     available.Count > 0 && available[^1].End >= end,
                     out var demand, out var binding, true, intervalAtAdmission.Start);
-                if (demand.Readiness?.AwaitingCompletedTail == true && volumeReservations != null)
+                if (demand.Readiness?.AwaitingCompletedTail == true && _volumeReservations != null)
                 {
                     // This is one initial admission, atomic with retirement. No
                     // job, pins, allocation or ledger credit exist while waiting.
@@ -1589,12 +1589,12 @@ internal sealed partial class ReplayCache : IDisposable
                     var original = binding;
                     string modelIdentity = demand.Readiness.ModelIdentity;
                     long started = Stopwatch.GetTimestamp();
-                    readinessStarted = time.GetTimestamp();
+                    readinessStarted = _time.GetTimestamp();
                     while (demand.Readiness?.AwaitingCompletedTail == true)
                     {
-                        if (!saving)
+                        if (!_saving)
                         {
-                            outputDemand = demand;
+                            _outputDemand = demand;
                         }
                         if (session.Source.Stopped)
                         {
@@ -1645,23 +1645,23 @@ internal sealed partial class ReplayCache : IDisposable
                             throw new IOException("Completed-segment metadata did not become eligible within the 200 ms admission deadline.");
                         }
                     }
-                    readinessCompleted = time.GetTimestamp();
+                    readinessCompleted = _time.GetTimestamp();
                 }
                 var plan = PlanSnapshot(selection, session.Info.Extension, snapshot, out var target);
                 ReserveOpenSnapshot(plan, snapshot, target, output);
-                RequireBudget(plan, includeActive: saving);
+                RequireBudget(plan, includeActive: _saving);
                 var job = new ReplayJob(session, request, intervalAtAdmission, snapshot, final, plan, target, output,
                     new ReplaySaveTiming
                     {
-                        Frequency = time.TimestampFrequency,
+                        Frequency = _time.TimestampFrequency,
                         Requested = triggerTimestamp,
                         AdmissionReadinessStarted = readinessStarted,
                         AdmissionReadinessCompleted = readinessCompleted
                     });
-                bool queued = saving;
+                bool queued = _saving;
                 try
                 {
-                    job.Protect(available, files, holdFiles: queued);
+                    job.Protect(available, _files, holdFiles: queued);
                 }
                 catch
                 {
@@ -1679,13 +1679,13 @@ internal sealed partial class ReplayCache : IDisposable
                         job.CloseReaders();
                         throw;
                     }
-                    waiting.Add(job);
+                    _waiting.Add(job);
                 }
                 else
                 {
                     PrepareActive(job, wasWaiting: false);
                 }
-                job.Timing.Accepted = time.GetTimestamp();
+                job.Timing.Accepted = _time.GetTimestamp();
                 session.Saves.Add(job.Completion.Task);
                 if (!queued)
                 {
@@ -1706,9 +1706,9 @@ internal sealed partial class ReplayCache : IDisposable
 
     internal void PreserveSession(ReplaySessionId id)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (sessions.TryGetValue(id, out var session))
+            if (_sessions.TryGetValue(id, out var session))
             {
                 session.PreserveEvidence = session.PreserveAllSnapshots = true;
             }
@@ -1720,9 +1720,9 @@ internal sealed partial class ReplayCache : IDisposable
 
     internal Task StopSourceAcquisitionAsync(ReplaySessionId id, long cutoffQpc, ReplaySourceLoss? loss)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (!sessions.TryGetValue(id, out var session))
+            if (!_sessions.TryGetValue(id, out var session))
             {
                 return Task.CompletedTask;
             }
@@ -1737,17 +1737,17 @@ internal sealed partial class ReplayCache : IDisposable
 
     internal bool HasSourceLoss(ReplaySessionId id)
     {
-        lock (gate)
+        lock (_gate)
         {
-            return sessions.TryGetValue(id, out var session) && !session.Retiring && session.Loss.HasValue;
+            return _sessions.TryGetValue(id, out var session) && !session.Retiring && session.Loss.HasValue;
         }
     }
 
     internal bool HasConfirmedWindowHistory(ReplaySessionId id)
     {
-        lock (gate)
+        lock (_gate)
         {
-            return sessions.TryGetValue(id, out var session) && !session.Retiring &&
+            return _sessions.TryGetValue(id, out var session) && !session.Retiring &&
                 session.Loss is ReplaySourceLoss.Window or ReplaySourceLoss.Interruption &&
                 session.Confirmation == ReplayHistoryConfirmation.Available;
         }
@@ -1759,9 +1759,9 @@ internal sealed partial class ReplayCache : IDisposable
     {
         Session session;
         double cutoff;
-        lock (gate)
+        lock (_gate)
         {
-            if (!sessions.TryGetValue(id, out session) || session.Retiring ||
+            if (!_sessions.TryGetValue(id, out session) || session.Retiring ||
                 session.StoppedAtQpc is not long cutoffQpc || session.Stop?.IsCompletedSuccessfully != true ||
                 !session.Source.Stopped)
             {
@@ -1803,9 +1803,9 @@ internal sealed partial class ReplayCache : IDisposable
             result = ReplayHistoryConfirmation.Unverified;
             frozen = 0;
         }
-        lock (gate)
+        lock (_gate)
         {
-            if (session.Retiring || !sessions.ContainsKey(id))
+            if (session.Retiring || !_sessions.ContainsKey(id))
             {
                 throw new IOException("The stopped recording is no longer available.");
             }
@@ -1862,9 +1862,9 @@ internal sealed partial class ReplayCache : IDisposable
 
     internal Task StopAcquisitionAsync(ReplaySessionId id)
     {
-        lock (gate)
+        lock (_gate)
         {
-            return sessions.TryGetValue(id, out var session) ? Stop(session) : Task.CompletedTask;
+            return _sessions.TryGetValue(id, out var session) ? Stop(session) : Task.CompletedTask;
         }
     }
 
@@ -1881,9 +1881,9 @@ internal sealed partial class ReplayCache : IDisposable
 
     internal Task RetireSessionAsync(ReplaySessionId id)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (!sessions.TryGetValue(id, out var session))
+            if (!_sessions.TryGetValue(id, out var session))
             {
                 return Task.CompletedTask;
             }
@@ -1916,14 +1916,14 @@ internal sealed partial class ReplayCache : IDisposable
                     {
                         session.Source.Dispose();
                     }
-                    lock (gate)
+                    lock (_gate)
                     {
                         // Only namespace removal and registration release share
                         // the inventory gate; resource waits/disposal stay above.
-                        if (!session.PreserveEvidence && (pendingSource != session.Source || PendingProducerStopped()))
+                        if (!session.PreserveEvidence && (_pendingSource != session.Source || PendingProducerStopped()))
                         {
-                            Cleanup(() => files.DeleteDirectory(session.Info.Directory), session.Info.Directory);
-                            sessions.Remove(id);
+                            Cleanup(() => _files.DeleteDirectory(session.Info.Directory), session.Info.Directory);
+                            _sessions.Remove(id);
                         }
                     }
                 }
@@ -1933,14 +1933,14 @@ internal sealed partial class ReplayCache : IDisposable
 
     internal Task CloseAsync()
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (close != null)
+            if (_close != null)
             {
-                return close;
+                return _close;
             }
-            closing = true;
-            return close = CloseResources(Task.WhenAll(sessions.Keys.ToArray().Select(RetireSessionAsync)));
+            _closing = true;
+            return _close = CloseResources(Task.WhenAll(_sessions.Keys.ToArray().Select(RetireSessionAsync)));
         }
     }
 
@@ -1959,11 +1959,11 @@ internal sealed partial class ReplayCache : IDisposable
         // Waiting for a read-only observer never owns the Cache stop lock.
         // A timeout keeps its authority session and claims, rather than inferring
         // closure from the already-finished source/export producer.
-        if (capacityObservation?.WaitForClosure(1000) == false)
+        if (_capacityObservation?.WaitForClosure(1000) == false)
         {
             cleanup.Add(new IOException("Replay capacity observer closure remains unconfirmed."));
         }
-        lock (gate)
+        lock (_gate)
         {
             if (!ReleaseAbandonedWaiters())
             {
@@ -1971,19 +1971,19 @@ internal sealed partial class ReplayCache : IDisposable
             }
             try
             {
-                snapshotInventory?.Dispose();
+                _snapshotInventory?.Dispose();
             }
             catch (Exception error)
             {
                 cleanup.Add(error);
             }
             bool stopped = PendingProducerStopped();
-            if (activeOutputObservation != null && stopped)
+            if (_activeOutputObservation != null && stopped)
             {
                 try
                 {
-                    activeOutputObservation.Dispose();
-                    activeOutputObservation = null;
+                    _activeOutputObservation.Dispose();
+                    _activeOutputObservation = null;
                 }
                 catch (Exception error)
                 {
@@ -1993,25 +1993,25 @@ internal sealed partial class ReplayCache : IDisposable
             // A failed save may have retained claims until its producer and
             // observer actually stopped. Closing caches have no later TrySave
             // to retry that release. Never reclaim on an attempted close alone.
-            if (stopped && cleanup.Count == 0 && activeOutputObservation == null)
+            if (stopped && cleanup.Count == 0 && _activeOutputObservation == null)
             {
                 try
                 {
                     if (!ReleasePendingStorage())
                     {
-                        cleanup.Add(new IOException(reservationError));
+                        cleanup.Add(new IOException(_reservationError));
                     }
                 }
                 catch (Exception error)
                 {
                     cleanup.Add(error);
                 }
-                if (cleanup.Count == 0 && pendingAuthoritySession != null)
+                if (cleanup.Count == 0 && _pendingAuthoritySession != null)
                 {
                     try
                     {
-                        pendingAuthoritySession.Dispose();
-                        pendingAuthoritySession = null;
+                        _pendingAuthoritySession.Dispose();
+                        _pendingAuthoritySession = null;
                     }
                     catch (Exception error)
                     {
@@ -2037,20 +2037,20 @@ internal sealed partial class ReplayCache : IDisposable
     public void Dispose()
     {
         CloseAsync().GetAwaiter().GetResult();
-        lock (gate)
+        lock (_gate)
         {
-            snapshotInventory?.Dispose();
+            _snapshotInventory?.Dispose();
         }
     }
 
     async Task<(string File, long Bytes, ReplayValidation Validation)> SaveAsync(Session session,
         ReplayInterval interval, string root, string snapshot, string final, string partial, ReplaySaveTiming timing)
     {
-        lock (gate)
+        lock (_gate)
         {
-            capacityTiming = timing.StorageChecks ??= new();
+            _capacityTiming = timing.StorageChecks ??= new();
         }
-        ReplayFiles saveFiles = files;
+        ReplayFiles saveFiles = _files;
         ReplayRootedFiles ownedFiles = null;
         ReplaySavePreparation preparation = null;
         ReplayCompletedHistory.Snapshot preparedInputs = null;
@@ -2059,7 +2059,7 @@ internal sealed partial class ReplayCache : IDisposable
         Action phaseCheck = null;
         Action phaseChanged = null;
         void PumpPreparation() => preparation?.Pump();
-        var job = activeJob;
+        var job = _activeJob;
         void CheckPhase() => phaseCheck?.Invoke();
         void CheckPhaseAndPump()
         {
@@ -2070,34 +2070,34 @@ internal sealed partial class ReplayCache : IDisposable
         void ProducerChanged(ReplayProducerProof proof)
         {
             bool persist;
-            lock (gate)
+            lock (_gate)
             {
-                persist = volumeReservationHeld;
+                persist = _volumeReservationHeld;
                 if (persist)
                 {
-                    pendingProducerUpdates++;
+                    _pendingProducerUpdates++;
                 }
             }
             try
             {
                 if (persist)
                 {
-                    volumeReservations.SetProducer(volumeReservationOwner, proof, acceptedWork: true);
+                    _volumeReservations.SetProducer(_volumeReservationOwner, proof, acceptedWork: true);
                 }
             }
             finally
             {
                 if (persist)
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
-                        pendingProducerUpdates--;
+                        _pendingProducerUpdates--;
                     }
                 }
             }
-            lock (gate)
+            lock (_gate)
             {
-                if (pendingSource != session.Source || !saving)
+                if (_pendingSource != session.Source || !_saving)
                 {
                     throw new OutputEvidenceInvalid("Replay producer seal lost accepted ownership; evidence is retained.");
                 }
@@ -2131,7 +2131,7 @@ internal sealed partial class ReplayCache : IDisposable
                 retainEvidence = true;
                 session.PreserveEvidence = true;
                 ownedFiles?.RetainDependent(new object[] { preparation, completedInputMetadata, session.Source });
-                retainedNativeRequest = ownedFiles;
+                _retainedNativeRequest = ownedFiles;
                 Report("Staged preparation closure uncertain: " + error.Message);
             }
         }
@@ -2157,19 +2157,19 @@ internal sealed partial class ReplayCache : IDisposable
         {
             job.CheckCancellation();
             Segment candidate = null;
-            if (useOwnedProductionFiles && session.Source.SupportsOwnedExport &&
+            if (_useOwnedProductionFiles && session.Source.SupportsOwnedExport &&
                 session.Source.SupportsStagedPreparation)
             {
-                lock (gate)
+                lock (_gate)
                 {
-                    if (pendingSource != session.Source || !saving)
+                    if (_pendingSource != session.Source || !_saving)
                     {
                         throw new OutputEvidenceInvalid("Staging lost the accepted request owner.");
                     }
                     // Unmeasured qualification training keeps the ordinary path.
                     // A capability alone is not an accepted scratch reservation.
-                    if (pendingOutput?.Demand.Scratch != null && volumeReservationHeld &&
-                        pendingAuthoritySession != null)
+                    if (_pendingOutput?.Demand.Scratch != null && _volumeReservationHeld &&
+                        _pendingAuthoritySession != null)
                     {
                         candidate = session.Reserved.Values.SingleOrDefault(s => s.Start <= interval.Start &&
                             s.End > interval.Start);
@@ -2197,10 +2197,10 @@ internal sealed partial class ReplayCache : IDisposable
                 ownedFiles.EnsureOutputRoot(root);
                 bool ObserveEarlyGlobal()
                 {
-                    RequireBudget(pendingAllocations);
+                    RequireBudget(_pendingAllocations);
                     try
                     {
-                        RequireAcceptedCapacity(snapshot, pendingTarget);
+                        RequireAcceptedCapacity(snapshot, _pendingTarget);
                     }
                     catch (ReplayVolumeReservationBusyException)
                     {
@@ -2210,15 +2210,15 @@ internal sealed partial class ReplayCache : IDisposable
                 }
                 void ObserveEarlyConservative()
                 {
-                    var roots = cacheDirectories == null ?
-                        sessions.Values.Select(s => s.Info.Directory).Where(Directory.Exists) :
-                        ReplayCacheLocations.Existing(cacheDirectories);
-                    _ = ObserveOutputEvidence(pendingOutput, ReplayStorage.InventoryNamespaces(roots, saveFiles));
+                    var roots = _cacheDirectories == null ?
+                        _sessions.Values.Select(s => s.Info.Directory).Where(Directory.Exists) :
+                        ReplayCacheLocations.Existing(_cacheDirectories);
+                    _ = ObserveOutputEvidence(_pendingOutput, ReplayStorage.InventoryNamespaces(roots, saveFiles));
                 }
                 timing.StorageChecks ??= new();
                 earlyObservation = new(body =>
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
                         body();
                     }
@@ -2226,45 +2226,45 @@ internal sealed partial class ReplayCache : IDisposable
                     () =>
                     {
                         var observed = preparation.Observe();
-                        nativeSnapshot = observed;
+                        _nativeSnapshot = observed;
                         try
                         {
-                            _ = ObserveOutputEvidence(pendingOutput, new Dictionary<string, ReplayNamespaceIdentity>());
+                            _ = ObserveOutputEvidence(_pendingOutput, new Dictionary<string, ReplayNamespaceIdentity>());
                         }
                         finally
                         {
-                            nativeSnapshot = null;
+                            _nativeSnapshot = null;
                         }
                         return observed;
                     },
                     ObserveEarlyConservative,
                     observed =>
                     {
-                        nativeSnapshot = observed;
+                        _nativeSnapshot = observed;
                         try
                         {
                             return ObserveEarlyGlobal();
                         }
                         finally
                         {
-                            nativeSnapshot = null;
+                            _nativeSnapshot = null;
                         }
                     },
-                    ObserveEarlyGlobal, timing.StorageChecks, completedEvidenceAt: () => capacityObservedAt);
+                    ObserveEarlyGlobal, timing.StorageChecks, completedEvidenceAt: () => _capacityObservedAt);
                 phaseCheck = () => earlyObservation.Check();
                 phaseChanged = earlyObservation.MarkChanged;
-                lock (gate)
+                lock (_gate)
                 {
-                    nativeNamespaceChanged = phaseChanged;
+                    _nativeNamespaceChanged = phaseChanged;
                     namespaceObservationRegistered = true;
                 }
                 earlyObservation.Check(true);
                 session.Source.BeginPreparation(ownedFiles, interval, candidate, partial,
                     () =>
                     {
-                        lock (gate)
+                        lock (_gate)
                         {
-                            if (!saving || pendingSource != session.Source || pendingOutput?.Partial != partial)
+                            if (!_saving || _pendingSource != session.Source || _pendingOutput?.Partial != partial)
                             {
                                 throw new OutputEvidenceInvalid("Staged launch lost accepted ownership.");
                             }
@@ -2275,8 +2275,8 @@ internal sealed partial class ReplayCache : IDisposable
                 PumpPreparation();
             }
             List<Segment> selection = null;
-            long started = time.GetTimestamp();
-            while (time.GetElapsedTime(started).TotalSeconds < 5)
+            long started = _time.GetTimestamp();
+            while (_time.GetElapsedTime(started).TotalSeconds < 5)
             {
                 // Once staging owns scratch, reach the request cleanup scope
                 // before unwinding so its reservation and files close together.
@@ -2284,7 +2284,7 @@ internal sealed partial class ReplayCache : IDisposable
                 {
                     job.CheckCancellation();
                 }
-                lock (gate)
+                lock (_gate)
                 {
                     var available = ReadSegments(session);
                     ReserveCompleted(session, available);
@@ -2315,21 +2315,21 @@ internal sealed partial class ReplayCache : IDisposable
                         {
                             session.Pins.Add(segment.Path);
                         }
-                        if (reuseCompletedInputMetadata)
+                        if (_reuseCompletedInputMetadata)
                         {
-                            completedInputMetadata = snapshotInventory.LeaseCompletedInputs(selection.Select(s => s.Path));
+                            completedInputMetadata = _snapshotInventory.LeaseCompletedInputs(selection.Select(s => s.Path));
                         }
                         break;
                     }
                 }
                 if (preparation == null)
                 {
-                    await waitForSegment().ConfigureAwait(false);
+                    await _waitForSegment().ConfigureAwait(false);
                 }
                 else
                 {
-                    var waiting = waitForSegment();
-                    ReplaySavePreparation.WaitForTail(waiting, time, started, CheckPhaseAndPump,
+                    var waiting = _waitForSegment();
+                    ReplaySavePreparation.WaitForTail(waiting, _time, started, CheckPhaseAndPump,
                         () => session.Source.Diagnostics);
                 }
             }
@@ -2338,12 +2338,12 @@ internal sealed partial class ReplayCache : IDisposable
                 throw new IOException("Capture did not finish the current segment in time. " +
                     session.Source.Diagnostics);
             }
-            timing.TailClosed = time.GetTimestamp();
+            timing.TailClosed = _time.GetTimestamp();
             // Preserve the original tail deadline and overlap startup with it.
             // Materialization waits for the launch worker's job/ledger seal,
             // pumping guards outside the cache stop lock.
             preparation?.WaitForReady();
-            timing.ProtectionStarted ??= time.GetTimestamp();
+            timing.ProtectionStarted ??= _time.GetTimestamp();
             // Borrowing pinned history cannot allocate snapshot files. The accepted
             // observer already checks the live budget, claimed capacity and output.
             // Rebind the full claim once the selected inputs and output are known.
@@ -2359,32 +2359,32 @@ internal sealed partial class ReplayCache : IDisposable
                 }
                 else
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
-                        RequireKnownInputCapacity(pendingAllocations, snapshot, pendingTarget);
+                        RequireKnownInputCapacity(_pendingAllocations, snapshot, _pendingTarget);
                     }
                 }
             }
             preparedInputs = session.History?.Acquire(selection, CheckHistoryCapacity);
             timing.PreparedOwnedInputs = preparedInputs?.Count ?? 0;
-            lock (gate)
+            lock (_gate)
             {
                 var plan = PlanSnapshot(selection, info.Extension, snapshot, out var target, PumpPreparation);
-                RequireTarget(pendingTarget, target);
+                RequireTarget(_pendingTarget, target);
                 var output = PlanOutput(session, selection, end, root, partial, true, out var demand, interval.Start);
                 PumpPreparation();
                 var rebindInventory = Inventory();
                 RequireBudget(plan, observed: rebindInventory);
                 RequireStorageCapacity(plan, snapshot, target, output, rebindInventory);
-                pendingAllocations = plan;
-                pendingOutput = output;
-                outputDemand = demand;
-                if (useOwnedProductionFiles && session.Source.SupportsOwnedExport)
+                _pendingAllocations = plan;
+                _pendingOutput = output;
+                _outputDemand = demand;
+                if (_useOwnedProductionFiles && session.Source.SupportsOwnedExport)
                 {
                     timing.StorageChecks ??= new();
                     var setupObservation = new ReplayStorageObservationGate(() =>
                     {
-                        RequireKnownInputCapacity(pendingAllocations, snapshot, pendingTarget);
+                        RequireKnownInputCapacity(_pendingAllocations, snapshot, _pendingTarget);
                         return true;
                     }, 100, ReplayStorageCoordinator.MaximumObservationGapMilliseconds, timing.StorageChecks,
                         error: message => new OutputEvidenceInvalid(message));
@@ -2447,7 +2447,7 @@ internal sealed partial class ReplayCache : IDisposable
             saveFiles.CreateDirectory(snapshot);
             snapshotCreated = true;
             var originals = selection.Select(s => s.Path).ToArray();
-            timing.ProtectionStarted ??= time.GetTimestamp();
+            timing.ProtectionStarted ??= _time.GetTimestamp();
             try
             {
                 // Slow copies never hold the cache lock. Pruning honors every pin.
@@ -2465,66 +2465,66 @@ internal sealed partial class ReplayCache : IDisposable
                     string copy = Path.Combine(snapshot, i.ToString("D6") + info.Extension);
                     if (preparedInputs?.Contains(originals[i]) == true)
                     {
-                        lock (gate)
+                        lock (_gate)
                         {
-                            pendingAllocations.Remove(copy);
+                            _pendingAllocations.Remove(copy);
                         }
                         continue; // Stable original pathname remains pinned by the accepted owner.
                     }
                     if (i == 0 || Stopwatch.GetElapsedTime(snapshotObserved).TotalMilliseconds >= 200)
                     {
-                        lock (gate)
+                        lock (_gate)
                         {
-                            RequireKnownInputCapacity(pendingAllocations, snapshot, pendingTarget);
+                            RequireKnownInputCapacity(_pendingAllocations, snapshot, _pendingTarget);
                         }
                         snapshotObserved = Stopwatch.GetTimestamp();
                     }
-                    long linkStarted = time.GetTimestamp();
+                    long linkStarted = _time.GetTimestamp();
                     bool linked = saveFiles.TryHardLink(copy, originals[i]);
-                    timing.HardLinkMilliseconds += time.GetElapsedTime(linkStarted).TotalMilliseconds;
+                    timing.HardLinkMilliseconds += _time.GetElapsedTime(linkStarted).TotalMilliseconds;
                     if (linked)
                     {
                         timing.HardLinkedInputs++;
                     }
                     if (!linked)
                     {
-                        lock (gate)
+                        lock (_gate)
                         {
                             // Copy growth still needs a fresh observation before
                             // every copy, including a failed hard-link fallback.
-                            RequireKnownInputCapacity(pendingAllocations, snapshot, pendingTarget);
-                            var plan = new Dictionary<string, long>(pendingAllocations,
+                            RequireKnownInputCapacity(_pendingAllocations, snapshot, _pendingTarget);
+                            var plan = new Dictionary<string, long>(_pendingAllocations,
                                 StringComparer.OrdinalIgnoreCase);
                             plan[copy] = AllocationBytes(ReplayStorage.Validate(saveFiles.Observe(originals[i])).Length,
-                                pendingTarget.AllocationUnit);
+                                _pendingTarget.AllocationUnit);
                             var inventory = Inventory();
                             RequireBudget(plan, observed: inventory);
-                            RequireStorageCapacity(plan, snapshot, pendingTarget, pendingOutput, inventory);
-                            pendingAllocations = plan;
+                            RequireStorageCapacity(plan, snapshot, _pendingTarget, _pendingOutput, inventory);
+                            _pendingAllocations = plan;
                         }
-                        long copyStarted = time.GetTimestamp();
+                        long copyStarted = _time.GetTimestamp();
                         saveFiles.Copy(originals[i], copy);
-                        timing.CopyMilliseconds += time.GetElapsedTime(copyStarted).TotalMilliseconds;
+                        timing.CopyMilliseconds += _time.GetElapsedTime(copyStarted).TotalMilliseconds;
                         timing.CopiedInputs++;
-                        lock (gate)
+                        lock (_gate)
                         {
-                            RequireKnownInputCapacity(pendingAllocations, snapshot, pendingTarget);
+                            RequireKnownInputCapacity(_pendingAllocations, snapshot, _pendingTarget);
                         }
                         snapshotObserved = Stopwatch.GetTimestamp();
                     }
-                    lock (gate)
+                    lock (_gate)
                     {
                         // A successful hard link allocates no second payload.
                         // Discharge its copy claim; periodic/final observations
                         // still account real inventory and concurrent disk use.
-                        pendingAllocations.Remove(copy);
+                        _pendingAllocations.Remove(copy);
                     }
                     selection[i].Path = copy;
                 }
             }
             finally
             {
-                lock (gate)
+                lock (_gate)
                 {
                     job.CloseReaders();
                     if (preparedInputs == null)
@@ -2536,24 +2536,24 @@ internal sealed partial class ReplayCache : IDisposable
             }
             saveFiles.CreateDirectory(root);
             string concat = Path.Combine(snapshot, "concat.txt");
-            lock (gate)
+            lock (_gate)
             {
                 PumpPreparation();
                 var inventory = Inventory();
-                RequireBudget(pendingAllocations, observed: inventory);
-                RequireStorageCapacity(pendingAllocations, snapshot, pendingTarget, pendingOutput, inventory);
+                RequireBudget(_pendingAllocations, observed: inventory);
+                RequireStorageCapacity(_pendingAllocations, snapshot, _pendingTarget, _pendingOutput, inventory);
             }
             PumpPreparation();
             string concatText = ConcatText(selection, info.Extension);
-            if (pendingOutput != null &&
-                Encoding.UTF8.GetByteCount(concatText) > pendingOutput.Demand.ConcatMaximumBytes)
+            if (_pendingOutput != null &&
+                Encoding.UTF8.GetByteCount(concatText) > _pendingOutput.Demand.ConcatMaximumBytes)
             {
                 throw new OutputEvidenceInvalid("Replay concat metadata exceeds its reserved reference envelope.");
             }
             saveFiles.WriteText(concat, concatText);
-            lock (gate)
+            lock (_gate)
             {
-                pendingAllocations.Remove(concat);
+                _pendingAllocations.Remove(concat);
             }
             var exportInputs = new ReplayOutputInput[selection.Count];
             for (int i = 0; i < selection.Count; i++)
@@ -2580,32 +2580,32 @@ internal sealed partial class ReplayCache : IDisposable
             }
             try
             {
-                lock (gate)
+                lock (_gate)
                 {
                     // Copies have new file identities. Bind the evidence to the
                     // actual immutable snapshot consumed by this export.
                     var output = PlanOutput(session, selection, end, root, partial, true, out var demand,
                         interval.Start);
-                    snapshotInventory?.Seal(snapshot);
+                    _snapshotInventory?.Seal(snapshot);
                     PumpPreparation();
-                    RequireStorageCapacity(pendingAllocations, snapshot, pendingTarget, output);
-                    pendingOutput = output;
-                    outputDemand = demand;
-                    if (useRequestAuthority && volumeReservations != null && output != null &&
+                    RequireStorageCapacity(_pendingAllocations, snapshot, _pendingTarget, output);
+                    _pendingOutput = output;
+                    _outputDemand = demand;
+                    if (_useRequestAuthority && _volumeReservations != null && output != null &&
                         exportRequest.NativeFiles != null)
                     {
-                        exportRequest.NativeFiles.RegisterReservationObservation(volumeReservations,
-                            volumeReservationOwner,
+                        exportRequest.NativeFiles.RegisterReservationObservation(_volumeReservations,
+                            _volumeReservationOwner,
                             demand.PeakAllocatedBytes - (demand.Scratch?.Total ?? 0));
                     }
-                    if (saveFiles is not ReplayRootedFiles && reuseActiveOutputMetadata && output != null)
+                    if (saveFiles is not ReplayRootedFiles && _reuseActiveOutputMetadata && output != null)
                     {
-                        if (activeOutputObservation != null)
+                        if (_activeOutputObservation != null)
                         {
                             throw new OutputEvidenceInvalid("Previous output observer still owns accepted work.");
                         }
-                        activeOutputObservation = new(saveFiles, partial);
-                        ActiveOutputCreatedForChecks?.Invoke(activeOutputObservation);
+                        _activeOutputObservation = new(saveFiles, partial);
+                        ActiveOutputCreatedForChecks?.Invoke(_activeOutputObservation);
                     }
                 }
                 timing.StorageChecks ??= new();
@@ -2617,7 +2617,7 @@ internal sealed partial class ReplayCache : IDisposable
                         trace?.Phase("Capacity");
                         try
                         {
-                            RequireAcceptedCapacity(snapshot, pendingTarget);
+                            RequireAcceptedCapacity(snapshot, _pendingTarget);
                         }
                         catch (ReplayVolumeReservationBusyException)
                         {
@@ -2634,20 +2634,20 @@ internal sealed partial class ReplayCache : IDisposable
                 var storageObservation = new ReplayStorageObservationGate(ObserveExportStorage, 100,
                     ReplayStorageCoordinator.MaximumObservationGapMilliseconds, timing.StorageChecks,
                     error: message => new OutputEvidenceInvalid(message),
-                    completedEvidenceAt: () => capacityObservedAt);
+                    completedEvidenceAt: () => _capacityObservedAt);
                 void ConservativeLocal()
                 {
-                    var roots = cacheDirectories == null ?
-                        sessions.Values.Select(s => s.Info.Directory).Where(Directory.Exists) :
-                        ReplayCacheLocations.Existing(cacheDirectories);
-                    _ = ObserveOutputEvidence(pendingOutput, ReplayStorage.InventoryNamespaces(roots, saveFiles));
+                    var roots = _cacheDirectories == null ?
+                        _sessions.Values.Select(s => s.Info.Directory).Where(Directory.Exists) :
+                        ReplayCacheLocations.Existing(_cacheDirectories);
+                    _ = ObserveOutputEvidence(_pendingOutput, ReplayStorage.InventoryNamespaces(roots, saveFiles));
                 }
                 ReplaySaveObservation<ReplayNativeExportScope.Snapshot> nativeObservation = null;
                 if (exportRequest.NativeFiles != null)
                 {
                     nativeObservation = new(body =>
                     {
-                        lock (gate)
+                        lock (_gate)
                         {
                             body();
                         }
@@ -2655,49 +2655,49 @@ internal sealed partial class ReplayCache : IDisposable
                         () =>
                         {
                             var snapshot = exportRequest.NativeFiles.Observe();
-                            nativeSnapshot = snapshot;
+                            _nativeSnapshot = snapshot;
                             try
                             {
-                                _ = ObserveOutputEvidence(pendingOutput,
+                                _ = ObserveOutputEvidence(_pendingOutput,
                                     new Dictionary<string, ReplayNamespaceIdentity>());
                             }
                             finally
                             {
-                                nativeSnapshot = null;
+                                _nativeSnapshot = null;
                             }
                             return snapshot;
                         },
                         ConservativeLocal,
                         snapshot =>
                         {
-                            nativeSnapshot = snapshot;
+                            _nativeSnapshot = snapshot;
                             try
                             {
                                 return ObserveExportStorage();
                             }
                             finally
                             {
-                                nativeSnapshot = null;
+                                _nativeSnapshot = null;
                             }
                         },
-                        ObserveExportStorage, timing.StorageChecks, completedEvidenceAt: () => capacityObservedAt);
+                        ObserveExportStorage, timing.StorageChecks, completedEvidenceAt: () => _capacityObservedAt);
                 }
                 if (nativeObservation != null)
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
-                        nativeNamespaceChanged = nativeObservation.MarkChanged;
+                        _nativeNamespaceChanged = nativeObservation.MarkChanged;
                         namespaceObservationRegistered = true;
                     }
                 }
                 void CheckExportStorageCore(bool force)
                 {
-                    if (pendingOutput == null && !volumeReservationHeld)
+                    if (_pendingOutput == null && !_volumeReservationHeld)
                     {
                         return;
                     }
                     long waitStarted = Stopwatch.GetTimestamp();
-                    lock (gate)
+                    lock (_gate)
                     {
                         using var trace = TraceStorage(force ? "ForcedCallback" : "Callback", waitStarted);
                         try
@@ -2725,13 +2725,13 @@ internal sealed partial class ReplayCache : IDisposable
                             long started = Stopwatch.GetTimestamp();
                             try
                             {
-                                if (pendingOutput != null)
+                                if (_pendingOutput != null)
                                 {
-                                    var roots = cacheDirectories == null
-                                        ? sessions.Values.Select(s => s.Info.Directory).Where(Directory.Exists)
-                                        : ReplayCacheLocations.Existing(cacheDirectories);
+                                    var roots = _cacheDirectories == null
+                                        ? _sessions.Values.Select(s => s.Info.Directory).Where(Directory.Exists)
+                                        : ReplayCacheLocations.Existing(_cacheDirectories);
                                     var namespaces = ReplayStorage.InventoryNamespaces(roots, saveFiles);
-                                    _ = ObserveOutputEvidence(pendingOutput, namespaces);
+                                    _ = ObserveOutputEvidence(_pendingOutput, namespaces);
                                 }
                             }
                             catch (Exception error) when (StorageFailure(error) && error is not OutputEvidenceInvalid)
@@ -2793,7 +2793,7 @@ internal sealed partial class ReplayCache : IDisposable
                         storageObservation.MarkChanged();
                     }
                 };
-                timing.Protected = time.GetTimestamp();
+                timing.Protected = _time.GetTimestamp();
                 bool fallbackMaterializationStarted = false;
                 if (preparedInputs != null)
                 {
@@ -2816,16 +2816,16 @@ internal sealed partial class ReplayCache : IDisposable
                                 CheckExportStorage();
                                 string copy = Path.Combine(snapshot, n.ToString("D6") + info.Extension);
                                 var sourceExtent = preparedInputs.Extent(originals[n]);
-                                lock (gate)
+                                lock (_gate)
                                 {
-                                    var plan = new Dictionary<string, long>(pendingAllocations,
+                                    var plan = new Dictionary<string, long>(_pendingAllocations,
                                         StringComparer.OrdinalIgnoreCase)
                                     {
-                                        [copy] = AllocationBytes(sourceExtent.Length, pendingTarget.AllocationUnit)
+                                        [copy] = AllocationBytes(sourceExtent.Length, _pendingTarget.AllocationUnit)
                                     };
                                     RequireBudget(plan);
-                                    RequireStorageCapacity(plan, snapshot, pendingTarget, pendingOutput);
-                                    pendingAllocations = plan;
+                                    RequireStorageCapacity(plan, snapshot, _pendingTarget, _pendingOutput);
+                                    _pendingAllocations = plan;
                                 }
                                 bool linked = saveFiles.TryHardLink(copy, originals[n]);
                                 if (linked)
@@ -2887,9 +2887,9 @@ internal sealed partial class ReplayCache : IDisposable
                                     }
                                     alias.Position = 0;
                                 }
-                                lock (gate)
+                                lock (_gate)
                                 {
-                                    pendingAllocations.Remove(copy);
+                                    _pendingAllocations.Remove(copy);
                                 }
                                 timing.PreparedFallbackInputs++;
                                 phaseChanged?.Invoke();
@@ -2902,7 +2902,7 @@ internal sealed partial class ReplayCache : IDisposable
                         }
                     };
                 }
-                timing.ExportStarted = time.GetTimestamp();
+                timing.ExportStarted = _time.GetTimestamp();
                 job.CheckCancellation();
                 try
                 {
@@ -2924,9 +2924,9 @@ internal sealed partial class ReplayCache : IDisposable
                     exportRequest.NativeFiles.CompleteExport();
                     exportRequest.NativeFiles.AttachLease();
                 }
-                timing.ExportCompleted = time.GetTimestamp();
+                timing.ExportCompleted = _time.GetTimestamp();
                 job.CheckCancellation();
-                if (useRequestAuthority && completedInputMetadata != null)
+                if (_useRequestAuthority && completedInputMetadata != null)
                 {
                     if (!PendingProducerStopped() || !exportRequest.Closure.SourcesClosed ||
                         !exportRequest.IndexReaders.Joined || !exportRequest.FallbackIndexReaders.Joined
@@ -2935,7 +2935,7 @@ internal sealed partial class ReplayCache : IDisposable
                     {
                         throw new IOException("Source readers have not joined before metadata handoff.");
                     }
-                    lock (gate)
+                    lock (_gate)
                     {
                         CloseCompletedInputMetadata();
                     }
@@ -2945,22 +2945,22 @@ internal sealed partial class ReplayCache : IDisposable
                 {
                     throw new IOException("Replay exporter cleanup is unconfirmed; output and inputs are retained.");
                 }
-                if (pendingOutput != null)
+                if (_pendingOutput != null)
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
-                        RequireKnownInputCapacity(pendingAllocations, snapshot, pendingTarget);
+                        RequireKnownInputCapacity(_pendingAllocations, snapshot, _pendingTarget);
                     }
                 }
                 if (!File.Exists(partial) || new FileInfo(partial).Length < 1000)
                 {
                     throw new IOException("Replay save failed: output is missing or incomplete.");
                 }
-                timing.ValidationStarted = time.GetTimestamp();
+                timing.ValidationStarted = _time.GetTimestamp();
                 var validation = session.Source.ValidateOutput(exportRequest, ProducerChanged, CheckExportStorage);
                 job.CheckCancellation();
                 exportRequest.NativeFiles?.BindDecodedPublication(exportRequest.ValidatedOutput);
-                timing.ValidationCompleted = time.GetTimestamp();
+                timing.ValidationCompleted = _time.GetTimestamp();
                 if ((ReplaySaveExport.IsHybridRecipe(exportRequest.Recipe) ||
                     exportRequest.Recipe == ReplayExactExport.Recipe)
                     && exportRequest.ValidatedOutput == null)
@@ -2972,21 +2972,21 @@ internal sealed partial class ReplayCache : IDisposable
                 {
                     throw new IOException("Replay validator cleanup is unconfirmed; output and inputs are retained.");
                 }
-                if (activeOutputObservation != null)
+                if (_activeOutputObservation != null)
                 {
-                    timing.OutputObserverCloseStarted = time.GetTimestamp();
-                    lock (gate)
+                    timing.OutputObserverCloseStarted = _time.GetTimestamp();
+                    lock (_gate)
                     {
-                        activeOutputObservation.Complete(exportRequest.ValidatedOutput);
+                        _activeOutputObservation.Complete(exportRequest.ValidatedOutput);
                     }
-                    timing.OutputObserverCloseCompleted = time.GetTimestamp();
+                    timing.OutputObserverCloseCompleted = _time.GetTimestamp();
                     CheckExportStorageNow(); // Fresh actual allocation AFTER observer closure.
                 }
                 if (completedInputMetadata != null)
                 {
                     // Close the experimental observer before the publication
                     // point, then refresh actual storage after those closes.
-                    lock (gate)
+                    lock (_gate)
                     {
                         CloseCompletedInputMetadata();
                     }
@@ -2996,8 +2996,8 @@ internal sealed partial class ReplayCache : IDisposable
                 // Join the one read-only capacity query before releasing its
                 // authority session/claims or mutating publication paths. While
                 // waiting, normal callbacks retain their original cover/deadline.
-                capacityQuiescing = true;
-                while (capacityObservation?.Running == true)
+                _capacityQuiescing = true;
+                while (_capacityObservation?.Running == true)
                 {
                     CheckExportStorageNow();
                     // Staged capabilities must close on their original Save
@@ -3017,13 +3017,13 @@ internal sealed partial class ReplayCache : IDisposable
                 // Recheck the final immutable binding and current qualification,
                 // even for a save completed inside one sampling interval.
                 long requiredPolicyAt = Stopwatch.GetTimestamp();
-                capacityRequiredPolicyAt = requiredPolicyAt;
-                capacityQuiescing = false;
-                if (volumeReservations != null && volumeReservationHeld)
+                _capacityRequiredPolicyAt = requiredPolicyAt;
+                _capacityQuiescing = false;
+                if (_volumeReservations != null && _volumeReservationHeld)
                 {
-                    while (capacityLastPolicyAt < requiredPolicyAt)
+                    while (_capacityLastPolicyAt < requiredPolicyAt)
                     {
-                        capacityRequireNext = true;
+                        _capacityRequireNext = true;
                         CheckExportStorageNow();
                         if (preparation != null)
                         {
@@ -3035,18 +3035,18 @@ internal sealed partial class ReplayCache : IDisposable
                         }
                     }
                 }
-                capacityQuiescing = true;
-                capacityRequiredPolicyAt = 0;
+                _capacityQuiescing = true;
+                _capacityRequiredPolicyAt = 0;
                 // Export/finalization is over. End durable growth ownership before
                 // rename/cleanup can remove paths another profile still validates.
                 // If release fails, retain inspectable inputs/partial and report
                 // failure before publication, never a successful moved stale claim.
-                bool requiresPublicationFreshness = useRequestAuthority &&
-                    (pendingOutput != null || volumeReservationHeld);
-                timing.ReleaseStarted = time.GetTimestamp();
-                if (volumeReservationHeld || pendingOutput != null)
+                bool requiresPublicationFreshness = _useRequestAuthority &&
+                    (_pendingOutput != null || _volumeReservationHeld);
+                timing.ReleaseStarted = _time.GetTimestamp();
+                if (_volumeReservationHeld || _pendingOutput != null)
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
                         if (!ReleasePendingStorage())
                         {
@@ -3054,16 +3054,16 @@ internal sealed partial class ReplayCache : IDisposable
                         }
                     }
                 }
-                if (pendingAuthoritySession != null)
+                if (_pendingAuthoritySession != null)
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
                         if (!PendingProducerStopped())
                         {
                             throw new OutputEvidenceInvalid("Authority session still has a producer before publication.");
                         }
-                        pendingAuthoritySession.Dispose();
-                        pendingAuthoritySession = null;
+                        _pendingAuthoritySession.Dispose();
+                        _pendingAuthoritySession = null;
                     }
                 }
                 if (requiresPublicationFreshness)
@@ -3072,8 +3072,8 @@ internal sealed partial class ReplayCache : IDisposable
                         ? nativeObservation.RequireFreshness : storageObservation.RequireFreshness;
                     exportRequest.RequirePublicationFreshness();
                 }
-                timing.Released = time.GetTimestamp();
-                timing.PublicationStarted = time.GetTimestamp();
+                timing.Released = _time.GetTimestamp();
+                timing.PublicationStarted = _time.GetTimestamp();
                 // Prepare diagnostics before the success point; no allocation
                 // or new failure decision may reverse an already-published file.
                 var identityBoundValidation = exportRequest.ValidatedOutput == null ? validation : validation with
@@ -3090,7 +3090,7 @@ internal sealed partial class ReplayCache : IDisposable
                 {
                     if (saveFiles is ReplayRootedFiles)
                     {
-                        lock (gate)
+                        lock (_gate)
                         {
                             if (SerializeNamespaceMutationForChecks == null)
                             {
@@ -3117,7 +3117,7 @@ internal sealed partial class ReplayCache : IDisposable
                 }
                 session.Published(end);
                 published = true;
-                timing.Published = time.GetTimestamp();
+                timing.Published = _time.GetTimestamp();
                 if (exportRequest.ValidatedOutput?.Published == true)
                 {
                     validation = identityBoundValidation;
@@ -3151,16 +3151,16 @@ internal sealed partial class ReplayCache : IDisposable
                 }
                 bool mayCloseNativeObservers = true;
                 bool deferredKnownClose = false;
-                if (exportRequest.NativeFiles?.HasReservationObservation == true && volumeReservationHeld)
+                if (exportRequest.NativeFiles?.HasReservationObservation == true && _volumeReservationHeld)
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
                         bool stopped = PendingProducerStopped() && exportRequest.NativeFiles.CanDispose;
                         mayCloseNativeObservers = stopped && ReleasePendingStorage();
                         if (stopped && !mayCloseNativeObservers)
                         {
-                            deferredNativeClose = new(exportRequest, pendingSource, (ReplayRootedFiles)saveFiles,
-                                ReferenceEquals(ownedFiles, saveFiles), volumeReservationOwner);
+                            _deferredNativeClose = new(exportRequest, _pendingSource, (ReplayRootedFiles)saveFiles,
+                                ReferenceEquals(ownedFiles, saveFiles), _volumeReservationOwner);
                             deferredKnownClose = true;
                         }
                     }
@@ -3173,16 +3173,16 @@ internal sealed partial class ReplayCache : IDisposable
                 // Custom/unmeasured paths have no output observer. Their
                 // partial-file cleanup must remain independent of a concurrent
                 // snapshot inventory holding the cache gate.
-                if (activeOutputObservation != null)
+                if (_activeOutputObservation != null)
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
-                        if (activeOutputObservation != null && PendingProducerStopped())
+                        if (_activeOutputObservation != null && PendingProducerStopped())
                         {
                             try
                             {
-                                activeOutputObservation.Dispose();
-                                activeOutputObservation = null;
+                                _activeOutputObservation.Dispose();
+                                _activeOutputObservation = null;
                             }
                             catch (Exception error)
                             {
@@ -3195,7 +3195,7 @@ internal sealed partial class ReplayCache : IDisposable
                 }
                 if (exportRequest.ValidatedOutput != null && mayCloseNativeObservers)
                 {
-                    timing.ValidationLeaseCloseStarted = time.GetTimestamp();
+                    timing.ValidationLeaseCloseStarted = _time.GetTimestamp();
                     try
                     {
                         exportRequest.ValidatedOutput.Dispose();
@@ -3208,7 +3208,7 @@ internal sealed partial class ReplayCache : IDisposable
                     }
                     finally
                     {
-                        timing.ValidationLeaseCloseCompleted = time.GetTimestamp();
+                        timing.ValidationLeaseCloseCompleted = _time.GetTimestamp();
                     }
                 }
                 if (exportRequest.NativeFiles != null)
@@ -3240,9 +3240,9 @@ internal sealed partial class ReplayCache : IDisposable
                 // without one must keep partial cleanup independent of inventory.
                 if (namespaceObservationRegistered)
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
-                        nativeNamespaceChanged = null;
+                        _nativeNamespaceChanged = null;
                     }
                 }
                 if (saveFiles is ReplayRootedFiles nativeFiles && exportRequest.NativeFiles.Closed)
@@ -3282,7 +3282,7 @@ internal sealed partial class ReplayCache : IDisposable
             // A durable holder can still name these paths after a failed update
             // or release. Do not turn a local failure into missing global anchors.
             retainEvidence = true;
-            lock (gate)
+            lock (_gate)
             {
                 session.PreserveEvidence = true;
             }
@@ -3306,7 +3306,7 @@ internal sealed partial class ReplayCache : IDisposable
                     ownedFiles?.RetainDependent(preparedInputs);
                 }
             }
-            lock (gate)
+            lock (_gate)
             {
                 // Failure cleanup cannot mask the original error. Success
                 // already closed these observers before publication above.
@@ -3335,7 +3335,7 @@ internal sealed partial class ReplayCache : IDisposable
                 }
                 job.CleanupUncertain = retainEvidence;
                 if (ownedFiles != null && !preparationUncertain &&
-                    !ReferenceEquals(deferredNativeClose?.Files, ownedFiles))
+                    !ReferenceEquals(_deferredNativeClose?.Files, ownedFiles))
                 {
                     try
                     {
@@ -3348,12 +3348,12 @@ internal sealed partial class ReplayCache : IDisposable
                     catch (Exception error)
                     {
                         ownedFiles.RetainUncertain();
-                        retainedNativeRequest = ownedFiles;
+                        _retainedNativeRequest = ownedFiles;
                         session.PreserveEvidence = true;
                         Report("Replay operation registry remains retained: " + error.Message);
                     }
                 }
-                nativeNamespaceChanged = null;
+                _nativeNamespaceChanged = null;
             }
         }
     }
@@ -3366,24 +3366,24 @@ internal sealed partial class ReplayCache : IDisposable
             // sites. Partial-output unlinking must keep its independent path.
             if (SerializeNamespaceMutationForChecks == null)
             {
-                if (snapshotInventory != null && Directory.Exists(path))
+                if (_snapshotInventory != null && Directory.Exists(path))
                 {
-                    lock (gate)
+                    lock (_gate)
                     {
-                        snapshotInventory.ReleaseUnder(path);
+                        _snapshotInventory.ReleaseUnder(path);
                     }
                 }
                 action();
             }
             else
             {
-                lock (gate)
+                lock (_gate)
                 {
                     SerializeNamespaceMutationForChecks(() =>
                     {
-                        if (snapshotInventory != null && Directory.Exists(path))
+                        if (_snapshotInventory != null && Directory.Exists(path))
                         {
-                            snapshotInventory.ReleaseUnder(path);
+                            _snapshotInventory.ReleaseUnder(path);
                         }
                         action();
                     });
@@ -3409,7 +3409,7 @@ internal sealed partial class ReplayCache : IDisposable
     {
         try
         {
-            diagnostic(message);
+            _diagnostic(message);
         }
         catch (Exception)
         { /* Diagnostics cannot own save completion. */

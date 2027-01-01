@@ -33,7 +33,7 @@ internal static class ReplayStagingProtectionCosts
             ?? throw new IOException("Exact diagnostic Cache shape changed.");
         var constructor = claimType.GetConstructors(flags).Single();
         object claim = constructor.Invoke([null, root, partial, volume, demand, null]);
-        var snapshot = typeof(ReplayCache).GetField("nativeSnapshot", flags) ?? throw new IOException("Native snapshot seam changed.");
+        var snapshot = typeof(ReplayCache).GetField("_nativeSnapshot", flags) ?? throw new IOException("Native snapshot seam changed.");
         var method = typeof(ReplayCache).GetMethod("ObserveOutputEvidence", flags) ?? throw new IOException("Evidence method changed.");
         var namespaces = new Dictionary<string, ReplayNamespaceIdentity>();
         int expectedMissing = 0;

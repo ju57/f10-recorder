@@ -465,14 +465,14 @@ internal static class ReplayExportProcess
     // An unconfirmed stop must keep the verified file pinned. Keep a strong root
     // even if event registration fails; releasing the lease requires owned exit
     // evidence. No delayed callback may overwrite a subsequent export's state.
-    static readonly object pendingGate = new();
-    static readonly Dictionary<Process, IDisposable[]> pending = new();
-    static readonly List<IDisposable> uncertainClosures = [];
+    static readonly object s_pendingGate = new();
+    static readonly Dictionary<Process, IDisposable[]> s_pending = new();
+    static readonly List<IDisposable> s_uncertainClosures = [];
     internal static bool RetainsFailedLeaseForChecks(IDisposable lease)
     {
-        lock (pendingGate)
+        lock (s_pendingGate)
         {
-            return uncertainClosures.Any(item => ReferenceEquals(item, lease));
+            return s_uncertainClosures.Any(item => ReferenceEquals(item, lease));
         }
     }
     internal static void CloseRetainedLeases(IEnumerable<IDisposable> leases)
@@ -486,9 +486,9 @@ internal static class ReplayExportProcess
             // Exit proves producer absence, not successful handle closure.
             // Root the owner BEFORE Dispose and keep it on every exception,
             // including a composite input lease's AggregateException.
-            lock (pendingGate)
+            lock (s_pendingGate)
             {
-                uncertainClosures.Add(lease);
+                s_uncertainClosures.Add(lease);
             }
             try
             {
@@ -500,12 +500,12 @@ internal static class ReplayExportProcess
                     ReplayOutputDemand.Bounded(error.Message, 512));
                 continue;
             }
-            lock (pendingGate)
+            lock (s_pendingGate)
             {
-                int index = uncertainClosures.FindIndex(item => ReferenceEquals(item, lease));
+                int index = s_uncertainClosures.FindIndex(item => ReferenceEquals(item, lease));
                 if (index >= 0)
                 {
-                    uncertainClosures.RemoveAt(index);
+                    s_uncertainClosures.RemoveAt(index);
                 }
             }
         }
@@ -521,16 +521,16 @@ internal static class ReplayExportProcess
 
     internal static void RetainUntilExit(Process process, Action<EventHandler> register, params IDisposable[] leases)
     {
-        lock (pendingGate)
+        lock (s_pendingGate)
         {
-            pending.Add(process, leases);
+            s_pending.Add(process, leases);
         }
 
         bool TryRelease()
         {
-            lock (pendingGate)
+            lock (s_pendingGate)
             {
-                if (!pending.ContainsKey(process))
+                if (!s_pending.ContainsKey(process))
                 {
                     return true;
                 }
@@ -547,7 +547,7 @@ internal static class ReplayExportProcess
                 }
 
                 // WaitForExit can raise Exited synchronously and reenter this lock.
-                if (!pending.Remove(process))
+                if (!s_pending.Remove(process))
                 {
                     return true;
                 }

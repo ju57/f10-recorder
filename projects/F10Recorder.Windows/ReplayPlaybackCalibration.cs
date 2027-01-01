@@ -266,7 +266,7 @@ internal static partial class ReplayCalibrationCatalog
             ReceiptHash = ReplayReferenceModel.Hash(receipt)
         };
         ValidatePlayback(receipt, key, measurement?.HostIdentity);
-        Require(JsonSerializer.SerializeToUtf8Bytes(receipt, Json).Length <= MaximumBytes);
+        Require(JsonSerializer.SerializeToUtf8Bytes(receipt, s_json).Length <= MaximumBytes);
         return receipt;
     }
 

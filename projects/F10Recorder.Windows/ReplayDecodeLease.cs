@@ -7,24 +7,24 @@ namespace F10Recorder;
 // retention registry; neither UI/session disposal nor GC may unpin its input.
 internal sealed class ReplayDecodeLease : IDisposable
 {
-    ReplayPublicationLease output;
-    SafeFileHandle pin;
-    readonly string path;
-    ReplayNativeExportScope observationOwner;
-    bool observationUsed;
-    internal ReplayFileExtent CheckedIdentity => output.CheckedIdentity;
+    ReplayPublicationLease _output;
+    SafeFileHandle _pin;
+    readonly string _path;
+    ReplayNativeExportScope _observationOwner;
+    bool _observationUsed;
+    internal ReplayFileExtent CheckedIdentity => _output.CheckedIdentity;
 
     internal ReplayDecodeLease(string path, ReplayPublicationLease retainedOutput = null)
     {
-        this.path = Path.GetFullPath(path);
-        output = retainedOutput ?? new ReplayPublicationLease(path);
+        this._path = Path.GetFullPath(path);
+        _output = retainedOutput ?? new ReplayPublicationLease(path);
         try
         {
-            pin = output.PinDecoderPath(path);
+            _pin = _output.PinDecoderPath(path);
         }
         catch
         {
-            output.Dispose();
+            _output.Dispose();
             throw;
         }
     }
@@ -38,26 +38,26 @@ internal sealed class ReplayDecodeLease : IDisposable
         {
             return;
         }
-        if (observationUsed)
+        if (_observationUsed)
         {
             throw new IOException("Decoder observation is single-use.");
         }
-        observationUsed = true;
-        request.NativeFiles.BindDecoderObservation(this, path);
-        observationOwner = request.NativeFiles;
+        _observationUsed = true;
+        request.NativeFiles.BindDecoderObservation(this, _path);
+        _observationOwner = request.NativeFiles;
     }
 
     internal ReplayFileExtent ObserveReservation(ReplayFileExtent expected)
     {
-        if (pin == null || pin.IsClosed || pin.IsInvalid || output == null
-            || !output.Stream.CanRead || output.Published)
+        if (_pin == null || _pin.IsClosed || _pin.IsInvalid || _output == null
+            || !_output.Stream.CanRead || _output.Published)
         {
             throw new IOException("Decoder metadata owner is no longer protected.");
         }
-        var actual = ReplayStorage.ObserveInventory(pin, output.CheckedIdentity);
+        var actual = ReplayStorage.ObserveInventory(_pin, _output.CheckedIdentity);
         if (actual.Volume != expected.Volume || actual.Identity != expected.Identity
             || actual.AllocationUnit != expected.AllocationUnit || actual.Length != expected.Length
-            || actual.Length != output.CheckedIdentity.Length)
+            || actual.Length != _output.CheckedIdentity.Length)
         {
             throw new IOException("Decoder metadata differs from the held output.");
         }
@@ -68,19 +68,19 @@ internal sealed class ReplayDecodeLease : IDisposable
     {
         // Keep the reference visible until revocation has crossed the scope's
         // observation lock. A concurrent disposer must cross that barrier too.
-        var owner = Volatile.Read(ref observationOwner);
+        var owner = Volatile.Read(ref _observationOwner);
         if (owner == null)
         {
             return;
         }
         owner.EndDecoderObservation(this, uncertain);
-        Interlocked.CompareExchange(ref observationOwner, null, owner);
+        Interlocked.CompareExchange(ref _observationOwner, null, owner);
     }
 
     internal void VerifyUnchanged()
     {
-        var observed = ReplayStorage.ObserveInventory(pin, output.CheckedIdentity);
-        if (observed.Length != output.CheckedIdentity.Length)
+        var observed = ReplayStorage.ObserveInventory(_pin, _output.CheckedIdentity);
+        if (observed.Length != _output.CheckedIdentity.Length)
         {
             throw new IOException("Full decode input extent changed during validation.");
         }
@@ -92,10 +92,10 @@ internal sealed class ReplayDecodeLease : IDisposable
     {
         VerifyUnchanged();
         EndObservation();
-        pin.Dispose();
-        pin = null;
-        request.FreezeValidatedOutput(output);
-        output = null;
+        _pin.Dispose();
+        _pin = null;
+        request.FreezeValidatedOutput(_output);
+        _output = null;
     }
 
     public void Dispose()
@@ -103,11 +103,11 @@ internal sealed class ReplayDecodeLease : IDisposable
         EndObservation();
         try
         {
-            pin?.Dispose();
+            _pin?.Dispose();
         }
         finally
         {
-            output?.Dispose();
+            _output?.Dispose();
         }
     }
 }
