@@ -37,7 +37,9 @@ the [selected SDK](#sdk-selection) and checks formatting and nullable directives
 
 ```powershell
 pwsh -NoProfile -File tests/lint.ps1
+if ($LASTEXITCODE) { throw 'Source conventions failed.' }
 python -B tests/lint_csharp.py
+if ($LASTEXITCODE) { throw 'C# formatting or nullable checks failed.' }
 ```
 
 For quick feedback, pass one or more files to lint them directly.

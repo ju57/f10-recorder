@@ -76,3 +76,37 @@ exit $LASTEXITCODE
 
     def test_bad_powershell_input_cannot_pass_silently(self):
         self.assertIn("F10PS000", self.lint("if ("))
+
+    def test_default_scope_includes_tracked_and_untracked_sources(self):
+        checker = Path("tests/lint.ps1").resolve()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout", ".", directory], check=True)
+            legacy = root / "projects/F10Recorder.AcceptanceUi/DesktopSave.cs"
+            legacy.parent.mkdir(parents=True)
+            source = "class C { int wrong; }"
+            legacy.write_text(source)
+            (root / "projects/Tracked.cs").write_text(source)
+            subprocess.run(["git", "add", "projects"], cwd=root, check=True)
+            (root / "projects/Local.CS").write_text(source)
+            (root / "script.ps1").write_text("git status")
+            result = subprocess.run(
+                ["pwsh", "-NoProfile", "-File", checker], cwd=root,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            )
+            self.assertEqual(1, result.returncode, result.stdout)
+            self.assertNotIn(legacy.name, result.stdout)
+            for name in ("Tracked.cs", "Local.CS", "script.ps1"):
+                self.assertIn(name + ":1: F10", result.stdout)
+
+    def test_writes_and_stale_success_do_not_preserve_a_result(self):
+        for source in ("git status; Write-Host done; if (!$?) { throw }",
+                       "git status; $LASTEXITCODE = 0; exit 0"):
+            with self.subTest(source=source):
+                self.assertIn("F10PS001", self.lint(source))
+
+    def test_inactive_native_error_policy(self):
+        for setup in ("$PSNativeCommandUseErrorActionPreference = $false",
+                      "function Other { $PSNativeCommandUseErrorActionPreference = $true }"):
+            with self.subTest(setup=setup):
+                self.assertIn("F10PS001", self.lint(setup + "\ngit status; exit 0"))

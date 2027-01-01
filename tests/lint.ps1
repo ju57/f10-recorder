@@ -40,12 +40,15 @@ function Find-NativeFailure([string]$File) {
 
         # A caller may consume the status outside a branch or function.
         $ignored = $block -eq $tree.EndBlock
-        for ($i = $block.Statements.IndexOf($statement) + 1; $i -lt $block.Statements.Count; $i++) {
+        $first = $block.Statements.IndexOf($statement) + 1
+        for ($i = $first; $i -lt $block.Statements.Count; $i++) {
             $next = $block.Statements[$i]
-            if ($next.Find({
+            $rhs = if ($next -is [AssignmentStatementAst]) { $next.Right } else { $next }
+            if ($rhs.Find({
                 param($node)
                 $node -is [VariableExpressionAst] -and
-                    $node.VariablePath.UserPath -match '^(global:)?(LASTEXITCODE|\?)$'
+                    ($node.VariablePath.UserPath -match '^(global:)?LASTEXITCODE$' -or
+                        ($i -eq $first -and $node.VariablePath.UserPath -eq '?'))
             }, $false)) {
                 $ignored = $false
                 break
@@ -54,20 +57,32 @@ function Find-NativeFailure([string]$File) {
                 $ignored = $true
                 break
             }
-            $rhs = if ($next -is [AssignmentStatementAst]) { $next.Right } else { $next }
+            if ($next -is [AssignmentStatementAst] -and $next.Left -is [VariableExpressionAst] -and
+                $next.Left.VariablePath.UserPath -match '^(global:)?LASTEXITCODE$') {
+                $ignored = $true
+                break
+            }
             if ($rhs -is [PipelineAst] -and $commands.Contains($rhs.PipelineElements[0])) {
                 $ignored = $true
                 break
             }
         }
         if ($ignored) {
-            if ($policies.Where({ $_.Extent.StartOffset -lt $command.Extent.StartOffset }, 'First')) {
+            $policy = $policies.Where({
+                $_.Extent.EndOffset -le $command.Extent.StartOffset -and
+                    $_.Parent.Extent.EndOffset -ge $command.Extent.EndOffset
+            }, 'Last')
+            if ($policy.Count -and $policy[0].Right.Extent.Text -ne '$false') {
                 Write-Warning "${File}:$($command.Extent.StartLineNumber): Verify native error preferences handle $($command.GetCommandName())."
                 continue
             }
             "${File}:$($command.Extent.StartLineNumber): F10PS001 Check or propagate the exit status of $($command.GetCommandName())."
         }
     }
+}
+
+function Get-SourceLine($Node) {
+    $Node.GetLocation().GetLineSpan().StartLinePosition.Line + 1
 }
 
 function Find-ConventionViolation([string]$File) {
@@ -83,7 +98,7 @@ function Find-ConventionViolation([string]$File) {
             foreach ($variable in $node.Declaration.Variables) {
                 $name = $variable.Identifier.ValueText
                 if ($name -cnotmatch "^${prefix}\p{Ll}") {
-                    $line = $variable.GetLocation().GetLineSpan().StartLinePosition.Line + 1
+                    $line = Get-SourceLine $variable
                     "${File}:${line}: F10CS002 Start private field '$name' with '${prefix}' and a lowercase letter."
                 }
             }
@@ -93,20 +108,20 @@ function Find-ConventionViolation([string]$File) {
             $node -is [ForStatementSyntax] -or $node -is [CommonForEachStatementSyntax]) {
             if ($node.Statement -is [BlockSyntax]) { continue }
             if ($node -is [ElseClauseSyntax] -and $node.Statement -is [IfStatementSyntax]) { continue }
-            $line = $node.GetLocation().GetLineSpan().StartLinePosition.Line + 1
+            $line = Get-SourceLine $node
             "${File}:${line}: F10CS001 Enclose the control flow body in braces."
         }
     }
 }
 
 if (!$Paths) {
-    $Paths = git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '*.ps1' '*.psm1'
+    $Paths = git -c core.quotePath=false ls-files --cached --others --exclude-standard -- ':(icase)*.ps1' ':(icase)*.psm1'
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     # Keep covering every product source path added after adoption, including untracked files.
     $base = '0285d82d82722a61254a0f68a3f687d2d1deb966'
-    $Paths += git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only $base -- 'projects/*.cs' 'src/*.cs'
+    $Paths += git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only $base -- ':(icase)projects/*.cs' ':(icase)src/*.cs'
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    $Paths += git -c core.quotePath=false ls-files --others --exclude-standard -- 'projects/*.cs' 'src/*.cs'
+    $Paths += git -c core.quotePath=false ls-files --others --exclude-standard -- ':(icase)projects/*.cs' ':(icase)src/*.cs'
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 $issues = foreach ($path in $Paths) {
