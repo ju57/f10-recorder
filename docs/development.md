@@ -29,6 +29,27 @@ large outputs and the [recording policy](../tests/experiment-contract.md#recordi
 before any capture. Use disposable Windows accounts for installation tests.
 Local checks cannot establish [beta or release readiness](beta-spec.md).
 
+## Lint source files
+
+From the checkout root with full Git history, run these offline checks
+before submitting changes. The first uses PowerShell 7. The second needs
+the [selected SDK](#sdk-selection) and checks formatting and nullable directives.
+
+```powershell
+pwsh -NoProfile -File tests/lint.ps1
+if ($LASTEXITCODE) { throw 'Source conventions failed.' }
+python -B tests/lint_csharp.py
+if ($LASTEXITCODE) { throw 'C# formatting or nullable checks failed.' }
+```
+
+For quick feedback, pass one or more files to lint them directly.
+Explicit paths include legacy files for inspection. Run the default commands
+for CI scope. See [coverage and diagnostics](coding-standards.md#check-powershell-and-c-conventions).
+
+```powershell
+pwsh -NoProfile -File tests/lint.ps1 build.ps1 tests/sdk.ps1
+```
+
 ## Inspect development readiness
 
 Run `./setup-development.ps1 -Check` from the repository root in PowerShell 7.
