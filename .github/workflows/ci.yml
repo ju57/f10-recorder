@@ -180,8 +180,10 @@ jobs:
           dotnet-version: 10.0.401
       - name: Verify required CI gate outcomes
         run: python3 -I -B .github/scripts/test_ci_routing.py
-      - name: Check new C# sources and lint regression tests
+      - name: Check PowerShell and C# sources and lint regression tests
         run: |
+          pwsh -NoProfile -File tests/lint.ps1
+          python3 -B -m unittest discover -s tests -p test_lint.py -v
           python3 -B tests/lint_csharp.py
           python3 -B -m unittest discover -s tests -p test_lint_csharp.py -v
       - name: Restore locked dependencies

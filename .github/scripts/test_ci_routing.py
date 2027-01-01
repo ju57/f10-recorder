@@ -53,7 +53,8 @@ class DocumentationPaths(unittest.TestCase):
 
             for path in ("setup-development.ps1", "build.ps1", "run.ps1", "verify-publication.ps1",
                          "install.ps1", "uninstall.ps1", "clean.ps1", "resolve-sdk.ps1",
-                         "private-storage.ps1", "tests/sdk.ps1", "src/MediaDependency.cs"):
+                         "private-storage.ps1", "tests/sdk.ps1", "src/MediaDependency.cs",
+                         "tests/lint.ps1", "tests/test_lint.py", "projects/Core/New.cs"):
                 with self.subTest(path=path):
                     base = git("rev-parse", "HEAD")
                     tip = commit(path)
@@ -67,6 +68,11 @@ def run_gate(env, cwd=None):
 
 
 class RequiredGate(unittest.TestCase):
+    def test_portable_lint(self):
+        suite = WORKFLOW.split("  core-ubuntu:\n")[1].split("  windows-build:\n")[0]
+        self.assertIn("          pwsh -NoProfile -File tests/lint.ps1\n", suite)
+        self.assertIn("          python3 -B -m unittest discover -s tests -p test_lint.py -v\n", suite)
+
     def test_contract_cannot_silently_stop_running(self):
         # This portable check must still run if the event test itself is removed.
         jobs = re.split(r"(?m)^  (?=[\w-]+:$)", WORKFLOW)
