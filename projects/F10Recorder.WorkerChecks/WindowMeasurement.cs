@@ -270,7 +270,10 @@ internal static class WindowMeasurement
                 // Preserve both observations and finish the drain even on audio failure.
                 bool playbackBeforeStop = session.ContinuousPlayback;
                 var stopping = cache.StopWindowAcquisitionAsync(id, lost);
-                while (!stopping.Wait(30)) Check();
+                while (!stopping.Wait(30))
+                {
+                    Check();
+                }
                 long absent = Stopwatch.GetTimestamp();
                 render.Stop();
                 Require(session.CaptureProducerAbsent && session.HasExited && !target.Read().Available, "Missing producer closure.");
@@ -294,7 +297,13 @@ internal static class WindowMeasurement
                 trial.BeginClosedSave();
                 var save = cache.TrySave(id, Stopwatch.GetTimestamp(), clips);
                 Require(save.Accepted, save.Rejection);
-                try { while (!save.Completion.Wait(30)) Check(); }
+                try
+                {
+                    while (!save.Completion.Wait(30))
+                    {
+                        Check();
+                    }
+                }
                 catch { cache.Cancel(save.Request.RequestId); throw; }
                 var result = save.Completion.GetAwaiter().GetResult();
                 Require(result.Succeeded && result.Validation.PublicationIdentityBound && source.OutputProducerStopped,
