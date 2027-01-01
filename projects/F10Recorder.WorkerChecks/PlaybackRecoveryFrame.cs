@@ -69,19 +69,19 @@ internal sealed partial class GpuPacingSource
                 }
                 else
                 {
-                    if (_gpu.width != 1920 || _gpu.height != 1080 || _gpu.cover?.Expected is not uint count ||
-                        count == 0 || _gpu.cover.Displayed is not long timestamp || timestamp <= 0 ||
-                        _gpu.cover.Refresh is not uint initial || initial == 0)
+                    if (_gpu._width != 1920 || _gpu._height != 1080 || _gpu._cover?.Expected is not uint count ||
+                        count == 0 || _gpu._cover.Displayed is not long timestamp || timestamp <= 0 ||
+                        _gpu._cover.Refresh is not uint initial || initial == 0)
                     {
                         throw new IOException("Missing verified recovery cover.");
                     }
                     _previous = count;
                     _refresh = initial;
                     _last = timestamp;
-                    _device = _gpu.device;
-                    _context = _gpu.context;
+                    _device = _gpu._device;
+                    _context = _gpu._context;
                     Guid iid = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
-                    Marshal.ThrowExceptionForHR(Method<GetBuffer>(_gpu.swap, 9)(_gpu.swap, 0, ref iid, out _target));
+                    Marshal.ThrowExceptionForHR(Method<GetBuffer>(_gpu._swap, 9)(_gpu._swap, 0, ref iid, out _target));
                 }
                 desc.Usage = 3; // staging, CPU read only
                 desc.Cpu = 0x20000;
@@ -149,7 +149,7 @@ internal sealed partial class GpuPacingSource
             if (_gpu != null)
             {
                 _gpu.WaitForMarkerSlot();
-                _gpu.clear(_context, _gpu.view, Black);
+                _gpu._clear(_context, _gpu._view, s_black);
             }
             var pinned = GCHandle.Alloc(_input, GCHandleType.Pinned);
             try { Method<Update>(_context, 48)(_context, _target, 0, ref area, pinned.AddrOfPinnedObject(), Pitch, 0); }
@@ -261,7 +261,7 @@ internal sealed partial class GpuPacingSource
             stop.ThrowIfCancellationRequested();
             if (_gpu == null) { _next++; return null; }
             long start = Stopwatch.GetTimestamp();
-            if (_gpu.present(_gpu.swap, 1, 0) != 0)
+            if (_gpu._present(_gpu._swap, 1, 0) != 0)
             {
                 throw new IOException("Recovery present failed.");
             }
@@ -300,7 +300,7 @@ internal sealed partial class GpuPacingSource
                 return;
             }
             Upload(image, CancellationToken.None);
-            if (_gpu.present(_gpu.swap, 1, 0) != 0)
+            if (_gpu._present(_gpu._swap, 1, 0) != 0)
             {
                 throw new IOException("Recovery withdrawal failed.");
             }

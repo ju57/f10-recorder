@@ -10,7 +10,14 @@ internal static class FrozenCalibrationHistoryChecks
         using var owner = PilotStorageObservation.Create(Path.GetFullPath(root));
         var watch = Stopwatch.StartNew();
         var passed = new List<string>();
-        void Check(bool value, string name) { if (!value) throw new IOException(name); passed.Add(name); }
+        void Check(bool value, string name)
+        {
+            if (!value)
+            {
+                throw new IOException(name);
+            }
+            passed.Add(name);
+        }
         bool Rejected(Action action) { try { action(); return false; } catch (IOException) { return true; } catch (System.ComponentModel.Win32Exception) { return true; } }
         string session = Path.Combine(root, "dummy-session"), admission = Path.Combine(root, "admission");
         Directory.CreateDirectory(session); Directory.CreateDirectory(admission);
@@ -55,7 +62,13 @@ internal static class FrozenCalibrationHistoryChecks
         root = Path.GetFullPath(root);
         using var owner = PilotStorageObservation.Create(root);
         var passed = new List<string>();
-        void Need(bool value, string reason) { if (!value) throw new IOException(reason); }
+        void Need(bool value, string reason)
+        {
+            if (!value)
+            {
+                throw new IOException(reason);
+            }
+        }
         bool Blocked(Action action)
         { try { action(); return false; } catch (IOException) { return true; } catch (System.ComponentModel.Win32Exception) { return true; } }
         var files = new ReplayFiles();
@@ -86,7 +99,13 @@ internal static class FrozenCalibrationHistoryChecks
             bool createBlocked = Blocked(() => File.WriteAllText(unexpected, "mutation"));
             bool invalidated = false; var deadline = Stopwatch.StartNew();
             while (!createBlocked && !invalidated && deadline.Elapsed.TotalSeconds < 2)
-            { invalidated = Blocked(history.Check); if (!invalidated) Thread.Sleep(5); }
+            {
+                invalidated = Blocked(history.Check);
+                if (!invalidated)
+                {
+                    Thread.Sleep(5);
+                }
+            }
             Need(createBlocked || invalidated, "Historical namespace mutation was not rejected by synchronous native notification.");
             passed.Add("historical-namespace-mutation-cannot-pass-as-unchanged");
         }

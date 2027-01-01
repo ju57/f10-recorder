@@ -9,7 +9,13 @@ namespace F10Recorder
 {
     internal static class DependencyVerification
     {
-        static void Require(bool value, string message) { if (!value) throw new Exception(message); }
+        static void Require(bool value, string message)
+        {
+            if (!value)
+            {
+                throw new Exception(message);
+            }
+        }
         static void Rejected(Action action)
         {
             bool rejected = false;
@@ -31,7 +37,9 @@ namespace F10Recorder
                 Directory.CreateDirectory(Path.GetDirectoryName(untrusted));
                 // A runnable modern apphost fixture makes rejection-before-execution meaningful.
                 foreach (string file in Directory.GetFiles(AppContext.BaseDirectory))
+                {
                     File.Copy(file, Path.Combine(Path.GetDirectoryName(untrusted), Path.GetFileName(file)));
+                }
                 File.Copy(Environment.ProcessPath, untrusted);
                 var fixtureInfo = new ProcessStartInfo(untrusted) { UseShellExecute = false, CreateNoWindow = true };
                 fixtureInfo.ArgumentList.Add("--dependency-marker"); fixtureInfo.ArgumentList.Add(marker);
@@ -62,7 +70,10 @@ namespace F10Recorder
                 Rejected(delegate { MediaDependency.ExtractArchive(traversal, Path.Combine(data, "extract")); });
                 Require(!File.Exists(Path.Combine(data, "escaped.txt")), "Archive traversal escaped staging.");
                 report["archiveContainment"] = true;
-                if (package == null && !download) throw new IOException("Approved-package success checks need --package with the pinned archive, or --download.");
+                if (package == null && !download)
+                {
+                    throw new IOException("Approved-package success checks need --package with the pinned archive, or --download.");
+                }
                 var installed = package == null ? MediaDependency.DownloadForVerification(data)
                     : MediaDependency.Ensure(true, delegate(Uri uri, string file) { File.Copy(package, file); });
                 Require(installed.Sha256 == MediaDependency.ExecutableSha256, "Installed engine was not approved.");
@@ -87,8 +98,14 @@ namespace F10Recorder
                 Rejected(delegate { using (var process = CaptureSession.StartProcess(installed.Executable, new[] { "-version" }, data)) process.WaitForExit(); });
                 Require(!MediaDependency.TryValidate(installed.Executable, out version), "Modified engine passed a probe.");
                 report["sameLengthSameTimestampTamperingRejected"] = true;
-                if (package == null) MediaDependency.DownloadForVerification(data);
-                else MediaDependency.Ensure(true, delegate(Uri uri, string file) { File.Copy(package, file); });
+                if (package == null)
+                {
+                    MediaDependency.DownloadForVerification(data);
+                }
+                else
+                {
+                    MediaDependency.Ensure(true, delegate(Uri uri, string file) { File.Copy(package, file); });
+                }
                 Require(MediaDependency.ResolveExecutable() == installed.Executable, "Explicit repair did not restore the approved engine.");
                 Require(File.ReadAllText(preferences) == "{\"ReplayMinutes\":5}" && File.Exists(untrusted) && File.Exists(manifest), "Setup changed the old profile.");
                 report["explicitRepairAndOldProfilePreservation"] = true;

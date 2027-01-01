@@ -35,19 +35,19 @@ internal sealed class FrozenCalibrationHistory : IDisposable
         // Synchronous zero-time waits avoid managed callback/buffer delays.
         internal uint State => WaitForSingleObject(this, 0);
     }
-    readonly List<SafeFileHandle> leases = new();
-    readonly List<IDisposable> selectedParents = new();
-    readonly List<ChangeNotification> watchers = new();
-    readonly Dictionary<string, long> allocations = new(StringComparer.OrdinalIgnoreCase);
-    readonly Dictionary<string, ReplayFileExtent> inventory;
-    string invalidation;
-    int disposed;
+    readonly List<SafeFileHandle> _leases = new();
+    readonly List<IDisposable> _selectedParents = new();
+    readonly List<ChangeNotification> _watchers = new();
+    readonly Dictionary<string, long> _allocations = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, ReplayFileExtent> _inventory;
+    string _invalidation;
+    int _disposed;
     internal sealed record Volume(string Directory, string Identity, long AllocationUnit);
     internal readonly List<Volume> Volumes = new();
-    internal int FileCount => inventory.Count;
+    internal int FileCount => _inventory.Count;
     internal int DirectoryCount { get; }
     internal long AllocatedBytes { get; }
-    internal IReadOnlyDictionary<string, ReplayFileExtent> Inventory => inventory;
+    internal IReadOnlyDictionary<string, ReplayFileExtent> Inventory => _inventory;
     static string Key(ReplayFileExtent extent) => extent.Volume + ":" + extent.Identity;
 
     internal FrozenCalibrationHistory(string[] roots, int fileLimit, int directoryLimit, Action<object> admissionReport = null,
@@ -61,25 +61,37 @@ internal sealed class FrozenCalibrationHistory : IDisposable
             {
                 void LeaseDirectory(string path)
                 {
-                    if (!directories.Add(path)) return;
+                    if (!directories.Add(path))
+                    {
+                        return;
+                    }
                     if (directories.Count > directoryLimit || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    {
                         throw new IOException("Frozen history directory bound or reparse validation failed.");
+                    }
                     var handle = Open(path, directory: true);
-                    leases.Add(handle);
+                    _leases.Add(handle);
                     if (Native.DirectoryIdentity(handle) != Native.DirectoryIdentity(path))
+                    {
                         throw new IOException("Frozen history directory changed before its lease.");
-                    foreach (string child in Directory.GetDirectories(path)) LeaseDirectory(child);
+                    }
+                    foreach (string child in Directory.GetDirectories(path))
+                    {
+                        LeaseDirectory(child);
+                    }
                 }
                 // Watch first: a concurrent namespace mutation cannot disappear
                 // between inventory and the beginning of supervision.
-                watchers.Add(ChangeNotification.Create(root));
+                _watchers.Add(ChangeNotification.Create(root));
                 LeaseDirectory(root);
                 var capacity = ReplayStorage.ObserveCapacity(root);
                 if (!Volumes.Any(v => v.Identity.Equals(capacity.Volume, StringComparison.OrdinalIgnoreCase)))
+                {
                     Volumes.Add(new(root, capacity.Volume, capacity.AllocationUnit));
+                }
             }
             DirectoryCount = directories.Count;
-            inventory = ReplayStorage.Inventory(roots, new LeaseFiles(this), fileLimit, directoryLimit,
+            _inventory = ReplayStorage.Inventory(roots, new LeaseFiles(this), fileLimit, directoryLimit,
                 ReplayCalibrationRun.ValidateMediaAttributes);
             // The fixed retained-minute route leases exactly its selected objects.
             // Never recurse into their session or watch unrelated session writes.
@@ -88,39 +100,53 @@ internal sealed class FrozenCalibrationHistory : IDisposable
             if (selectedFiles != null)
             {
                 if (selectedFiles.Length is < 1 or > 65 || selectedFiles.Distinct(StringComparer.OrdinalIgnoreCase).Count() != selectedFiles.Length)
+                {
                     throw new IOException("Selected retained files require 1–65 distinct exact paths.");
+                }
                 foreach (string path in selectedFiles)
                 {
-                    if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path || inventory.ContainsKey(path)
-                        || inventory.Count >= fileLimit) throw new IOException("Selected retained path or count bound.");
+                    if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path || _inventory.ContainsKey(path)
+                        || _inventory.Count >= fileLimit)
+                    {
+                        throw new IOException("Selected retained path or count bound.");
+                    }
                     string parent = Path.GetDirectoryName(path);
                     if (directories.Add(parent))
                     {
-                        if (directories.Count > directoryLimit) throw new IOException("Selected retained directory bound.");
-                        selectedParents.Add(TrustedStorage.PinDirectories(parent));
+                        if (directories.Count > directoryLimit)
+                        {
+                            throw new IOException("Selected retained directory bound.");
+                        }
+                        _selectedParents.Add(TrustedStorage.PinDirectories(parent));
                         var capacity = ReplayStorage.ObserveCapacity(parent);
                         if (!Volumes.Any(v => v.Identity.Equals(capacity.Volume, StringComparison.OrdinalIgnoreCase)))
+                        {
                             Volumes.Add(new(parent, capacity.Volume, capacity.AllocationUnit));
+                        }
                     }
                     var attributes = File.GetAttributes(path);
                     if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Compressed | FileAttributes.SparseFile)) != 0)
+                    {
                         throw new IOException("Selected retained allocation/reparse attributes unsupported.");
+                    }
                     ReplayCalibrationRun.ValidateMediaAttributes(path, attributes);
                     var handle = Open(path, directory: false);
-                    leases.Add(handle);
+                    _leases.Add(handle);
                     var observed = ReplayStorage.ObserveInventory(handle, ReplayStorage.Observe(path));
-                    inventory.Add(path, observed);
+                    _inventory.Add(path, observed);
                 }
                 DirectoryCount = directories.Count;
             }
-            foreach (var extent in inventory.Values)
+            foreach (var extent in _inventory.Values)
             {
                 string key = Key(extent);
-                if (allocations.TryGetValue(key, out long previous) && previous != extent.AllocatedBytes)
+                if (_allocations.TryGetValue(key, out long previous) && previous != extent.AllocatedBytes)
+                {
                     throw new IOException("Historical shared allocation changed during observation.");
-                allocations[key] = extent.AllocatedBytes;
+                }
+                _allocations[key] = extent.AllocatedBytes;
             }
-            AllocatedBytes = allocations.Values.Aggregate(0L, (sum, bytes) => checked(sum + bytes));
+            AllocatedBytes = _allocations.Values.Aggregate(0L, (sum, bytes) => checked(sum + bytes));
             Check();
             diagnostics?.Complete(admissionReport, null);
         }
@@ -150,7 +176,7 @@ internal sealed class FrozenCalibrationHistory : IDisposable
             try
             {
                 var observed = ReplayStorage.ObserveInventory(handle, enumerated);
-                owner.leases.Add(handle); return observed;
+                owner._leases.Add(handle); return observed;
             }
             catch { handle.Dispose(); throw; }
         }
@@ -158,18 +184,35 @@ internal sealed class FrozenCalibrationHistory : IDisposable
     static string NativePath(string path) => Path.GetFullPath(path).StartsWith(@"\\?\", StringComparison.Ordinal)
         ? Path.GetFullPath(path) : @"\\?\" + Path.GetFullPath(path);
     internal void Invalidate(string reason)
-    { if (Volatile.Read(ref disposed) == 0) Interlocked.CompareExchange(ref invalidation, reason, null); }
+    {
+        if (Volatile.Read(ref _disposed) == 0)
+        {
+            Interlocked.CompareExchange(ref _invalidation, reason, null);
+        }
+    }
     internal void Check()
     {
-        if (Volatile.Read(ref disposed) != 0) throw new ObjectDisposedException(nameof(FrozenCalibrationHistory));
-        foreach (var watcher in watchers)
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            throw new ObjectDisposedException(nameof(FrozenCalibrationHistory));
+        }
+        foreach (var watcher in _watchers)
         {
             uint status = watcher.State;
-            if (status == 0) Invalidate("Historical namespace or allocation metadata changed; root=" + watcher.Root + "; waitStatus=0.");
-            else if (status != 258) Invalidate("Historical native change monitor failed; root=" + watcher.Root + "; waitStatus=" + status + ".");
+            if (status == 0)
+            {
+                Invalidate("Historical namespace or allocation metadata changed; root=" + watcher.Root + "; waitStatus=0.");
+            }
+            else if (status != 258)
+            {
+                Invalidate("Historical native change monitor failed; root=" + watcher.Root + "; waitStatus=" + status + ".");
+            }
         }
-        string error = Volatile.Read(ref invalidation);
-        if (error != null) throw new IOException(error);
+        string error = Volatile.Read(ref _invalidation);
+        if (error != null)
+        {
+            throw new IOException(error);
+        }
     }
     internal long BytesIncluding(IReadOnlyDictionary<string, ReplayFileExtent> current)
     {
@@ -178,20 +221,43 @@ internal sealed class FrozenCalibrationHistory : IDisposable
         foreach (var group in current.Values.GroupBy(Key, StringComparer.OrdinalIgnoreCase))
         {
             long observed = group.First().AllocatedBytes;
-            if (group.Any(v => v.AllocatedBytes != observed)) throw new IOException("Current shared allocation changed during observation.");
-            if (allocations.TryGetValue(group.Key, out long previous))
-            { if (previous != observed) throw new IOException("Leased historical allocation changed through a current alias."); }
-            else bytes = checked(bytes + observed);
+            if (group.Any(v => v.AllocatedBytes != observed))
+            {
+                throw new IOException("Current shared allocation changed during observation.");
+            }
+            if (_allocations.TryGetValue(group.Key, out long previous))
+            {
+                if (previous != observed)
+                {
+                    throw new IOException("Leased historical allocation changed through a current alias.");
+                }
+            }
+            else
+            {
+                bytes = checked(bytes + observed);
+            }
         }
         return bytes;
     }
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-        foreach (var watcher in watchers) watcher.Dispose();
-        foreach (var handle in leases) handle.Dispose();
-        foreach (var parent in selectedParents) parent.Dispose();
-        selectedParents.Clear();
-        watchers.Clear(); leases.Clear();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+        foreach (var watcher in _watchers)
+        {
+            watcher.Dispose();
+        }
+        foreach (var handle in _leases)
+        {
+            handle.Dispose();
+        }
+        foreach (var parent in _selectedParents)
+        {
+            parent.Dispose();
+        }
+        _selectedParents.Clear();
+        _watchers.Clear(); _leases.Clear();
     }
 }

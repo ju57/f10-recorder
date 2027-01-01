@@ -9,7 +9,10 @@ internal static class FramePacingChecks
 {
     static bool SameTrace(string original, string retained)
     {
-        if (!File.Exists(retained)) return false;
+        if (!File.Exists(retained))
+        {
+            return false;
+        }
         using var left = File.OpenRead(original); using var right = File.OpenRead(retained);
         return System.Security.Cryptography.SHA256.HashData(left).SequenceEqual(System.Security.Cryptography.SHA256.HashData(right));
     }
@@ -18,12 +21,16 @@ internal static class FramePacingChecks
         internal override void DeleteDirectory(string path, string workspacePartial = null)
         {
             if (Directory.Exists(path))
+            {
                 foreach (string trace in Directory.GetFiles(path, "ffmpeg-*.log"))
+                {
                     if (!SameTrace(trace, Path.Combine(evidence, Path.GetFileName(trace))))
                     {
                         report["retainedSessionDiagnostics"] = path;
                         throw new IOException("Uncopied or unverified diagnostic trace retained in " + path);
                     }
+                }
+            }
             base.DeleteDirectory(path, workspacePartial);
         }
     }
@@ -47,7 +54,11 @@ internal static class FramePacingChecks
                 args[graph + 1] = Regex.Replace(args[graph + 1], @",fps=fps=\d+:round=near", "");
                 foreach (string option in new[] { "-r", "-fps_mode" })
                 {
-                    int index = args.IndexOf(option); if (index >= 0) args.RemoveRange(index, 2);
+                    int index = args.IndexOf(option);
+                    if (index >= 0)
+                    {
+                        args.RemoveRange(index, 2);
+                    }
                 }
             }
             if (variant is "legacy-input" or "small-read" or "low-probe" or "direct-audio" or "packet-audio" or "no-video-queue" or "debug-timestamps")
@@ -56,17 +67,32 @@ internal static class FramePacingChecks
                 args.RemoveRange(graph, 2);
                 args.InsertRange(graph, ["-thread_queue_size", "512", "-f", "lavfi", "-i", source]);
                 args[args.IndexOf("[video]")] = "0:v:0";
-                if (audio) args[args.IndexOf("0:a:0")] = "1:a:0";
+                if (audio)
+                {
+                    args[args.IndexOf("0:a:0")] = "1:a:0";
+                }
             }
             int audioInput = args.FindIndex(value => value.StartsWith(@"\\.\pipe\"));
             if (variant is "small-read" or "low-probe" or "direct-audio" or "packet-audio")
             {
                 Require(audioInput > 0, "Audio variant requires real system audio.");
                 var options = new List<string>();
-                if (variant is "small-read" or "direct-audio") options.AddRange(["-blocksize", "4096"]);
-                if (variant is "low-probe" or "direct-audio") options.AddRange(["-probesize", "32", "-analyzeduration", "0"]);
-                if (variant == "direct-audio") options.AddRange(["-avioflags", "direct"]);
-                if (variant == "packet-audio") options.AddRange(["-pkt_size", "4096", "-avioflags", "direct", "-probesize", "32", "-analyzeduration", "0"]);
+                if (variant is "small-read" or "direct-audio")
+                {
+                    options.AddRange(["-blocksize", "4096"]);
+                }
+                if (variant is "low-probe" or "direct-audio")
+                {
+                    options.AddRange(["-probesize", "32", "-analyzeduration", "0"]);
+                }
+                if (variant == "direct-audio")
+                {
+                    options.AddRange(["-avioflags", "direct"]);
+                }
+                if (variant == "packet-audio")
+                {
+                    options.AddRange(["-pkt_size", "4096", "-avioflags", "direct", "-probesize", "32", "-analyzeduration", "0"]);
+                }
                 args.InsertRange(audioInput - 1, options);
             }
             else if (variant == "no-video-queue")
@@ -78,7 +104,10 @@ internal static class FramePacingChecks
                 int rate = variant == "wgc" ? fps * 4 : fps;
                 args[graph + 1] = "gfxcapture=monitor_idx=0:max_framerate=" + rate + ":display_border=0:capture_cursor=1,fps=fps=" + fps + ":round=near[video]";
             }
-            else if (variant == "output-clock-only") args.InsertRange(args.Count - 1, ["-r", fps.ToString(), "-fps_mode", "cfr"]);
+            else if (variant == "output-clock-only")
+            {
+                args.InsertRange(args.Count - 1, ["-r", fps.ToString(), "-fps_mode", "cfr"]);
+            }
             else if (variant == "output-only")
             {
                 args[graph + 1] = args[graph + 1].Replace("framerate=" + fps + ":", "framerate=" + (fps * 4) + ":");
@@ -86,8 +115,14 @@ internal static class FramePacingChecks
             }
             else if (variant is "threads-one" or "event-source" or "trace-production")
             {
-                if (variant == "threads-one") args.InsertRange(0, ["-filter_complex_threads", "1"]);
-                if (variant == "event-source") args[graph + 1] = args[graph + 1].Replace(":draw_mouse=1", ":draw_mouse=1:dup_frames=0");
+                if (variant == "threads-one")
+                {
+                    args.InsertRange(0, ["-filter_complex_threads", "1"]);
+                }
+                if (variant == "event-source")
+                {
+                    args[graph + 1] = args[graph + 1].Replace(":draw_mouse=1", ":draw_mouse=1:dup_frames=0");
+                }
                 if (variant == "trace-production") { args[args.IndexOf("-loglevel") + 1] = "verbose"; args.InsertRange(0, ["-debug_ts", "-report"]); }
             }
             else if (variant is "filter-source" or "filter-headroom" or "filter-oversample" or "filter-fps" or "filter-fast" or "debug-timestamps")
@@ -109,7 +144,10 @@ internal static class FramePacingChecks
                     args[graph + 1] = source + "[video]";
                 }
             }
-            else Require(variant is "baseline" or "before-policy" or "legacy-input", "Unknown pacing variant.");
+            else
+            {
+                Require(variant is "baseline" or "before-policy" or "legacy-input", "Unknown pacing variant.");
+            }
             report["captureArguments"] = args.ToArray(); return args;
         };
         Process fixture = null; CaptureSession capture = null;
@@ -122,12 +160,18 @@ internal static class FramePacingChecks
         }
         void RetainDiagnostics()
         {
-            if (capture == null || variant is not ("debug-timestamps" or "trace-production")) return;
+            if (capture == null || variant is not ("debug-timestamps" or "trace-production"))
+            {
+                return;
+            }
             replays.StopAcquisitionAsync(sessionId).GetAwaiter().GetResult();
             foreach (string trace in Directory.GetFiles(capture.DirectoryPath, "ffmpeg-*.log"))
             {
                 string retained = Path.Combine(data, Path.GetFileName(trace));
-                if (!File.Exists(retained)) File.Copy(trace, retained);
+                if (!File.Exists(retained))
+                {
+                    File.Copy(trace, retained);
+                }
                 Require(SameTrace(trace, retained), "Retained diagnostic trace differs from the original.");
                 report["timestampTrace"] = retained;
             }
@@ -135,10 +179,16 @@ internal static class FramePacingChecks
         try
         {
             var info = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string value in new[] { "--pacing-fixture", data, sourceFps.ToString(), mode }) info.ArgumentList.Add(value);
+            foreach (string value in new[] { "--pacing-fixture", data, sourceFps.ToString(), mode })
+            {
+                info.ArgumentList.Add(value);
+            }
             fixture = Process.Start(info);
             var wait = Stopwatch.StartNew();
-            while (!File.Exists(Path.Combine(data, "pacing-ready.json")) && !fixture.HasExited && wait.Elapsed.TotalSeconds < 10) Thread.Sleep(100);
+            while (!File.Exists(Path.Combine(data, "pacing-ready.json")) && !fixture.HasExited && wait.Elapsed.TotalSeconds < 10)
+            {
+                Thread.Sleep(100);
+            }
             Require(!fixture.HasExited && File.Exists(Path.Combine(data, "pacing-ready.json")), "Controlled frame source did not become ready.");
             var settings = new Settings { ReplayMinutes = 1, FramesPerSecond = fps, BitrateMbps = 20, VideoCodec = codec, SystemAudio = audio, OutputDirectory = Path.Combine(data, "clips") };
             report["mediaEngine"] = MediaDependency.ResolveExecutable(); report["fixture"] = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(data, "pacing-ready.json")));
@@ -167,7 +217,10 @@ internal static class FramePacingChecks
                 Require(media.Duration >= seconds - 3, "Static desktop video failed to advance for the capture duration.");
                 report["analysis"] = new { acceptance = "passed-static-health", fullDecode = "passed", videoDurationSeconds = media.Duration, startBoundarySkewSeconds = media.Start, endBoundarySkewSeconds = media.End, meaning = "GPU fixture stopped presenting after one second. Capture health and completed segments must continue with unchanged imagery." };
             }
-            else report["analysis"] = Analyze(data, clip, (string)report["mediaEngine"], fps, audio, disk.PollOutput);
+            else
+            {
+                report["analysis"] = Analyze(data, clip, (string)report["mediaEngine"], fps, audio, disk.PollOutput);
+            }
             report["result"] = "measured";
         }
         catch (Exception ex) { report["result"] = "failed"; report["error"] = ex.ToString(); }
@@ -176,13 +229,26 @@ internal static class FramePacingChecks
             RecorderRuntime.CaptureArgumentProbe = null;
             try { RetainDiagnostics(); } catch (Exception ex) { report["traceRetentionError"] = ex.ToString(); }
             replays.Dispose();
-            if (fixture != null) { if (!fixture.HasExited) fixture.Kill(); fixture.Dispose(); }
+            if (fixture != null)
+            {
+                if (!fixture.HasExited)
+                {
+                    fixture.Kill();
+                }
+                fixture.Dispose();
+            }
             File.WriteAllText(Path.Combine(data, "pacing.json"), JsonSerializer.Serialize(report, WorkerProtocol.Json));
         }
         disk.Completed=(string)report["result"]=="measured";
         return disk.Completed ? 0 : 1;
     }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new IOException(message);
+        }
+    }
     static string RunTool(Action poll, string executable, string directory, params string[] args)
     {
         poll?.Invoke();
@@ -249,11 +315,20 @@ internal static class FramePacingChecks
             for (int bit = 0; bit < 32; bit++)
             {
                 bool value = bytes[offset + bit] > 128;
-                if (value == (bytes[offset + 32 + bit] > 128)) valid = false;
-                if (value) word |= 1u << bit;
+                if (value == (bytes[offset + 32 + bit] > 128))
+                {
+                    valid = false;
+                }
+                if (value)
+                {
+                    word |= 1u << bit;
+                }
             }
             uint id = word & 0xFFFFFF, checksum = ((id & 255) ^ ((id >> 8) & 255) ^ ((id >> 16) & 255) ^ 0xA7) & 255;
-            if (!valid || checksum != word >> 24) invalid++;
+            if (!valid || checksum != word >> 24)
+            {
+                invalid++;
+            }
             ids.Add(valid && checksum == word >> 24 ? (int)id : -1);
         }
         File.WriteAllLines(Path.Combine(evidence, "decoded-frame-ids.csv"), new[] { "output_frame,source_id" }.Concat(ids.Select((id, index) => $"{index},{id}")));
@@ -277,7 +352,19 @@ internal static class FramePacingChecks
         for (int index = 1; index < ids.Count; index++)
         {
             if (ids[index] == ids[index - 1]) { repeated++; run++; }
-            else { holds.Add(run * 1000d / fps); run = 1; if (ids[index] < ids[index - 1]) backwards++; else skipped += ids[index] - ids[index - 1] - 1; }
+            else
+            {
+                holds.Add(run * 1000d / fps);
+                run = 1;
+                if (ids[index] < ids[index - 1])
+                {
+                    backwards++;
+                }
+                else
+                {
+                    skipped += ids[index] - ids[index - 1] - 1;
+                }
+            }
         }
         holds.Add(run * 1000d / fps);
         string probe = Path.Combine(Path.GetDirectoryName(engine), "ffprobe.exe");
