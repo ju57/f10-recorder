@@ -45,7 +45,10 @@ internal static class ReplayMaintenanceInventoryChecks
     internal static int Run(string root)
     {
         if (!root.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || Directory.Exists(root) || File.Exists(root)) throw new IOException("Fresh private metadata fixture required.");
+            || Directory.Exists(root) || File.Exists(root))
+        {
+            throw new IOException("Fresh private metadata fixture required.");
+        }
         Directory.CreateDirectory(root); var checks = new List<(string Name, bool Passed, string Error)>();
         long limit = (long)(31 * (1_000_000L + 192000) / 8 * 1.5);
         void Check(string name, Action<string> test)
@@ -125,7 +128,9 @@ internal static class ReplayMaintenanceInventoryChecks
                 "Unobserved bytes must be unknown without filesystem work.");
             cache.ValidateBudget(1_000_000); int reads = files.Reads;
             for (int i = 0; i < 20; i++)
+            {
                 Need(cache.LastKnownStatus.CacheBytes > 0 && cache.LastKnownStatus.CacheBytesObservedUtc != null, "Successful inventory must supply dated diagnostics.");
+            }
             Need(files.Reads == reads, "Repeated diagnostic polling must not scan files.");
             using (var writer = new FileStream(chunk, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { writer.SetLength(8192); writer.Flush(); }
             bool rejected = false; try { cache.ValidateBudget(4096); } catch (ReplayCacheBudgetExceededException) { rejected = true; }
@@ -140,11 +145,17 @@ internal static class ReplayMaintenanceInventoryChecks
         var statusMilliseconds = new List<double>();
         var projectionMilliseconds = new List<double>();
         Check("finite-native-maintenance-cost", cell => {
-            for (int i = 0; i < 300; i++) File.WriteAllBytes(Path.Combine(cell, $"chunk-{i:D6}.ts"), new byte[1024]);
+            for (int i = 0; i < 300; i++)
+            {
+                File.WriteAllBytes(Path.Combine(cell, $"chunk-{i:D6}.ts"), new byte[1024]);
+            }
             using var cache = new ReplayCache(cacheDirectory: cell); var id = cache.RegisterSession(new Source(cell));
             cache.Maintain(id); // Explicitly unmeasured setup; no cache eviction claim.
             cache.MaintenanceObservedForChecks = timings.Add;
-            for (int i = 0; i < 20; i++) cache.Maintain(id);
+            for (int i = 0; i < 20; i++)
+            {
+                cache.Maintain(id);
+            }
             Need(timings.Count == 20 && timings.All(t => t.Error == null), "Twenty complete native observations required.");
             for (int i = 0; i < 20; i++)
             {
@@ -167,5 +178,9 @@ internal static class ReplayMaintenanceInventoryChecks
             checks = checks.Select(c => new { name = c.Name, passed = c.Passed, error = c.Error }) }, new JsonSerializerOptions { WriteIndented = true }));
         return checks.Any(c => !c.Passed) ? 1 : 0;
     }
-    static void Need(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Need(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
 }

@@ -8,7 +8,11 @@ namespace F10Recorder;
 // publication and shutdown path. Synthetic video/tone; no device acquisition.
 internal static class ReplayManifestSoftwareChecks
 {
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     static string Hash(string path) { using var input = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(input)); }
     internal static string[] Arguments(string target, double duration) => ["-hide_banner", "-loglevel", "warning", "-y",
         "-stats_period", "0.25", "-progress", "pipe:1", "-re", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30",
@@ -25,7 +29,10 @@ internal static class ReplayManifestSoftwareChecks
         Require(plan.GetProperty("kind").GetString() == "two-cpu-manifest-controls"
             && plan.GetProperty("children").GetInt32() == 2 && plan.GetProperty("deadlineSeconds").GetInt32() == 60
             && plan.GetProperty("budgetBytes").GetInt64() == 33_554_432, "Software manifest boundary changed.");
-        foreach (var file in plan.GetProperty("files").EnumerateObject()) Require(Hash(file.Name) == file.Value.GetString(), "Software input changed: " + file.Name);
+        foreach (var file in plan.GetProperty("files").EnumerateObject())
+        {
+            Require(Hash(file.Name) == file.Value.GetString(), "Software input changed: " + file.Name);
+        }
         Require(plan.GetProperty("files").TryGetProperty(Path.GetFullPath(typeof(ReplayManifestSoftwareChecks).Assembly.Location), out _)
             && plan.GetProperty("files").TryGetProperty(Path.GetFullPath(typeof(CaptureSession).Assembly.Location), out _), "Runtime assemblies must be bound.");
         string root = plan.GetProperty("root").GetString();
@@ -57,7 +64,10 @@ internal static class ReplayManifestSoftwareChecks
                         _ = source.ReadSegments();
                         Require(ReplayStorage.Bytes(ReplayStorage.Inventory([root], new ReplayFiles())) <= 33_554_432,
                             "Software control storage exceeded32MiB.");
-                        if (mode == "graceful-q" && capture.Position >= 2.2) break;
+                        if (mode == "graceful-q" && capture.Position >= 2.2)
+                        {
+                            break;
+                        }
                         Thread.Sleep(10);
                     }
                     capture.StopCapture();

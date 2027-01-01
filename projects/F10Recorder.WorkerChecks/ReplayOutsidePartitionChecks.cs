@@ -41,7 +41,10 @@ internal static partial class ReplayCalibrationRun
             changeProof?.Invoke(e); File.WriteAllText(proof, e.ToJsonString());
             var files = new[] { native, baseline, input }.Concat(legacy ? [] : new[] { proof, forecastPath })
                 .ToDictionary(p => p, p => HashFile(p), StringComparer.OrdinalIgnoreCase);
-            if (badBinding) files[proof] = new string('0', 64);
+            if (badBinding)
+            {
+                files[proof] = new string('0', 64);
+            }
             var plan = new CalibrationPlan(cell, "unused", "synthetic-metadata-control-not-native-proof", files, [], [retained], 0, 0,
                 OutsideBuildAllowanceBytes: 10_000_000_000, CompositeQualification: true);
             bool rejected = false;

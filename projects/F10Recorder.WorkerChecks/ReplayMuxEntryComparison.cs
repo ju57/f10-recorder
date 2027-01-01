@@ -9,8 +9,12 @@ namespace F10Recorder;
 // catalog, starts capture, reserves a product allowance, publishes, or emits Saved.
 internal static class ReplayMuxEntryComparison
 {
-    static readonly JsonSerializerOptions Json = new(WorkerProtocol.Json) { WriteIndented = false };
-    static void Need(bool value, string message) { if (!value) throw new IOException(message); }
+    static readonly JsonSerializerOptions s_json = new(WorkerProtocol.Json) { WriteIndented = false };
+    static void Need(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static string Hash(string path, Action check = null)
     {
         using var stream = File.OpenRead(path); using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -29,7 +33,10 @@ internal static class ReplayMuxEntryComparison
         using var plan = JsonDocument.Parse(File.ReadAllBytes(planFile)); var p = plan.RootElement;
         Need(p.GetProperty("kind").GetString() == "issue83-mux-entry-comparison-v1"
             && label is "control" or "candidate" && DateTime.UtcNow.AddSeconds(100) < p.GetProperty("expiresUtc").GetDateTime(), "Fresh bounded comparison required.");
-        foreach (var f in p.GetProperty("files").EnumerateObject()) Need(Hash(f.Name) == f.Value.GetString(), "Comparison binding changed: " + f.Name);
+        foreach (var f in p.GetProperty("files").EnumerateObject())
+        {
+            Need(Hash(f.Name) == f.Value.GetString(), "Comparison binding changed: " + f.Name);
+        }
         string package = p.GetProperty(label + "Package").GetString();
         Need(Path.GetDirectoryName(typeof(ReplayMuxEntryComparison).Assembly.Location) == package
             && Hash(typeof(CaptureSession).Assembly.Location) == p.GetProperty(label + "WindowsSha256").GetString()
@@ -44,7 +51,7 @@ internal static class ReplayMuxEntryComparison
         object closedRootsBefore = CheckClosedRoots();
         using var previous = JsonDocument.Parse(File.ReadAllBytes(p.GetProperty("previousStage").GetString()));
         var selection = previous.RootElement.GetProperty("selection");
-        var inputs = selection.GetProperty("Inputs").Deserialize<ReplayOutputInput[]>(Json);
+        var inputs = selection.GetProperty("Inputs").Deserialize<ReplayOutputInput[]>(s_json);
         var priorArgs = previous.RootElement.GetProperty("exportArguments").EnumerateArray().Select(x => x.GetString()).ToArray();
         Need(inputs is { Length: > 0 and <= 305 } && inputs.Sum(i => i.Extent.Length) <= 1_000_000_000
             && priorArgs.Length is > 1 and < 256, "Bounded recorded input set/boundary command required.");
@@ -68,8 +75,10 @@ internal static class ReplayMuxEntryComparison
             gate.RequireFreshness(); long started = Stopwatch.GetTimestamp();
             var names = ReplayStorage.InventoryNamespaces([sourceRoot, cell], native);
             foreach (var input in inputs)
+            {
                 Need(names.TryGetValue(input.Path, out var found) && found.Volume == input.Extent.Volume && found.Identity == input.Extent.Identity,
                     "Protected source namespace changed.");
+            }
             namespaceMilliseconds += Stopwatch.GetElapsedTime(started).TotalMilliseconds; callbacks++;
             gate.Check();
         }
@@ -120,7 +129,10 @@ internal static class ReplayMuxEntryComparison
             {
                 decode = ReplayExportProcess.Run(MediaDependency.ResolveExecutable(), ReplayExactExport.DecodeArguments(request.Partial, true, 60), cell,
                     job, timeoutMilliseconds: 20000, checkStorage: Guard, inputLease: outputLease);
-                if (!decode.ProducerAbsent) Hold("Fresh decoder closure unconfirmed.");
+                if (!decode.ProducerAbsent)
+                {
+                    Hold("Fresh decoder closure unconfirmed.");
+                }
                 ReplayExactExport.ReadValidation(decode, interval, 60); outputLease.VerifyUnchanged();
             }
             // Keep this exact checked-object and no-delete pin through hashing
@@ -176,22 +188,31 @@ internal static class ReplayMuxEntryComparison
         catch (Exception error)
         {
             failure = error; Console.Error.WriteLine(error);
-            if (Uncertain()) Hold("Managed producer/source/index closure unconfirmed after failure.");
+            if (Uncertain())
+            {
+                Hold("Managed producer/source/index closure unconfirmed after failure.");
+            }
             Write(new { result = "failed", label, error = error.ToString(), timing, managedMux = request?.ManagedMux,
                 exportMilliseconds, integrityMilliseconds, outputHash, integrity, decode, driftMutation, controls, closedRootsBefore,
                 callbacks, namespaceMilliseconds, fullMilliseconds, peak, seconds = clock.Elapsed.TotalSeconds });
         }
         finally
         {
-            if (Uncertain()) Hold("Managed producer/source/index closure unconfirmed during cleanup.");
-            outputLease?.Dispose(); request?.ValidatedOutput?.Dispose(); foreach (var handle in held) handle.Dispose();
+            if (Uncertain())
+            {
+                Hold("Managed producer/source/index closure unconfirmed during cleanup.");
+            }
+            outputLease?.Dispose(); request?.ValidatedOutput?.Dispose(); foreach (var handle in held)
+            {
+                handle.Dispose();
+            }
             ProfileOwnership.RootDirectory = oldAuthority; Log.DirectoryPath = oldLog;
         }
         return failure == null ? 0 : 1;
 
         void Write(object report)
         {
-            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(report, Json); Need(bytes.Length <= 1_048_576, "1MiB arm report cap.");
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(report, s_json); Need(bytes.Length <= 1_048_576, "1MiB arm report cap.");
             File.WriteAllBytes(Path.Combine(cell, "result.json"), bytes);
         }
         void CopyGuarded(string from, string to)
@@ -211,7 +232,11 @@ internal static class ReplayMuxEntryComparison
             try { Write(new { result = "incomplete-accepted-work", label, reason, timing, managedMux = request?.ManagedMux,
                 exportMilliseconds, integrityMilliseconds, outputHash, driftMutation, decode, closedRootsBefore }); }
             catch (Exception error) { Console.Error.WriteLine("Incomplete report: " + error.Message); }
-            finally { while (true) Thread.Sleep(100); }
+            finally { while (true)
+            {
+                Thread.Sleep(100);
+            }
+            }
         }
         bool Uncertain() => request != null && (request.Closure.PacketStarted && request.ManagedMux?.Closed != true
             || request.Closure.AssemblyStarted && !request.Closure.AssemblyClosed || !request.Closure.SourcesClosed
