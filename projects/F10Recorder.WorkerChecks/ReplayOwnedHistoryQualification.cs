@@ -51,7 +51,10 @@ internal static partial class ReplayCalibrationRun
             && !string.IsNullOrWhiteSpace(declaredRepairPurpose) && declaredRepairPurpose==currentPurpose;
     static void ValidateOwnedHistoryPriorAttempt(CalibrationPlan p,string currentPurpose=null)
     {
-        if(!OwnedHistoryRepair(p))return;
+        if(!OwnedHistoryRepair(p))
+        {
+            return;
+        }
         string role=EvidenceRole(p,"prior-failed-attempt");Require(HashFile(role)==p.Files[role],"Changed prior-attempt disposition.");
         using var doc=ReadOwnedHistoryJson(role);var e=doc.RootElement;
         string priorPlan=e.GetProperty("planPath").GetString(),controller=e.GetProperty("controllerPath").GetString();
@@ -84,14 +87,29 @@ internal static partial class ReplayCalibrationRun
     {
         bool Contains(string parent,string child)=>child.Equals(parent,StringComparison.OrdinalIgnoreCase)
             || child.StartsWith(Path.TrimEndingDirectorySeparator(parent)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
-        if(maximum is <1 or >32 || retained==null || retained.Length<1 || retained.Length>maximum || !CanonicalOwnedPath(current))return false;
+        if(maximum is <1 or >32 || retained==null || retained.Length<1 || retained.Length>maximum || !CanonicalOwnedPath(current))
+        {
+            return false;
+        }
         current=Path.TrimEndingDirectorySeparator(Path.GetFullPath(current));
-        if(retained.Any(p=>!CanonicalOwnedPath(p)))return false;
+        if(retained.Any(p=>!CanonicalOwnedPath(p)))
+        {
+            return false;
+        }
         retained=retained.Select(p=>Path.TrimEndingDirectorySeparator(Path.GetFullPath(p))).ToArray();
         for(int n=0;n<retained.Length;n++)
         {
-            if(!Path.IsPathFullyQualified(retained[n]) || Contains(retained[n],current) || Contains(current,retained[n]))return false;
-            for(int m=0;m<n;m++)if(Contains(retained[m],retained[n]) || Contains(retained[n],retained[m]))return false;
+            if(!Path.IsPathFullyQualified(retained[n]) || Contains(retained[n],current) || Contains(current,retained[n]))
+            {
+                return false;
+            }
+            for(int m=0;m<n;m++)
+            {
+                if(Contains(retained[m],retained[n]) || Contains(retained[n],retained[m]))
+                {
+                    return false;
+                }
+            }
         }
         return true;
     }
@@ -103,7 +121,10 @@ internal static partial class ReplayCalibrationRun
     {
         string resources=Path.Combine(admission,"resources.json");
         using var resource=ReadOwnedHistoryJson(resources);
-        if(!resource.RootElement.TryGetProperty("freshCandidateAdmission",out var kind) || !OwnedHistoryPreparationKind(kind.GetString()))return;
+        if(!resource.RootElement.TryGetProperty("freshCandidateAdmission",out var kind) || !OwnedHistoryPreparationKind(kind.GetString()))
+        {
+            return;
+        }
         string input=Path.Combine(admission,"outside-inventory-plan.json");
         using var plan=ReadOwnedHistoryJson(input);var p=plan.RootElement;
         Require(p.GetProperty("kind").GetString()=="owned-history-fixed-outside-inputs-v1"
@@ -124,7 +145,10 @@ internal static partial class ReplayCalibrationRun
         string currentRoot=resource.RootElement.GetProperty("experimentRoot").GetString();
         Require(OwnedHistoryPathsDisjoint(excluded,currentRoot,OwnedHistoryRootLimit(kind.GetString())) && OwnedHistoryPathsDisjoint(writerRoots,currentRoot)
             && excluded.All(root=>OwnedHistoryPathsDisjoint(writerRoots,root)),"Preparation outside roots overlap separately charged work.");
-        if(haveInventory)return; // Bounds above apply on reuse; final validation freshly verifies native/content applicability.
+        if(haveInventory)
+        {
+            return; // Bounds above apply on reuse; final validation freshly verifies native/content applicability.
+        }
         var writerBaseline=ReplayStorage.Inventory(writerRoots,new ReplayFiles(),512,32);
         Require(writerBaseline.Values.Sum(e=>e.AllocatedBytes)<=64_000_000,"Outside metadata baseline exceeds64MB.");
         paths.Clear();
@@ -134,14 +158,20 @@ internal static partial class ReplayCalibrationRun
             Require(paths.Add(path) && HashFile(path)==expected,
                 "Changed or unbounded fixed outside input.");
             var extent=ReplayStorage.Observe(path);string id=extent.Volume+"/"+extent.Identity;
-            if(ids.TryGetValue(id,out long previous))Require(previous==extent.AllocatedBytes,"Inconsistent outside alias allocation.");
+            if(ids.TryGetValue(id,out long previous))
+            {
+                Require(previous==extent.AllocatedBytes,"Inconsistent outside alias allocation.");
+            }
             else{ids.Add(id,extent.AllocatedBytes);total=checked(total+extent.AllocatedBytes);}
             rows.Add(new{path,sha256=expected,extent});
         }
         foreach(var extent in writerBaseline.Values)
         {
             string id=extent.Volume+"/"+extent.Identity;
-            if(ids.TryGetValue(id,out long previous))Require(previous==extent.AllocatedBytes,"Inconsistent writer/input alias allocation.");
+            if(ids.TryGetValue(id,out long previous))
+            {
+                Require(previous==extent.AllocatedBytes,"Inconsistent writer/input alias allocation.");
+            }
             else{ids.Add(id,extent.AllocatedBytes);total=checked(total+extent.AllocatedBytes);}
         }
         Require(total is >0 and <=1_000_000_000,"Fixed outside files exceed their separate baseline cap.");
@@ -179,7 +209,11 @@ internal static partial class ReplayCalibrationRun
             var current=ReplayStorage.Observe(path);
             Require(current==extent && HashFile(path)==hash,"Fixed outside allocation/content changed since native baseline.");
             string id=extent.Volume+"/"+extent.Identity;
-            if(ids.TryGetValue(id,out long prior))Require(prior==extent.AllocatedBytes,"Outside alias extent differs.");else{ids.Add(id,extent.AllocatedBytes);sum=checked(sum+extent.AllocatedBytes);}
+            if(ids.TryGetValue(id,out long prior))
+            {
+                Require(prior==extent.AllocatedBytes,"Outside alias extent differs.");
+            }
+            else{ids.Add(id,extent.AllocatedBytes);sum=checked(sum+extent.AllocatedBytes);}
         }
         string forecast=EvidenceRole(plan,"outside-outstanding-writes"),envelope=EvidenceRole(plan,"outside-forward-envelope");
         Require(HashFile(forecast)==plan.Files[forecast] && HashFile(envelope)==plan.Files[envelope],"Changed bounded outside forecast.");
@@ -189,15 +223,20 @@ internal static partial class ReplayCalibrationRun
             && writerRoots.Distinct(StringComparer.OrdinalIgnoreCase).Count()==writerRoots.Length,"Changed outside writer namespace.");
         bool Inside(string root,string path)=>path.Equals(root,StringComparison.OrdinalIgnoreCase) || path.StartsWith(Path.TrimEndingDirectorySeparator(root)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
         for(int n=0;n<writerRoots.Length;n++)
+        {
             Require(!Inside(writerRoots[n],plan.Root) && !Inside(plan.Root,writerRoots[n])
                 && !plan.RetainedRoots.Any(root=>Inside(root,writerRoots[n]) || Inside(writerRoots[n],root))
                 && !writerRoots.Take(n).Any(root=>Inside(root,writerRoots[n]) || Inside(writerRoots[n],root)),"Outside writer overlaps current/retained namespace.");
+        }
         var baseline=i.GetProperty("writerBaseline").Deserialize<Dictionary<string,ReplayFileExtent>>();
         Require(baseline.Count<=512 && baseline.All(pair=>CanonicalOwnedPath(pair.Key) && writerRoots.Any(root=>Inside(root,pair.Key))),"Invalid writer baseline membership.");
         foreach(var extent in baseline.Values)
         {
             ReplayStorage.Validate(extent);string id=extent.Volume+"/"+extent.Identity;
-            if(ids.TryGetValue(id,out long previous))Require(previous==extent.AllocatedBytes,"Inconsistent baseline writer/input alias allocation.");
+            if(ids.TryGetValue(id,out long previous))
+            {
+                Require(previous==extent.AllocatedBytes,"Inconsistent baseline writer/input alias allocation.");
+            }
             else{ids.Add(id,extent.AllocatedBytes);sum=checked(sum+extent.AllocatedBytes);}
         }
         Require(sum is >0 and <=1_000_000_000 && sum==i.GetProperty("nativeAllocatedBytes").GetInt64()
@@ -205,8 +244,13 @@ internal static partial class ReplayCalibrationRun
         var writerCurrent=ReplayStorage.Inventory(writerRoots,new ReplayFiles(),512,32);long accrued=0;
         var accruedIds=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(var pair in writerCurrent)
+        {
             if((!baseline.TryGetValue(pair.Key,out var prior) || prior.Volume!=pair.Value.Volume || prior.Identity!=pair.Value.Identity || prior.AllocatedBytes!=pair.Value.AllocatedBytes)
-                && accruedIds.Add(pair.Value.Volume+"/"+pair.Value.Identity))accrued=checked(accrued+pair.Value.AllocatedBytes);
+                && accruedIds.Add(pair.Value.Volume+"/"+pair.Value.Identity))
+            {
+                accrued=checked(accrued+pair.Value.AllocatedBytes);
+            }
+        }
         Require(f.GetProperty("kind").GetString()=="owned-history-outside-future-v1" && f.GetProperty("newProducerOrBuild").GetBoolean()==false
             && f.GetProperty("maximumAdditionalBytes").GetInt64()==OwnedHistoryOutsideFuture && f.GetProperty("charges").GetArrayLength()==writerRoots.Length,
             "Uncovered outside producer or charge membership.");
@@ -242,13 +286,18 @@ internal static partial class ReplayCalibrationRun
             {FreshCandidateAdmission=OwnedHistoryAdmission,EvidenceRoles=new(){["fresh-candidate-qualification"]="unused"}};
         int count=0;void Check(bool condition){Require(condition,"Owned-history qualification admission control failed.");count++;}
         foreach (string kind in new[] { OwnedHistoryAdmission, OwnedHistoryRepairAdmission, DurationAdmission, DurationTrainingAdmission, DurationRetainedHistoryAdmission })
+        {
             Check(OwnedHistoryPreparationKind(kind));
+        }
         Check(!OwnedHistoryPreparationKind("unknown")); Check(!OwnedHistoryPreparationKind(null));
         Check(OwnedHistoryEnvelopeValid(p));Check(NewCohortBytes(p)==20_643_108_864);Check(QualificationFreeRequirement(p)==87_286_217_728);
         foreach(var invalid in new[]{p with{BudgetBytes=p.BudgetBytes+1},p with{StopBytes=p.StopBytes-1},p with{FloorBytes=p.FloorBytes-1},
             p with{RetainedBudgetBytes=p.RetainedBudgetBytes-1},p with{OutsideBuildAllowanceBytes=p.OutsideBuildAllowanceBytes-1},
             p with{AdditionalHistoricalReserveBytes=1},p with{CompositeTrainingRoot="old"},p with{Order=Order.Reverse().ToArray()},
-            p with{MaximumChildren=62},p with{RetainedChildren=1},p with{DeadlineSeconds=5401},p with{FreshCandidateAdmission="unknown"}})Check(!OwnedHistoryEnvelopeValid(invalid));
+            p with{MaximumChildren=62},p with{RetainedChildren=1},p with{DeadlineSeconds=5401},p with{FreshCandidateAdmission="unknown"}})
+        {
+            Check(!OwnedHistoryEnvelopeValid(invalid));
+        }
         Check(OwnedHistoryPathsDisjoint(["D:\\retained"],"D:\\current"));Check(!OwnedHistoryPathsDisjoint(["D:\\current"],"D:\\current\\child"));
         Check(!OwnedHistoryPathsDisjoint(["D:\\retained","D:\\retained\\child"],"D:\\current"));
         Check(!OwnedHistoryPathsDisjoint(["D:\\retained\\..\\current"],"D:\\current\\child"));
@@ -262,7 +311,9 @@ internal static partial class ReplayCalibrationRun
         Check(!OwnedHistoryPathsDisjoint(many.Take(9).ToArray(),@"D:\current"));
         Check(OwnedHistoryRootLimit(DurationRetainedHistoryAdmission)==32);
         foreach(string kind in new[]{OwnedHistoryAdmission,OwnedHistoryRepairAdmission,DurationAdmission,DurationTrainingAdmission,"unknown",null})
+        {
             Check(OwnedHistoryRootLimit(kind)==8);
+        }
         Check(OwnedHistoryPathsDisjoint(many.Take(32).ToArray(),@"D:\current",OwnedHistoryRootLimit(DurationRetainedHistoryAdmission)));
         Check(!OwnedHistoryPathsDisjoint(many,@"D:\current",OwnedHistoryRootLimit(DurationRetainedHistoryAdmission)));
         Check(!OwnedHistoryPathsDisjoint([@"D:\current\child"],@"D:\current",20));

@@ -16,11 +16,16 @@ internal static partial class ReplayCalibrationRun
         Require(!Directory.Exists(root) && p.GetProperty("deadlineSeconds").GetInt32() == 180
             && p.GetProperty("budgetBytes").GetInt64() == 20_000_000_000 && p.GetProperty("floorBytes").GetInt64() == 60_000_000_000,
             "Fresh, bounded nonmedia probe required.");
-        foreach (var binding in p.GetProperty("files").EnumerateObject()) Require(HashFile(binding.Name) == binding.Value.GetString(), "Probe input changed.");
+        foreach (var binding in p.GetProperty("files").EnumerateObject())
+        {
+            Require(HashFile(binding.Name) == binding.Value.GetString(), "Probe input changed.");
+        }
         foreach (string required in new[] { Environment.ProcessPath, typeof(ReplayCalibrationRun).Assembly.Location,
             Path.Combine(Path.GetDirectoryName(typeof(ReplayCalibrationRun).Assembly.Location), "F10Recorder.Windows.dll"),
             Path.Combine(Path.GetDirectoryName(typeof(ReplayCalibrationRun).Assembly.Location), "F10Recorder.Core.dll") })
+        {
             Require(p.GetProperty("files").TryGetProperty(Path.GetFullPath(required), out _), "Probe must bind its actual host/consumers.");
+        }
         Require(SourceFingerprint() == p.GetProperty("sourceFingerprint").GetString(), "Retained dummy bytes changed.");
         using var owned = PilotStorageObservation.Create(root);
         Log.DirectoryPath = root; Log.FileName = "metadata-probe.log";
@@ -118,7 +123,10 @@ internal static partial class ReplayCalibrationRun
                 try { sampler.StopAndCheck(); }
                 catch (Exception error) { failure = (failure == null ? "" : failure + "\nCleanup: ") + error; }
             }
-            if (retained && failure == null) proposedPassed = true;
+            if (retained && failure == null)
+            {
+                proposedPassed = true;
+            }
             var resultEvidence = new { mode, result = failure == null ? "passed" : "failed", failure, freshChecks,
                 writerCloseMilliseconds, beforeRelease, afterRelease, release, renamedWithoutReopen, replacementObserved,
                 sampler.MaximumActiveGap, sampler.PeakUsed, beforeReleaseOperations, operations = sampler.OutputOperationTimings };

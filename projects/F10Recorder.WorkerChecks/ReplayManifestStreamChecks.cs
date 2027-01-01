@@ -10,7 +10,11 @@ internal static class ReplayManifestStreamChecks
 {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool MoveFileEx(string from, string to, uint flags);
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     static string Line(int n, string extension = ".ts") => $"chunk-{n:D9}{extension},{n},{n + 1}";
     static void Reject(Action action)
     {
@@ -100,8 +104,13 @@ internal static class ReplayManifestStreamChecks
         {
             var stream = new ReplayManifestStream(path, ".ts", 3);
             foreach (string progress in new[] { "frame=1", "out_time_us=1234567", "speed=1.01x", "progress=end", "" })
+            {
                 Require(!stream.Accept(progress), "Manifest parser consumed a progress record.");
-            for (int n = 0; n < 5; n++) Require(stream.Accept(Line(n)), "CSV entry was not consumed.");
+            }
+            for (int n = 0; n < 5; n++)
+            {
+                Require(stream.Accept(Line(n)), "CSV entry was not consumed.");
+            }
             stream.Complete(); stream.WaitForCompletion(10);
             var segments = stream.Read();
             Require(segments.Select(s => s.Start).SequenceEqual(new[] { 2d, 3d, 4d }) && segments[^1].End == 5,
@@ -210,7 +219,10 @@ internal static class ReplayManifestStreamChecks
         Check("thirty-minute-list-size-and-matroska", path =>
         {
             var stream = new ReplayManifestStream(path, ".mkv", 30 * 60 + 20);
-            for (int n = 0; n < 1825; n++) stream.Accept(Line(n, ".mkv"));
+            for (int n = 0; n < 1825; n++)
+            {
+                stream.Accept(Line(n, ".mkv"));
+            }
             stream.CheckHealthy(); stream.Complete(); stream.WaitForCompletion(10);
             var list = stream.Read();
             Require(list.Count == 1820 && list[0].Start == 5 && list[^1].End == 1825, "30-minute metadata bound or extension support changed.");

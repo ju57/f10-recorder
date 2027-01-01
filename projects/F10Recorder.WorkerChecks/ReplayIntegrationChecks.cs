@@ -9,29 +9,36 @@ internal static class ReplayIntegrationChecks
 {
     sealed class ObservedSource(CaptureSession capture, Action guard, bool corrupt) : IReplaySessionSource
     {
-        readonly IReplaySessionSource inner = capture;
+        readonly IReplaySessionSource _inner = capture;
         internal readonly List<ReplayProducerProof> Proofs = [];
-        public ReplaySessionInfo ReplayInfo => inner.ReplayInfo;
-        public bool Stopped => inner.Stopped;
-        public string Diagnostics => inner.Diagnostics;
-        public bool OutputProducerStopped => inner.OutputProducerStopped;
-        public ReplayProducerProof ProducerProof => inner.ProducerProof;
-        public double SaveCutoffAt(long trigger) => inner.SaveCutoffAt(trigger);
-        public void FreezeAt(long trigger) => inner.FreezeAt(trigger);
-        public void StopCapture() => inner.StopCapture();
-        public void CheckCaptureHealth(double end) => inner.CheckCaptureHealth(end);
-        public List<Segment> ReadSegments() => inner.ReadSegments();
-        public void Dispose() => inner.Dispose();
+        public ReplaySessionInfo ReplayInfo => _inner.ReplayInfo;
+        public bool Stopped => _inner.Stopped;
+        public string Diagnostics => _inner.Diagnostics;
+        public bool OutputProducerStopped => _inner.OutputProducerStopped;
+        public ReplayProducerProof ProducerProof => _inner.ProducerProof;
+        public double SaveCutoffAt(long trigger) => _inner.SaveCutoffAt(trigger);
+        public void FreezeAt(long trigger) => _inner.FreezeAt(trigger);
+        public void StopCapture() => _inner.StopCapture();
+        public void CheckCaptureHealth(double end) => _inner.CheckCaptureHealth(end);
+        public List<Segment> ReadSegments() => _inner.ReadSegments();
+        public void Dispose() => _inner.Dispose();
         public void Export(IReadOnlyList<string> arguments, string snapshot) => throw new IOException("Guarded overload required.");
         public void Export(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> changed, Action check)
         {
-            inner.Export(arguments, snapshot, p => { Proofs.Add(p); changed?.Invoke(p); }, () => { guard(); check?.Invoke(); });
-            if (corrupt) File.WriteAllBytes(arguments[^1], new byte[2048]); // Task-owned closed partial only.
+            _inner.Export(arguments, snapshot, p => { Proofs.Add(p); changed?.Invoke(p); }, () => { guard(); check?.Invoke(); });
+            if (corrupt)
+            {
+                File.WriteAllBytes(arguments[^1], new byte[2048]); // Task-owned closed partial only.
+            }
         }
         public ReplayValidation ValidateOutput(string path, ReplayInterval interval, Action<ReplayProducerProof> changed, Action check)
-            => inner.ValidateOutput(path, interval, p => { Proofs.Add(p); changed?.Invoke(p); }, () => { guard(); check?.Invoke(); });
+            => _inner.ValidateOutput(path, interval, p => { Proofs.Add(p); changed?.Invoke(p); }, () => { guard(); check?.Invoke(); });
     }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     internal static int Run(string root, Action outerGuard, bool corrupt = false)
     {
         var timer = Stopwatch.StartNew(); CaptureSession capture = null; ReplayCache cache = null;
@@ -67,9 +74,14 @@ internal static class ReplayIntegrationChecks
             while (!submission.Completion.Wait(100)) { Guard(); cache.Maintain(id); }
             saved = submission.Completion.GetAwaiter().GetResult();
             if (corrupt)
+            {
                 Require(!saved.Succeeded && saved.Validation == null && !Directory.EnumerateFiles(Path.Combine(root, "clips"), "*.mp4").Any(),
                     "The actual backend published a corrupted partial MP4.");
-            else Require(saved.Succeeded && saved.Validation?.Kind == "FullDecode", "Actual backend did not validate/publish: " + saved.Error);
+            }
+            else
+            {
+                Require(saved.Succeeded && saved.Validation?.Kind == "FullDecode", "Actual backend did not validate/publish: " + saved.Error);
+            }
             long framesAfter = capture.Metrics.EncodedFrames; double endAfter = source.ReadSegments()[^1].End;
             after = new { pid = capture.ProcessId, frames = framesAfter, completedEnd = endAfter };
             Require(!capture.HasExited && capture.ProcessId == pid && framesAfter > framesBefore && endAfter > endBefore,
@@ -95,7 +107,10 @@ internal static class ReplayIntegrationChecks
             }
         }
         bool absent = capture?.CaptureProducerAbsent == true;
-        if (!absent) failure = (failure ?? "") + "\nOwned capture absence was not confirmed.";
+        if (!absent)
+        {
+            failure = (failure ?? "") + "\nOwned capture absence was not confirmed.";
+        }
         File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(new { result = failure == null ? "passed" : "failed", error = failure,
             corrupt, saved, before, after, proofCount, capturePid = pid, captureAbsent = absent, elapsedSeconds = timer.Elapsed.TotalSeconds,
             export = capture?.LastExport, validation = capture?.LastValidation,

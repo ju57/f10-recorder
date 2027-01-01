@@ -12,10 +12,14 @@ namespace F10Recorder;
 internal static class ReplayLatencyBaseline
 {
     const long Cap = 12_000_000_000, Stop = 11_000_000_000, Floor = 60_000_000_000;
-    static readonly JsonSerializerOptions Json = new(WorkerProtocol.Json) { WriteIndented = true };
+    static readonly JsonSerializerOptions s_json = new(WorkerProtocol.Json) { WriteIndented = true };
     static string Hash(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(f)); }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
-    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Json));
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
+    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, s_json));
     static string Startup()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
@@ -24,18 +28,42 @@ internal static class ReplayLatencyBaseline
     }
     internal static int Dispatch(string[] args)
     {
-        if (args.Length == 2 && args[0] == "--replay-latency-fixture") return CalibrationPattern.Run(args[1], "H02", lifetimeSeconds: 620);
-        if (args.Length == 5 && args[0] == "--replay-latency-pilot-prepare") return ReplayLatencyPilots.Prepare(args[1], args[2], args[3], args[4]);
-        if (args.Length == 6 && args[0] == "--replay-latency-pilot-prepare") return ReplayLatencyPilots.Prepare(args[1], args[2], args[3], args[4], args[5]);
-        if (args.Length == 3 && args[0] == "--replay-latency-pilot-run") return ReplayLatencyPilots.Run(args[1], args[2]);
-        if (args.Length == 6 && args[0] == "--replay-latency-prepare") return Prepare(args[1], args[2], args[3], args[4], args[5]);
-        if (args.Length == 7 && args[0] == "--replay-latency-prepare") return Prepare(args[1], args[2], args[3], args[4], args[5], args[6]);
-        if (args.Length == 3 && args[0] == "--replay-latency-run") return Run(args[1], args[2]);
+        if (args.Length == 2 && args[0] == "--replay-latency-fixture")
+        {
+            return CalibrationPattern.Run(args[1], "H02", lifetimeSeconds: 620);
+        }
+        if (args.Length == 5 && args[0] == "--replay-latency-pilot-prepare")
+        {
+            return ReplayLatencyPilots.Prepare(args[1], args[2], args[3], args[4]);
+        }
+        if (args.Length == 6 && args[0] == "--replay-latency-pilot-prepare")
+        {
+            return ReplayLatencyPilots.Prepare(args[1], args[2], args[3], args[4], args[5]);
+        }
+        if (args.Length == 3 && args[0] == "--replay-latency-pilot-run")
+        {
+            return ReplayLatencyPilots.Run(args[1], args[2]);
+        }
+        if (args.Length == 6 && args[0] == "--replay-latency-prepare")
+        {
+            return Prepare(args[1], args[2], args[3], args[4], args[5]);
+        }
+        if (args.Length == 7 && args[0] == "--replay-latency-prepare")
+        {
+            return Prepare(args[1], args[2], args[3], args[4], args[5], args[6]);
+        }
+        if (args.Length == 3 && args[0] == "--replay-latency-run")
+        {
+            return Run(args[1], args[2]);
+        }
         return 2;
     }
     static int Prepare(string planFile, string root, string engineRoot, string product, string productionData, string priorPhase = null)
     {
-        foreach (string p in new[] { planFile, root, engineRoot, product, productionData }) Require(Path.IsPathFullyQualified(p), "Absolute paths required.");
+        foreach (string p in new[] { planFile, root, engineRoot, product, productionData })
+        {
+            Require(Path.IsPathFullyQualified(p), "Absolute paths required.");
+        }
         Require(!File.Exists(planFile) && !Directory.Exists(root) && !File.Exists(root), "Fresh plan and root required.");
         MediaDependency.RootDirectory = engineRoot;
         string engine = MediaDependency.ResolveExecutable();
@@ -61,7 +89,9 @@ internal static class ReplayLatencyBaseline
             Path.Combine(productionData, "settings.json"), Path.Combine(productionData, "worker-state.json"),
             Path.GetFullPath("projects/F10Recorder.WorkerChecks/ReplayLatencyBaseline.cs"),
             Path.GetFullPath("projects/F10Recorder.WorkerChecks/CalibrationPattern.cs"), Path.GetFullPath("tests/replay-latency-baseline.ps1") })
+        {
             files[Path.GetFullPath(file)] = Hash(file);
+        }
         if (priorPhase != null)
         {
             files[Path.GetFullPath(priorPhase)] = Hash(priorPhase);
@@ -102,7 +132,10 @@ internal static class ReplayLatencyBaseline
             && plan.GetProperty("minimumFreeBytes").GetInt64() == Floor
             && plan.GetProperty("sampleOrder").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "first-use", "repeat-use" }), "Admission boundary changed.");
         Require(Startup() == plan.GetProperty("startup").GetString(), "Startup changed before launch.");
-        foreach (var f in plan.GetProperty("files").EnumerateObject()) Require(Hash(f.Name) == f.Value.GetString(), "Bound input changed: " + f.Name);
+        foreach (var f in plan.GetProperty("files").EnumerateObject())
+        {
+            Require(Hash(f.Name) == f.Value.GetString(), "Bound input changed: " + f.Name);
+        }
         string root = plan.GetProperty("root").GetString(), engineRoot = plan.GetProperty("engineRoot").GetString();
         Require(!Directory.Exists(root) && DateTime.UtcNow - plan.GetProperty("createdUtc").GetDateTime() < TimeSpan.FromHours(4), "Fresh root/current admission required.");
         MediaDependency.RootDirectory = engineRoot;
@@ -137,8 +170,14 @@ internal static class ReplayLatencyBaseline
             }
             previousObservation = acquiring ? now : 0;
             Require(total.Elapsed.TotalSeconds < 880, "Whole baseline deadline (20s cleanup reserved).");
-            if (capture != null && !capture.CaptureProducerAbsent) Require(total.Elapsed.TotalSeconds < 580, "Capture deadline.");
-            if (foreground && fixture != null) Require(!fixture.HasExited && GetForegroundWindow() == fixture.MainWindowHandle, "Owned source lost foreground; no retry.");
+            if (capture != null && !capture.CaptureProducerAbsent)
+            {
+                Require(total.Elapsed.TotalSeconds < 580, "Capture deadline.");
+            }
+            if (foreground && fixture != null)
+            {
+                Require(!fixture.HasExited && GetForegroundWindow() == fixture.MainWindowHandle, "Owned source lost foreground; no retry.");
+            }
             if (total.Elapsed.TotalSeconds - lastScan >= .5)
             {
                 var scan = Stopwatch.StartNew();
@@ -148,8 +187,10 @@ internal static class ReplayLatencyBaseline
                 // Logical aliases are deliberately overcharged; actual product uses native identity accounting.
                 long bytes = 0;
                 foreach (string f in files)
+                {
                     try { bytes = checked(bytes + new FileInfo(f).Length); }
                     catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { /* Worker temp replacement/pruning removed this enumerated path. */ }
+                }
                 maxBytes = Math.Max(maxBytes, bytes); maxFiles = Math.Max(maxFiles, files.Length);
                 Require(bytes + plan.GetProperty("retainedBytes").GetInt64() < Stop && ReplayStorage.ObserveCapacity(root).AvailableBytes >= Floor, "Storage stop/floor.");
                 maximumScan = Math.Max(maximumScan, scan.Elapsed.TotalMilliseconds);
@@ -173,7 +214,10 @@ internal static class ReplayLatencyBaseline
         try
         {
             var start = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
-            if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) start.ArgumentList.Add(typeof(ReplayLatencyBaseline).Assembly.Location);
+            if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            {
+                start.ArgumentList.Add(typeof(ReplayLatencyBaseline).Assembly.Location);
+            }
             start.ArgumentList.Add("--replay-latency-fixture"); start.ArgumentList.Add(fixtureRoot);
             Child("fixture"); fixture = Process.Start(start);
             while (!File.Exists(Path.Combine(fixtureRoot, "fixture-ready.json"))) { Guard(false); Require(total.Elapsed.TotalSeconds < 20 && !fixture.HasExited, "Fixture startup deadline."); Thread.Sleep(50); }
