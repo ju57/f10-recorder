@@ -39,7 +39,7 @@ internal static partial class ReplayCalibrationRun
             Directory.CreateDirectory(current);
             string[] histories = Directory.GetDirectories(family).Where(d => !Path.GetFullPath(d).Equals(root, StringComparison.OrdinalIgnoreCase))
                 .Concat(retained ? new[] { controls, Path.Combine(root, "ordinary") } : new[] { controls }).ToArray();
-            var plan = new CalibrationPlan(current, "unused", "nonmedia-output-metadata", new(), Order, histories, clock.Elapsed.TotalSeconds, 0,
+            var plan = new CalibrationPlan(current, "unused", "nonmedia-output-metadata", new(), s_order, histories, clock.Elapsed.TotalSeconds, 0,
                 BudgetBytes: 20_000_000_000, StopBytes: 18_000_000_000, FloorBytes: 60_000_000_000, DeadlineSeconds: 175,
                 RetainedOfflineSeconds: 0, MetadataHandleRoots: histories, ReuseCurrentMetadataHandles: true,
                 DirectoryLimit: 2048, FileLimit: 16384, OutputComponentBytes: 1_100_000_000, RetainedBudgetBytes: 14_000_000_000,

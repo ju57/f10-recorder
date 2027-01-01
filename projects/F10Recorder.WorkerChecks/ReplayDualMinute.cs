@@ -13,7 +13,7 @@ internal static partial class ReplayCalibrationRun
     }
 
     static GeneratedSignal[] OfflineSignals() =>
-        Order.Where(label => label != "H02").Select(ExpectedSignal).ToArray();
+        s_order.Where(label => label != "H02").Select(ExpectedSignal).ToArray();
 
     // Not a stereo launch contract. Only the endpoint identity is carried
     // forward. Its current presence and mix still need independent confirmation.
@@ -78,7 +78,7 @@ internal static partial class ReplayCalibrationRun
         };
         CheckPlaybackPlan(p, p, ReplayStorage.ObserveCapacity(folder).AvailableBytes,
             ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes);
-        Require(p.Context.Valid && p.Revision == DualPlanRevision && p.Fixture == DualFixture && p.Labels.SequenceEqual(Order)
+        Require(p.Context.Valid && p.Revision == DualPlanRevision && p.Fixture == DualFixture && p.Labels.SequenceEqual(s_order)
             && p.Context.Arguments.Contains("0:a:1") && p.ExactExport.Contains("0:a:1")
             && p.ExactValidation.Contains("0:a:1") && p.Inspection.Contains("0:a:1"),
             "The schedule lost a separate audio map.");
@@ -243,7 +243,7 @@ internal static partial class ReplayCalibrationRun
             hash,
             synthetic = true,
             activated = false,
-            checkedPaths = Order.Skip(3).ToArray(),
+            checkedPaths = s_order.Skip(3).ToArray(),
             alteredCopyRejected = true
         });
     }

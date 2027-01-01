@@ -10,7 +10,7 @@ internal static partial class ReplayCalibrationRun
     static void ValidateProductionQualification(CalibrationPlan p)
     {
         bool resume = p.ProductionTrainingRoot != null;
-        Require(p.ProductionQualification && p.Order.SequenceEqual(resume ? s_productionTail : Order)
+        Require(p.ProductionQualification && p.Order.SequenceEqual(resume ? s_productionTail : s_order)
             && p.RetainedChildren == (resume ? 174 : 161) && p.MaximumChildren == 210 && p.ValidationChildren == (resume ? 4 : 6)
             && p.BudgetBytes == 60_000_000_000 && p.StopBytes == 58_000_000_000 && p.FloorBytes == 60_000_000_000
             && p.DeadlineSeconds == ProductionPriorSeconds + ProductionFreshSeconds
@@ -141,7 +141,7 @@ internal static partial class ReplayCalibrationRun
     static object ProductionFixtureArgumentChecks(string root)
     {
         int valid = 0, invalid = 0;
-        foreach (string label in Order)
+        foreach (string label in s_order)
         {
             foreach (bool manual in new[] { false, true })
             {
@@ -282,7 +282,7 @@ internal static partial class ReplayCalibrationRun
         {
             files[file] = HashFile(file);
         }
-        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, resume ? s_productionTail : Order, histories, elapsed, resume ? 174 : 161,
+        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, resume ? s_productionTail : s_order, histories, elapsed, resume ? 174 : 161,
             MaximumChildren: 210, BudgetBytes: 60_000_000_000, StopBytes: 58_000_000_000, DeadlineSeconds: 23400,
             RetainedOfflineSeconds: resume ? 1240 : 1200, MetadataHandleRoots: histories, ReuseCurrentMetadataHandles: true, DirectoryLimit: 4096,
             OutputComponentBytes: 1_100_000_000, RetainedBudgetBytes: 36_000_000_000, FileLimit: 40960, OfflineDeadlineSeconds: 2700,

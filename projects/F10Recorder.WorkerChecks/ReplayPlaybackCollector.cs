@@ -118,10 +118,10 @@ internal static partial class ReplayCalibrationRun
         var evidence = ReplayCalibrationCatalog.ReadEvidence<PlaybackEvidence>(bytes);
         Require(evidence.Key.TrackLayout == layout && evidence.Host != null && evidence.Host.Identity == host && evidence.Host.Valid()
             && evidence.Context != null && evidence.Frozen != null
-            && evidence.Packet?.Length == Order.Length && evidence.Exact?.Length == Order.Length,
+            && evidence.Packet?.Length == s_order.Length && evidence.Exact?.Length == s_order.Length,
             "Missing playback evidence or host mismatch.");
         var batch = new PlaybackBatch(evidence.Key, evidence.DisplayOutput, evidence.Context, evidence.Host);
-        for (int i = 0; i < Order.Length; i++)
+        for (int i = 0; i < s_order.Length; i++)
         {
             batch.AddPair(evidence.Packet[i], evidence.Exact[i]);
             if (i == 2)
@@ -178,7 +178,7 @@ internal static partial class ReplayCalibrationRun
 
         internal void AddPair(PlaybackOutput primary, PlaybackOutput fallback)
         {
-            Require(!_closed && _packet.Count < Order.Length, "Closed playback batch.");
+            Require(!_closed && _packet.Count < s_order.Length, "Closed playback batch.");
             _closed = true;
             Require(primary?.Sample != null && fallback?.Sample != null && primary.Inventory != null && fallback.Inventory != null,
                 "Incomplete playback output pair.");
@@ -189,7 +189,7 @@ internal static partial class ReplayCalibrationRun
                 && context.Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes) ==
                     CaptureSession.ReferenceRecipe(key, displayOutput).Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes),
                 "Playback capture context differs from this build.");
-            Require(p.Label == Order[_packet.Count] && e.Label == p.Label && e.AcquisitionIdentity == p.AcquisitionIdentity
+            Require(p.Label == s_order[_packet.Count] && e.Label == p.Label && e.AcquisitionIdentity == p.AcquisitionIdentity
                 && p.NormalValidation?.ExportRecipe == ReplaySaveExport.PacketRecipe
                 && e.NormalValidation?.ExportRecipe == ReplayExactExport.Recipe
                 && p.Capture == e.Capture && p.Source == e.Source && p.SelectionHash == e.SelectionHash
@@ -258,7 +258,7 @@ internal static partial class ReplayCalibrationRun
 
         ReplayCalibrationReceipt Measurement(double maximumGap, string observationHash, string admissionHash)
         {
-            Require(!_closed && _packet.Count == Order.Length, "Incomplete playback batch.");
+            Require(!_closed && _packet.Count == s_order.Length, "Incomplete playback batch.");
             _closed = true;
             return ReplayCalibrationCatalog.CreateReceipt(Frozen, _packet.Select(p => p.Sample).ToArray(),
                 maximumGap, observationHash, admissionHash, host.Identity, _exact.Select(p => p.Sample).ToArray(), host, !key.Audio,

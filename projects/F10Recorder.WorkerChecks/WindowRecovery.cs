@@ -99,7 +99,7 @@ internal static partial class ReplayCalibrationRun
             && c.GetProperty("pendingControlProofCount").GetInt32() == 0 && c.GetProperty("rawReport").GetProperty("complete").GetBoolean()
             && c.GetProperty("seconds").GetDouble() == plan.RetainedElapsedSeconds
             && c.GetProperty("cumulativeManagedRows").GetInt32() == plan.RetainedChildren
-            && c.GetProperty("handoffs").EnumerateArray().Select(h => h.GetProperty("label").GetString()).SequenceEqual(Order.Take(5))
+            && c.GetProperty("handoffs").EnumerateArray().Select(h => h.GetProperty("label").GetString()).SequenceEqual(s_order.Take(5))
             && proof.GetProperty("archivedPlan").GetString() == bound[final] && proof.GetProperty("label").GetString() == "H01"
             && proof.GetProperty("resolved").GetBoolean() && !proof.GetProperty("liveDeadlineVerified").GetBoolean()
             && failure.GetProperty("result").GetString() == "failed-no-retry"
@@ -130,12 +130,12 @@ internal static partial class ReplayCalibrationRun
         var target = ReplayStorage.ObserveCapacity(Path.GetDirectoryName(plan.Root));
         var samples = new List<Sample>(); var primary = new List<ReplayCalibrationSourceReceipt>(); var legacy = new List<ReplayCalibrationSourceReceipt>();
         var identities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string label in Order.Take(5))
+        foreach (string label in s_order.Take(5))
         {
             string cell = Path.Combine(root, label), other = Path.Combine(cell, "legacy");
             string sampleFile = Path.Combine(cell, "sample.json"), pairedFile = Path.Combine(other, "sample.json"); Bound(sampleFile); Bound(pairedFile);
-            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(sampleFile), Json);
-            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(pairedFile), Json);
+            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(sampleFile), s_json);
+            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(pairedFile), s_json);
             var q = ReadBoundCompositeVariant(sample, cell, label, bound, target.Volume, target.AllocationUnit, 1800);
             var lq = ReadBoundCompositeVariant(paired, other, label, bound, target.Volume, target.AllocationUnit, 1800);
             RequireCompositePair(sample, paired, q, lq, 1800, ReplayCapacityPolicy.CoverageMilliseconds);

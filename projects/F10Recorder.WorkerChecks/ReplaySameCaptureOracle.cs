@@ -291,10 +291,10 @@ internal static partial class ReplayCalibrationRun
         var presentationBinding=PresentationPlanBinding.For(plan);
         if(presentationBinding!=null&&createSource)
         {
-            Require(sameCapturePresentationOwner==null,"Only one C00 native-reference metadata owner may transfer through manifest closure");
+            Require(s_sameCapturePresentationOwner==null,"Only one C00 native-reference metadata owner may transfer through manifest closure");
             var paths=CalibrationPresentationIntegration.Files.Select(n=>Path.Combine(sourceCell,n)).ToArray();
-            sameCapturePresentationOwner=new FrozenCalibrationHistory([],paths.Length,64,selectedFiles:paths);
-            Require(sameCapturePresentationOwner.AllocatedBytes<=32_000_000,"Native reference metadata reserve32MB");
+            s_sameCapturePresentationOwner=new FrozenCalibrationHistory([],paths.Length,64,selectedFiles:paths);
+            Require(s_sameCapturePresentationOwner.AllocatedBytes<=32_000_000,"Native reference metadata reserve32MB");
         }
         var windows=outputs.Select(q=>{
             int first=checked((int)Math.Ceiling((q.OutputStart-source.FirstVideo)*60-.000001));

@@ -112,7 +112,7 @@ internal static partial class ReplayCalibrationRun
         string root = Path.GetDirectoryName(cell), label = Path.GetFileName(cell);
         if (Environment.GetEnvironmentVariable(T01Challenge) != challenge || !Guid.TryParseExact(challenge, "N", out _)
             || !cell.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || !Order.Contains(label) || Path.GetFileName(root) != "named-acquisition")
+            || !s_order.Contains(label) || Path.GetFileName(root) != "named-acquisition")
         {
             return 2;
         }
@@ -151,7 +151,7 @@ internal static partial class ReplayCalibrationRun
         Reject(() => CheckStereoBinding(c with { Schedule = p with { Key = s_videoCell } }, c));
         Reject(() => CheckRehearsalPath(p, p.Root));
         Reject(() => RequireNamedMix(""));
-        JsonElement Admission(bool synthetic) => JsonSerializer.SerializeToElement(new { planHash = sha, synthetic, c }, Json);
+        JsonElement Admission(bool synthetic) => JsonSerializer.SerializeToElement(new { planHash = sha, synthetic, c }, s_json);
         CheckFixtureBinding(c, p.Root, sha, Admission(false));
         Reject(() => CheckFixtureBinding(c, p.Root, sha, Admission(true)));
         Reject(() => CheckFixtureBinding(c, scratch, sha, Admission(false)));

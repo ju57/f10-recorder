@@ -29,7 +29,7 @@ internal static partial class ReplayCalibrationRun
         var clock = Stopwatch.StartNew();
         Write(Path.Combine(root, "trace-controls.json"), BoundedCalibrationTraceChecks.Run());
         var history = Directory.GetDirectories(family).Where(item => Path.GetFullPath(item) != root).ToArray();
-        var plan = new CalibrationPlan(root, MediaDependency.RootDirectory, "captured-transition", new(), Order, history, 0, 0,
+        var plan = new CalibrationPlan(root, MediaDependency.RootDirectory, "captured-transition", new(), s_order, history, 0, 0,
             BudgetBytes: 26_000_000_000, StopBytes: 24_000_000_000, FloorBytes: 60_000_000_000, DeadlineSeconds: 205,
             RetainedOfflineSeconds: 0, MetadataHandleRoots: history, ReuseCurrentMetadataHandles: true, FileLimit: 24576, DirectoryLimit: 3072,
             RetainedBudgetBytes: 18_000_000_000, OutputComponentBytes: 1_100_000_000, OutsideBuildAllowanceBytes: 268_435_456,

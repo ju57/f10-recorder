@@ -100,7 +100,7 @@ internal static partial class ReplayCalibrationRun
             string mode = offline ? "readonly" : "active", current = Path.Combine(root, mode); Directory.CreateDirectory(current);
             string[] history = Directory.GetDirectories(family).Where(r => Path.GetFullPath(r) != root)
                 .Concat(offline ? new[] { Path.Combine(root, "active") } : []).ToArray();
-            var plan = new CalibrationPlan(current, MediaDependency.RootDirectory, "closed-validation", new(), Order, history, clock.Elapsed.TotalSeconds, 0,
+            var plan = new CalibrationPlan(current, MediaDependency.RootDirectory, "closed-validation", new(), s_order, history, clock.Elapsed.TotalSeconds, 0,
                 BudgetBytes: 26_000_000_000, StopBytes: 24_000_000_000, FloorBytes: 60_000_000_000, DeadlineSeconds: 205,
                 RetainedOfflineSeconds: 0, MetadataHandleRoots: history, ReuseCurrentMetadataHandles: true, FileLimit: 24576, DirectoryLimit: 3072,
                 RetainedBudgetBytes: 18_000_000_000, OutputComponentBytes: 1_100_000_000, OutsideBuildAllowanceBytes: 268_435_456,

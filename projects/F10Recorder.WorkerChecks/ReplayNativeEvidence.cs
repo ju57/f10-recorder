@@ -207,7 +207,7 @@ internal static partial class ReplayCalibrationRun
         string first = evidence.OutputAliases.Single(), second = Path.Combine(root, "alias-two.mp4");
         Require(Native.CreateHardLink(second, first, IntPtr.Zero), "Alias-release control link failed.");
         string history = Path.Combine(Path.GetDirectoryName(root), "metadata-history"); Directory.CreateDirectory(history);
-        var plan = new CalibrationPlan(root, "unused", "alias-release-control", new(), Order, [history], 0, 0,
+        var plan = new CalibrationPlan(root, "unused", "alias-release-control", new(), s_order, [history], 0, 0,
             BudgetBytes: 10_000_000_000, StopBytes: 9_000_000_000, DeadlineSeconds: 20, RetainedOfflineSeconds: 0,
             MetadataHandleRoots: [history], ReuseCurrentMetadataHandles: true, RetainedBudgetBytes: 1_000_000,
             FileLimit: 64, DirectoryLimit: 16, OfflineDeadlineSeconds: 3, OutsideBuildAllowanceBytes: 0, FreezeRetainedAllocations: true, RetainActiveOutputHandles: true);

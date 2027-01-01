@@ -70,7 +70,7 @@ internal static partial class ReplayCalibrationRun
         string label = Path.GetFileName(root);
         if (!Guid.TryParseExact(challenge, "N", out _) || Environment.GetEnvironmentVariable(T01Challenge) != challenge
             || !root.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || !Order.Skip(1).Contains(label) || Path.GetFileName(Path.GetDirectoryName(root)) != "continuation")
+            || !s_order.Skip(1).Contains(label) || Path.GetFileName(Path.GetDirectoryName(root)) != "continuation")
         {
             return 2;
         }
@@ -83,7 +83,7 @@ internal static partial class ReplayCalibrationRun
         var p = prior.Plan with { Root = Path.Combine(folder, "continuation") };
         var capacity = ReplayStorage.ObserveCapacity(folder);
         Require(capacity.Volume == p.Volume && capacity.AllocationUnit == p.AllocationUnit
-            && prior.History.Charge <= p.Limits.ExistingBytes && p.Labels.SequenceEqual(Order),
+            && prior.History.Charge <= p.Limits.ExistingBytes && p.Labels.SequenceEqual(s_order),
             "Continuation volume, history or order changed.");
         CheckPlaybackPlan(p, p, capacity.AvailableBytes, ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes);
         return new("issue22-video-continuation-v1", parent, manifest, digest, prior.History, p, automatic ? AutomaticContinuation : ContinuationEffects);
@@ -149,7 +149,7 @@ internal static partial class ReplayCalibrationRun
         Require(bytes <= l.ExistingBytes && retained.Count + 2 == h.Files, "Retained allocation or namespace changed.");
         double preflight = wall.Elapsed.TotalSeconds;
         return T01Controller(p) with {
-            Environment = "issue22-video-only-continuation", Order = Order.Skip(1).ToArray(),
+            Environment = "issue22-video-only-continuation", Order = s_order.Skip(1).ToArray(),
             RetainedRoots = [h.Root], MetadataHandleRoots = [h.Root], RetainedChildren = h.Children,
             RetainedElapsedSeconds = h.Elapsed + preflight, RetainedOfflineSeconds = h.Offline + preflight,
             RetainedBudgetBytes = l.ExistingBytes, OutsideBuildAllowanceBytes = l.BuildBytes,
@@ -192,8 +192,8 @@ internal static partial class ReplayCalibrationRun
         int _index = history == null ? 0 : 1, _exports, _stage;
         internal void Admit(string role)
         {
-            Require(_index < Order.Length, "Continuation already closed.");
-            string suffix = ":" + Order[_index];
+            Require(_index < s_order.Length, "Continuation already closed.");
+            string suffix = ":" + s_order[_index];
             if (_stage == 2 && role == "export" + suffix)
             {
                 Require(++_exports <= 3, "Too many export launches.");
@@ -216,7 +216,7 @@ internal static partial class ReplayCalibrationRun
         }
         internal void Close(string label)
         {
-            Require(_index < Order.Length && label == Order[_index] && _stage == 7, "Incomplete playback admissions.");
+            Require(_index < s_order.Length && label == s_order[_index] && _stage == 7, "Incomplete playback admissions.");
             _index++;
             _stage = _exports = 0;
         }
@@ -273,7 +273,7 @@ internal static partial class ReplayCalibrationRun
             double preflight = wall.Elapsed.TotalSeconds;
             var controller = h != null ? ContinuationController(p, h, wall) : T01Controller(p) with {
                 Environment = p.Key.TrackLayout == AudioTrackLayout.Separate ? p.Revision : "issue22-named-audio",
-                Order = Order.ToArray(), RetainedElapsedSeconds = preflight,
+                Order = s_order.ToArray(), RetainedElapsedSeconds = preflight,
                 RetainedOfflineSeconds = preflight, OutsideBuildAllowanceBytes = p.Limits.BuildBytes
             };
             if (contract is ContinuationPlan video && video.Automatic)

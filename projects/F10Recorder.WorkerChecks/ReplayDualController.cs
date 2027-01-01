@@ -80,7 +80,7 @@ internal static partial class ReplayCalibrationRun
 
     static void CheckDualContract(DualLivePlan plan, PlaybackPlan p, NamedEndpoint endpoint, bool simulated, string? consent)
     {
-        foreach (string label in Order)
+        foreach (string label in s_order)
         {
             SignalFor(plan, label);
         }
@@ -94,7 +94,7 @@ internal static partial class ReplayCalibrationRun
             && p.Revision == DualLiveRevision && p.Fixture == DualLiveFixture && !p.CaptureAuthorized
             && p.Key is { Minutes: 1, TrackLayout: AudioTrackLayout.Separate, Audio: true }
             && p.Key.Endpoint == endpoint.Id && endpoint == plan.Endpoint && plan.WarmupSeconds == DualWarmupSeconds
-            && p.Labels.SequenceEqual(Order) && p.Limits.AcquisitionSeconds * GeneratedRate == ReplayCalibrationCatalog.HybridFrameLimit
+            && p.Labels.SequenceEqual(s_order) && p.Limits.AcquisitionSeconds * GeneratedRate == ReplayCalibrationCatalog.HybridFrameLimit
             && ReplayReferenceModel.Hash(p) == ReplayReferenceModel.Hash(expected),
             "Attended calibration needs matching plan, endpoint and explicit microphone consent.");
     }
@@ -157,7 +157,7 @@ internal static partial class ReplayCalibrationRun
         string root = Path.GetDirectoryName(cell) ?? throw new IOException("Missing cell folder."), label = Path.GetFileName(cell);
         if (!Guid.TryParseExact(challenge, "N", out _) || Environment.GetEnvironmentVariable(T01Challenge) != challenge
             || !cell.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || !Order.Contains(label) || Path.GetFileName(root) != "attended-acquisition")
+            || !s_order.Contains(label) || Path.GetFileName(root) != "attended-acquisition")
         {
             return 2;
         }

@@ -41,7 +41,7 @@ internal static partial class ReplayCalibrationRun
         && (CapacityTrainingContinuation(p) ? !string.IsNullOrWhiteSpace(p.CompositeTrainingRoot) : p.CompositeTrainingRoot == null)
         && !p.ProductionQualification && p.ProductionTrainingRoot == null
         && p.ExactContinuationRoot == null && p.ExactHeldoutContinuationRoot == null
-        && p.Order != null && p.Order.SequenceEqual(CapacityTrainingContinuation(p) ? Order.Skip(3) : Order)
+        && p.Order != null && p.Order.SequenceEqual(CapacityTrainingContinuation(p) ? s_order.Skip(3) : s_order)
         && p.RetainedChildren == 0 && p.MaximumChildren == 61 && p.ValidationChildren == (CapacityTrainingContinuation(p) ? 9 : 18)
         && p.RetainedElapsedSeconds == 0 && p.RetainedOfflineSeconds == 0
         && p.DeadlineSeconds == 5400 && p.OfflineDeadlineSeconds == 1200
@@ -92,7 +92,7 @@ internal static partial class ReplayCalibrationRun
     internal static int CapacityAdmissionChecks()
     {
         var files = new Dictionary<string, string>();
-        var p = new CalibrationPlan("unused", "unused", "pure-capacity-admission", files, Order, ["unused"], 0, 0,
+        var p = new CalibrationPlan("unused", "unused", "pure-capacity-admission", files, s_order, ["unused"], 0, 0,
             MaximumChildren: 61, BudgetBytes: CapacityBudgetBytes, StopBytes: CapacityStopBytes, DeadlineSeconds: 5400,
             RetainedOfflineSeconds: 0, ReuseCurrentMetadataHandles: true, DirectoryLimit: 16384, OutputComponentBytes: 2_000_000_000,
             RetainedBudgetBytes: CapacityRetainedBytes, FileLimit: 81920, OfflineDeadlineSeconds: 1200, OutsideBuildAllowanceBytes: CapacityOutsideBytes,
@@ -111,7 +111,7 @@ internal static partial class ReplayCalibrationRun
         Check(!CapacityEnvelopeValid(p with { CompositeExplicitForegroundRelease = false }));
         Check(!CapacityEnvelopeValid(p with { CompositeTrainingRoot = "old" }));
         Check(!CapacityEnvelopeValid(p with { RetainedChildren = 1 }));
-        Check(!CapacityEnvelopeValid(p with { Order = Order.Reverse().ToArray() }));
+        Check(!CapacityEnvelopeValid(p with { Order = s_order.Reverse().ToArray() }));
         Check(!CapacityEnvelopeValid(p with { RetainedBudgetBytes = 59_000_000_000 }));
         Check(!CapacityEnvelopeValid(p with { RetainedBudgetBytes = 122_000_000_000 }));
         Check(!CapacityEnvelopeValid(p with { RetainedBudgetBytes = 143_000_000_000 }));
@@ -136,10 +136,10 @@ internal static partial class ReplayCalibrationRun
         Check(CapacityHandleBudget(98_304) == 98_304);
         var continuation = p with { FreshCandidateAdmission = CapacityContinuationAdmission, CompositeTrainingRoot = "current-complete-training",
             BudgetBytes = CapacityContinuationBudgetBytes, StopBytes = CapacityContinuationStopBytes,
-            RetainedBudgetBytes = CapacityContinuationRetainedBytes, ValidationChildren = 9, Order = Order.Skip(3).ToArray() };
+            RetainedBudgetBytes = CapacityContinuationRetainedBytes, ValidationChildren = 9, Order = s_order.Skip(3).ToArray() };
         Check(CapacityEnvelopeValid(continuation));
         Check(!CapacityEnvelopeValid(continuation with { CompositeTrainingRoot = null }));
-        Check(!CapacityEnvelopeValid(continuation with { Order = Order }));
+        Check(!CapacityEnvelopeValid(continuation with { Order = s_order }));
         Check(!CapacityEnvelopeValid(continuation with { ValidationChildren = 12 }));
         Check(!CapacityEnvelopeValid(continuation with { RetainedBudgetBytes = CapacityRetainedBytes }));
         Check(!CapacityEnvelopeValid(continuation with { BudgetBytes = 596_999_999_999 }));

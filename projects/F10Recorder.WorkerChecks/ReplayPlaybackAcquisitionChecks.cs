@@ -258,13 +258,13 @@ internal static partial class ReplayCalibrationRun
             && !CalibrationFixturePublication.IsVolatile("creator-exit-packet-export-0.json")
             && !CalibrationFixturePublication.IsVolatile("unrelated.json.tmp"));
         var video = new ReplaySessionInfo("<session>", "<manifest>", 60, 20, 60, "h264_nvenc", ".ts", true, false);
-        foreach (string heldLabel in Order.Skip(3))
+        foreach (string heldLabel in s_order.Skip(3))
         {
             double offset = PlaybackTriggerOffset(heldLabel, true);
             Check(heldLabel + "-staging-candidate", ReplaySavePreparation.Candidate(video, new(offset, 60 + offset, 60),
                 new Segment { Start = 0, End = 1 }) != null);
         }
-        Check("six-pairs-twelve-probes", plan.Labels.SequenceEqual(Order) && limits.Probes == 12 && limits.Children == 73
+        Check("six-pairs-twelve-probes", plan.Labels.SequenceEqual(s_order) && limits.Probes == 12 && limits.Children == 73
             && limits.ValidationChildren == 30 && limits.OfflineSeconds == 2040 && limits.WholeSeconds == 7440
             && limits.AcquisitionSeconds == 180 && limits.FixtureSeconds == 375 && limits.InspectionSeconds == 80);
         Check("video-only-recipes", plan.Context.Arguments.Contains("-an") && plan.ExactExport.Contains("-an")

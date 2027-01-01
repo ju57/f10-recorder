@@ -11,7 +11,7 @@ internal static partial class ReplayCalibrationRun
 {
     internal static int ContinuationChecks(string path)
     {
-        var c = JsonSerializer.Deserialize<CalibrationContinuationPlan>(File.ReadAllBytes(path), Json);
+        var c = JsonSerializer.Deserialize<CalibrationContinuationPlan>(File.ReadAllBytes(path), s_json);
         ValidateContinuation(c);
         int rejected = 0;
         var invalid = new[] {
@@ -37,7 +37,7 @@ internal static partial class ReplayCalibrationRun
     {
         var p = continuation?.Plan;
         int priorFailed = continuation?.FailedContinuations?.Length ?? 0;
-        Require(priorFailed is 0 or 1 && p != null && p.Order != null && p.Order.SequenceEqual(Order)
+        Require(priorFailed is 0 or 1 && p != null && p.Order != null && p.Order.SequenceEqual(s_order)
             && p.MaximumChildren == 431 + 8 * priorFailed && p.RetainedChildren == 423 + 8 * priorFailed
             && p.BudgetBytes == 144_000_000_000 && p.StopBytes == 142_500_000_000 && p.FloorBytes == 60_000_000_000
             && p.DeadlineSeconds == 46800 + 1800 * priorFailed && p.OfflineDeadlineSeconds == 28800 + 1800 * priorFailed && p.DirectoryLimit == 448 && p.FileLimit == 24576
@@ -52,7 +52,7 @@ internal static partial class ReplayCalibrationRun
         Require(!Directory.Exists(p.Root) && !File.Exists(p.Root)
             && p.RetainedRoots.All(r => !Path.GetFullPath(p.Root).StartsWith(Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             && p.RetainedRoots.Contains(continuation.PriorRoot, StringComparer.OrdinalIgnoreCase), "Continuation needs a fresh independent root and retained original batch.");
-        Require(continuation.SourceRoots != null && continuation.SourceRoots.Count == 4 && Order.Take(4).All(label =>
+        Require(continuation.SourceRoots != null && continuation.SourceRoots.Count == 4 && s_order.Take(4).All(label =>
             continuation.SourceRoots.GetValueOrDefault(label) == Path.Combine(continuation.PriorRoot, label)),
             "Only the four independently completed original cases may be retained.");
         Require(HashFile(continuation.PriorAdmission) == continuation.PriorAdmissionHash, "Original recording admission changed.");
@@ -79,7 +79,7 @@ internal static partial class ReplayCalibrationRun
     internal static int Continue(string path, string expectedPlanHash)
     {
         Require(new FileInfo(path).Length <= 131072 && HashFile(path) == expectedPlanHash, "Continuation admission changed.");
-        var continuation = JsonSerializer.Deserialize<CalibrationContinuationPlan>(File.ReadAllBytes(path), Json);
+        var continuation = JsonSerializer.Deserialize<CalibrationContinuationPlan>(File.ReadAllBytes(path), s_json);
         RequireExactExporterAdmission(continuation.Plan);
         ValidateContinuation(continuation);
         var plan = continuation.Plan;
@@ -107,18 +107,18 @@ internal static partial class ReplayCalibrationRun
                 && environment.GetProperty("Channels").GetInt32() == endpoint.Channels
                 && environment.GetProperty("FfmpegFormat").GetString() == endpoint.FfmpegFormat, "Original reference environment changed.");
         }
-        var model = JsonSerializer.Deserialize<ReplayReferenceModel>(File.ReadAllBytes(Path.Combine(continuation.PriorRoot, "frozen-training-model.json")), Json);
+        var model = JsonSerializer.Deserialize<ReplayReferenceModel>(File.ReadAllBytes(Path.Combine(continuation.PriorRoot, "frozen-training-model.json")), s_json);
         Require(model.Revision == ReplayCalibrationCatalog.ModelRevision(model.Scope, model.Volume, model.AllocationUnit,
             model.FinalResidual, model.SampledFinalizationExtra, model.TrainingReceipts, captureHeadroom: model.CaptureHeadroom), "Original frozen model no longer applies to this consumer/host.");
-        var sources = Order.Take(4).Select(label => JsonSerializer.Deserialize<ReplayCalibrationSourceReceipt>(
-            File.ReadAllBytes(Path.Combine(continuation.SourceRoots[label], "qualification-source.json")), Json)).ToList();
-        Require(sources.Select(s => s.Label).SequenceEqual(Order.Take(4)) && sources.All(s => s.Scope == model.Scope
+        var sources = s_order.Take(4).Select(label => JsonSerializer.Deserialize<ReplayCalibrationSourceReceipt>(
+            File.ReadAllBytes(Path.Combine(continuation.SourceRoots[label], "qualification-source.json")), s_json)).ToList();
+        Require(sources.Select(s => s.Label).SequenceEqual(s_order.Take(4)) && sources.All(s => s.Scope == model.Scope
             && s.MaximumActiveGapMs <= 500 && s.AllTracksDecoded && s.SourceLineageVerified && s.NonSilentAudio
             && s.Capture.ProducerAbsent && s.Capture.ExitCode == 0 && !s.Capture.ForcedTermination
             && s.Source.ProducerAbsent && s.Source.ExitCode == 0 && !s.Source.ForcedTermination
             && s.Export.ProducerAbsent && s.Export.ExitCode == 0 && s.Decode.ProducerAbsent && s.Decode.ExitCode == 0),
             "Retained cases lack complete independent media/producer evidence.");
-        Require(Order.Take(3).Select(label => HashFile(Path.Combine(continuation.SourceRoots[label], "sample.json")))
+        Require(s_order.Take(3).Select(label => HashFile(Path.Combine(continuation.SourceRoots[label], "sample.json")))
             .SequenceEqual(model.TrainingReceipts), "Original training receipt identity changed; no refit.");
         using var lease = MediaDependency.OpenVerifiedExecutable(engine);
         using var owned = PilotStorageObservation.Create(plan.Root);
@@ -130,7 +130,7 @@ internal static partial class ReplayCalibrationRun
         var sourceRoots = new Dictionary<string, string>(continuation.SourceRoots, StringComparer.Ordinal);
         try
         {
-            foreach (string label in Order.Skip(4))
+            foreach (string label in s_order.Skip(4))
             {
                 // Operator coordination occurs before source setup or capture.
                 // It enables normal Windows activation without faking keyboard input.
@@ -177,7 +177,7 @@ internal static partial class ReplayCalibrationRun
                 priorAdmissionHash = continuation.PriorAdmissionHash,
                 priorObservationPath = Path.Combine(continuation.PriorRoot, "storage.csv"), priorObservationHash = HashFile(Path.Combine(continuation.PriorRoot, "storage.csv")),
                 completionObservationPath = Path.Combine(plan.Root, "storage.csv"), completionObservationHash = HashFile(Path.Combine(plan.Root, "storage.csv")),
-                retainedSourceReceipts = Order.Take(4).ToDictionary(label => label, label => HashFile(Path.Combine(sourceRoots[label], "qualification-source.json"))),
+                retainedSourceReceipts = s_order.Take(4).ToDictionary(label => label, label => HashFile(Path.Combine(sourceRoots[label], "qualification-source.json"))),
                 priorBatchRemainsFailed = true });
             double maximumActiveGap = Math.Max(sampler.MaximumActiveGap, sources.Max(s => s.MaximumActiveGapMs));
             var receipt = ReplayCalibrationCatalog.CreateReceipt(model, sources.ToArray(), maximumActiveGap,

@@ -69,10 +69,10 @@ internal static partial class ReplayCalibrationRun
     {
         string root = p.ExactContinuationRoot, file = Path.Combine(root, "frozen-training-model.json");
         var model = JsonSerializer.Deserialize<ReplayReferenceModel>(File.ReadAllText(file));
-        Require(HashFile(file) == p.Files.GetValueOrDefault(file) && model.TrainingReceipts.SequenceEqual(Order.Take(3).Select(l => HashFile(Path.Combine(root, l, "sample.json"))))
+        Require(HashFile(file) == p.Files.GetValueOrDefault(file) && model.TrainingReceipts.SequenceEqual(s_order.Take(3).Select(l => HashFile(Path.Combine(root, l, "sample.json"))))
             && model.Revision == ReplayCalibrationCatalog.ModelRevision(model.Scope, model.Volume, model.AllocationUnit, model.FinalResidual,
                 model.SampledFinalizationExtra, model.TrainingReceipts, captureHeadroom: model.CaptureHeadroom), "Frozen training receipts/model/exporter/host changed; no refit or transfer is allowed.");
-        foreach (string label in Order.Take(3))
+        foreach (string label in s_order.Take(3))
         {
             var q = JsonSerializer.Deserialize<ReplayCalibrationSourceReceipt>(File.ReadAllText(Path.Combine(root, label, "qualification-source.json")));
             Require(q.Label == label && q.Scope == model.Scope && q.AllTracksDecoded && q.SourceLineageVerified && q.NonSilentAudio
@@ -147,7 +147,7 @@ internal static partial class ReplayCalibrationRun
                 && paused.RootElement.GetProperty("cumulativeMediaHelperCharges").GetInt32() == 100,
                 "Original phase, pause closure or retained charges changed.");
         }
-        foreach (string label in Order.Take(3)) foreach (string name in new[] { "sample.json", "qualification-source.json", "capture-exit.json", "fixture-exit.json" })
+        foreach (string label in s_order.Take(3)) foreach (string name in new[] { "sample.json", "qualification-source.json", "capture-exit.json", "fixture-exit.json" })
         { string file = Path.Combine(prefix, label, name); files[file] = HashFile(file); }
         foreach (string name in new[] { "frozen-training-model.json", "storage.csv", "failure.json", "child-admissions.jsonl" })
         { string file = Path.Combine(prefix, name); files[file] = HashFile(file); }

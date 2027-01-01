@@ -474,7 +474,7 @@ internal static partial class ReplayCalibrationRun
             Require(whole < p.StopBytes, "The complete prospective qualification envelope cannot fit the unchanged early ceiling.");
         }
         catch (OverflowException) { throw new IOException("Qualification conservation arithmetic overflowed."); }
-        Require(p.CompositeQualification && p.Order != null && p.Order.SequenceEqual(resume ? Order.Skip(2) : Order)
+        Require(p.CompositeQualification && p.Order != null && p.Order.SequenceEqual(resume ? s_order.Skip(2) : s_order)
             && p.ReplayExporterRecipe == ReplaySaveExport.PolicyIdentity && !p.ProductionQualification
             && p.ProductionTrainingRoot == null && p.ExactContinuationRoot == null && p.ExactHeldoutContinuationRoot == null
             && p.RetainedChildren == (resume ? 21 : 0)

@@ -29,21 +29,27 @@ internal sealed partial record CalibrationPlan(string Root, string EngineRoot, s
 // runs games, changes NVIDIA/display/audio preferences or retries a failed batch.
 internal static partial class ReplayCalibrationRun
 {
-    static ReplayPairedSelectionLease sameCaptureInputOwner;
-    static FrozenCalibrationHistory sameCapturePresentationOwner;
+    static ReplayPairedSelectionLease s_sameCaptureInputOwner;
+    static FrozenCalibrationHistory s_sameCapturePresentationOwner;
     internal const int MainInspectionSeconds = 60, ShortInspectionSeconds = 30, ArchiveSeconds = 60;
     internal const int CompleteOfflineBatchSeconds = 6 * MainInspectionSeconds + 2 * ShortInspectionSeconds + 8 * ArchiveSeconds;
     internal const int ReplacementVerificationSeconds = 60 + 120; // Preflight plus retained-output/preservation audit.
     internal const int FullReplacementVerificationSeconds = 150 + 240;
     internal const int FullReplacementWallSeconds = 4200;
     const int InspectionCleanupSeconds = 10;
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true, IncludeFields = true };
-    static readonly JsonSerializerOptions TerminalJson = new(Json) { WriteIndented = false };
-    static readonly string[] Order = ["T01", "T02", "T03", "H02", "H01", "H03"];
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true, IncludeFields = true };
+    static readonly JsonSerializerOptions s_terminalJson = new(s_json) { WriteIndented = false };
+    static readonly string[] s_order = ["T01", "T02", "T03", "H02", "H01", "H03"];
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
-    static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool value, string message)
+    {
+        if (!value)
+        {
+            throw new IOException(message);
+        }
+    }
     internal static bool ConfirmedProducerAbsent(ReplayExportProcessReceipt receipt)
         => receipt is { ProducerAbsent: true } &&
             (receipt is { ProcessId: > 0, ProcessStartedUtc: not null, ActualExitObserved: true }
@@ -60,7 +66,7 @@ internal static partial class ReplayCalibrationRun
         // Terminal reports aggregate six full samples. Whitespace must not make
         // a valid complete report exceed the same bounded evidence envelope.
         bool terminal = Path.GetFileName(path) is "result.json" or "failure.json";
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, terminal ? TerminalJson : Json);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, terminal ? s_terminalJson : s_json);
         Require(maximumBytes is >= 131072 and <= 4194304 && bytes.Length <= maximumBytes, "Calibration JSON exceeds its finite byte bound.");
         using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
         output.Write(bytes); output.Flush(true);
@@ -91,7 +97,10 @@ internal static partial class ReplayCalibrationRun
             Path.Combine(build, "F10Recorder.WorkerChecks.deps.json"), Path.Combine(build, "F10Recorder.WorkerChecks.runtimeconfig.json"), engine }
             .ToDictionary(Path.GetFullPath, HashFile, StringComparer.OrdinalIgnoreCase);
         string admission = Path.GetDirectoryName(Path.GetFullPath(path));
-        if(composite)PrepareOwnedHistoryOutside(admission);
+        if(composite)
+        {
+            PrepareOwnedHistoryOutside(admission);
+        }
         foreach (string evidence in new[] { "source-manifest.json", "host-facts.json", "preservation-before.json", "RUN.md", "retained-attempt.json", "resources.json", "rehearsal.json" })
         {
             string file = Path.Combine(admission, evidence);
@@ -109,18 +118,27 @@ internal static partial class ReplayCalibrationRun
             { string file = Path.Combine(admission, name); files.Add(file, HashFile(file)); }
             using var outside=JsonDocument.Parse(File.ReadAllText(Path.Combine(admission,"outside-inventory-plan.json")));
             if(outside.RootElement.TryGetProperty("kind",out var outsideKind) && outsideKind.GetString()=="owned-history-fixed-outside-inputs-v1")
+            {
                 foreach(var entry in outside.RootElement.GetProperty("files").EnumerateArray())
                 {
                     string file=entry.GetProperty("path").GetString(),hash=entry.GetProperty("sha256").GetString();
                     Require(HashFile(file)==hash && (!files.TryGetValue(file,out var bound)||bound==hash),"Changed declared fixed outside input.");
                     files.TryAdd(file,hash);
                 }
+            }
         }
         string dotnet = Path.GetDirectoryName(Environment.ProcessPath);
         foreach (string directory in new[] { Path.Combine(dotnet, "host", "fxr"), Path.Combine(dotnet, "shared", "Microsoft.NETCore.App"),
             Path.Combine(dotnet, "shared", "Microsoft.WindowsDesktop.App") })
+        {
             foreach (string name in new[] { "hostfxr.dll", "coreclr.dll", "hostpolicy.dll", "System.Private.CoreLib.dll", "System.Windows.Forms.dll", "System.Drawing.Common.dll", "System.Windows.Extensions.dll" })
-                foreach (string file in Directory.GetFiles(directory, name, SearchOption.AllDirectories)) files.TryAdd(file, HashFile(file));
+            {
+                foreach (string file in Directory.GetFiles(directory, name, SearchOption.AllDirectories))
+                {
+                    files.TryAdd(file, HashFile(file));
+                }
+            }
+        }
         using var endpoint = new LoopbackAudio(); // Mix-format query only, never Start.
         var bounds = Forms.Screen.PrimaryScreen.Bounds;
         Require(bounds.Width == 1920 && bounds.Height == 1080, "Reference requires current primary1920x1080; display changes are not permitted.");
@@ -136,7 +154,9 @@ internal static partial class ReplayCalibrationRun
         {
             Require(composite && compositeExplicitForegroundRelease, "Window measurements require explicit foreground release.");
             foreach (var file in WindowControllerFiles().Append(WindowFixtureHost))
+            {
                 files.TryAdd(file, HashFile(file));
+            }
         }
         else if (composite)
         {
@@ -154,7 +174,7 @@ internal static partial class ReplayCalibrationRun
         long scratchBytes = durationShape?.Scratch ?? 1_256_000_000L;
         long traceBytes = durationShape?.Trace ?? 67_108_864L;
         bool capacityCohort = durationCohort || capacityContinuation || candidateKind.ValueKind == JsonValueKind.String && candidateKind.GetString() is CapacityAdmission or OwnedHistoryAdmission or OwnedHistoryRepairAdmission;
-        string[] admittedOrder = durationKind is WindowRecoveryAdmission or ContextConfirmationAdmission or SameCaptureContextAdmission or FiveMinuteStorageAdmission ? ["H03"] : compositeTrainingRoot == null ? Order : Order.Skip(capacityContinuation || durationContinuation ? 3 : 2).ToArray();
+        string[] admittedOrder = durationKind is WindowRecoveryAdmission or ContextConfirmationAdmission or SameCaptureContextAdmission or FiveMinuteStorageAdmission ? ["H03"] : compositeTrainingRoot == null ? s_order : s_order.Skip(capacityContinuation || durationContinuation ? 3 : 2).ToArray();
         long namespaceBytes = DurationAliasNamespaceBytes(durationKind, replayMinutes, admittedOrder.Length);
         long requiredFree = capacityCohort ? new QualificationCommitments(admittedOrder, sourceBytes, outputBytes, copyBytes, scratchBytes,traceBytes,namespaceBytes).InitialRequiredFreeBytes(60_000_000_000L+(durationCohort || candidateKind.GetString() is OwnedHistoryAdmission or OwnedHistoryRepairAdmission?OwnedHistoryOutsideFuture:0))
             : checked(resourceRecord.RootElement.GetProperty("budgetBytes").GetInt64() + 60_000_000_000L);
@@ -190,12 +210,14 @@ internal static partial class ReplayCalibrationRun
             files.Add(descriptor, HashFile(descriptor));
         }
         if (plan.FreshCandidateAdmission != null)
+        {
             foreach (string name in new[] { "fresh-candidate-qualification.json", "outside-forward-envelope.json", "outside-outstanding-writes.json" })
             {
                 string file = Path.Combine(admission, name);
                 Require(File.Exists(file), "Fresh candidate preparation is missing a bound role: " + name);
                 files.Add(file, HashFile(file));
             }
+        }
         if (ContextQualification(plan))
         {
             string file = Path.Combine(admission, FiveMinuteStorage(plan) ? FiveMinuteContractRole + ".json" : "coverage-freeze.json"); files.Add(file, HashFile(file));
@@ -222,10 +244,13 @@ internal static partial class ReplayCalibrationRun
         Require(!compositeManualForegroundHandoff || composite, "Manual composite handoff requires the composite route.");
         Require(!compositeExplicitForegroundRelease || composite && compositeManualForegroundHandoff,
             "Explicit controller release requires the composite pre-capture handoff.");
-        if (composite) plan = plan with { CompositeQualification = true, CompositeManualForegroundHandoff = compositeManualForegroundHandoff, ReplayExporterRecipe = ReplaySaveExport.PolicyIdentity,
+        if (composite)
+        {
+            plan = plan with { CompositeQualification = true, CompositeManualForegroundHandoff = compositeManualForegroundHandoff, ReplayExporterRecipe = ReplaySaveExport.PolicyIdentity,
             ValidationChildren = SameCaptureQualification(plan) ? 6 : ContextQualification(plan) || WindowRecovery(plan) ? 3 : compositeTrainingRoot == null ? 18 : capacityContinuation || durationContinuation ? 9 : 12, SourceComponentBytes = sourceBytes,
             CompositeTrainingRoot = compositeTrainingRoot == null ? null : Path.GetFullPath(compositeTrainingRoot),
             CompositeExplicitForegroundRelease = compositeExplicitForegroundRelease };
+        }
         plan = plan with { EvidenceRoles = PreparedEvidenceRoles(admission, files), RecordingFootprint = RecordingFootprint.Declare(plan.Root,plan.BudgetBytes,plan.StopBytes,plan.FloorBytes) };
         ValidateResources(plan);
         using var resources = JsonDocument.Parse(File.ReadAllText(Path.Combine(admission, "resources.json")));
@@ -334,7 +359,7 @@ internal static partial class ReplayCalibrationRun
         bool fresh = replacement || plan != null && plan.MaximumChildren == 108 && plan.BudgetBytes == 72_000_000_000 && plan.StopBytes == 70_500_000_000
             && plan.DeadlineSeconds == 10800 && plan.DirectoryLimit == 128 && plan.FileLimit == 8192 && plan.OfflineDeadlineSeconds == 3600
             && plan.OutputComponentBytes == 2_000_000_000 && plan.RetainedBudgetBytes == 32_000_000_000;
-        Require(plan != null && plan.Order != null && plan.Order.SequenceEqual(Order)
+        Require(plan != null && plan.Order != null && plan.Order.SequenceEqual(s_order)
             && plan.FloorBytes == 60_000_000_000 && (replacement || plan.OutsideBuildAllowanceBytes == 1_000_000_000)
             && (fresh || plan.BudgetBytes == 64_000_000_000 && plan.StopBytes == 62_500_000_000 && plan.DeadlineSeconds == 9000
             && ((plan.MaximumChildren is 46 or 51 && plan.DirectoryLimit == 48 && plan.OutputComponentBytes == 1_032_000_000 && plan.RetainedBudgetBytes == 32_000_000_000
@@ -353,10 +378,15 @@ internal static partial class ReplayCalibrationRun
             && plan.RetainedOfflineSeconds >= 0 && plan.RetainedOfflineSeconds <= plan.OfflineDeadlineSeconds && plan.RetainedOfflineSeconds <= plan.RetainedElapsedSeconds,
             "Retained evidence, children or cumulative phase time cannot fit the approved resource boundary.");
         if (plan.MaximumChildren == 74 || fresh)
+        {
             Require(plan.RetainedOfflineSeconds + CompleteOfflineBatchSeconds + (startupReplacement ? FullReplacementVerificationSeconds : contentionReplacement ? 210 : replacement ? ReplacementVerificationSeconds : 0) <= plan.OfflineDeadlineSeconds,
                 "The fresh batch offline ceilings and replacement verification reserve cannot fit; do not start capture.");
-        if (fresh) Require(plan.RetainedElapsedSeconds + (startupReplacement ? FullReplacementWallSeconds : 4080) <= plan.DeadlineSeconds,
+        }
+        if (fresh)
+        {
+            Require(plan.RetainedElapsedSeconds + (startupReplacement ? FullReplacementWallSeconds : 4080) <= plan.DeadlineSeconds,
             "Fresh calibration requires its full conservative phase/closeout envelope before capture.");
+        }
     }
     static object Recipe(CalibrationPlan plan) => new { version = MeasurementCanvas(plan) == WindowCanvas.Native900
         ? NativeWindowAdmission : WindowQualification(plan) ? WindowAdmission : plan.CompositeQualification ? "reference-composite-paired-v1" : "reference-exact-bytes-v2", baseline = "sum-selected-TS-EOF",
@@ -464,7 +494,9 @@ internal static partial class ReplayCalibrationRun
     internal static void ValidateMediaAttributes(string path, FileAttributes attributes)
     {
         if (path.EndsWith(".ts", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+        {
             Require((attributes & (FileAttributes.Compressed | FileAttributes.SparseFile)) == 0, "Unsupported media allocation attributes.");
+        }
     }
 
     static QualificationCommitments PlanCommitments(CalibrationPlan plan) =>
@@ -475,13 +507,13 @@ internal static partial class ReplayCalibrationRun
     {
         sealed class TimedFiles : ReplayInventoryReader
         {
-            readonly string atomicControlPrefix;
-            readonly string atomicWorkerProfilePrefix;
+            readonly string _atomicControlPrefix;
+            readonly string _atomicWorkerProfilePrefix;
             internal int WorkerControlObservations;
             internal TimedFiles(IEnumerable<string> roots, Func<string, bool> mayRetain, string currentRoot, bool reuseOutputs) : base(roots, mayRetain, reuseOutputs)
             {
-                atomicControlPrefix = Path.GetFullPath(Path.Combine(currentRoot, "calibration-ownership")) + Path.DirectorySeparatorChar;
-                atomicWorkerProfilePrefix = Path.GetFullPath(Path.Combine(currentRoot, "H03", "worker-profile")) + Path.DirectorySeparatorChar;
+                _atomicControlPrefix = Path.GetFullPath(Path.Combine(currentRoot, "calibration-ownership")) + Path.DirectorySeparatorChar;
+                _atomicWorkerProfilePrefix = Path.GetFullPath(Path.Combine(currentRoot, "H03", "worker-profile")) + Path.DirectorySeparatorChar;
             }
             internal double LeafMilliseconds, MaximumLeafMilliseconds;
             internal string MaximumLeafPath;
@@ -498,11 +530,16 @@ internal static partial class ReplayCalibrationRun
                     // handle can reject Windows replacement. Fresh anchored
                     // directory entries supply allocation/EOF/identity without
                     // opening those volatile leaves, just as for segment lists.
-                    bool workerControl = Path.GetFullPath(path).StartsWith(atomicWorkerProfilePrefix, StringComparison.OrdinalIgnoreCase);
-                    if (workerControl) Interlocked.Increment(ref WorkerControlObservations);
-                    if (workerControl || Path.GetFullPath(path).StartsWith(atomicControlPrefix, StringComparison.OrdinalIgnoreCase)
+                    bool workerControl = Path.GetFullPath(path).StartsWith(_atomicWorkerProfilePrefix, StringComparison.OrdinalIgnoreCase);
+                    if (workerControl)
+                    {
+                        Interlocked.Increment(ref WorkerControlObservations);
+                    }
+                    if (workerControl || Path.GetFullPath(path).StartsWith(_atomicControlPrefix, StringComparison.OrdinalIgnoreCase)
                         || CalibrationFixturePublication.IsVolatile(path))
+                    {
                         return ReplayStorage.Validate(enumerated);
+                    }
                     return base.ObserveInventory(path, enumerated);
                 }
                 finally
@@ -515,38 +552,38 @@ internal static partial class ReplayCalibrationRun
             }
         }
         internal readonly object Gate = new();
-        readonly string root;
-        readonly string rootPrefix;
-        readonly CalibrationPlan plan;
-        readonly string[] retainedPrefixes;
-        readonly string traceName;
-        readonly long? currentBudgetBytes;
+        readonly string _root;
+        readonly string _rootPrefix;
+        readonly CalibrationPlan _plan;
+        readonly string[] _retainedPrefixes;
+        readonly string _traceName;
+        readonly long? _currentBudgetBytes;
         internal long CurrentAllocatedBytes;
-        readonly TimedFiles inventoryFiles;
-        readonly CalibrationFileOperationSummary metadataOperations = new();
-        readonly FrozenCalibrationHistory frozenHistory;
-        readonly BoundedCalibrationTrace trace;
-        readonly object writerReceiptGate = new();
-        bool writerReceiptAttempted, writerReceiptDurable, traceClosedHealthy, disposalAttempted;
-        Exception writerReceiptError, disposalError, closureError;
-        static readonly List<Sampler> uncertainDisposals = new();
-        readonly HashSet<string> closedCases = new(StringComparer.OrdinalIgnoreCase);
-        readonly QualificationCommitments commitments;
-        readonly Thread thread;
-        readonly Stopwatch clock = Stopwatch.StartNew();
-        readonly Dictionary<string, long> peaks = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, long> combinedPeaks = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, long> workspacePeaks = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, long> workspaceIdentityPeaks = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, long> workFilePeaks = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, (long Assembly, long First, long Second)> workFileIdentityPeaks = new(StringComparer.OrdinalIgnoreCase);
-        readonly ManualResetEventSlim ready = new();
-        volatile bool stop;
-        string failure;
-        internal string Failure => Volatile.Read(ref failure);
-        readonly CalibrationObserverProbe probe;
-        internal bool ObserverAbsent => thread?.IsAlive != true && capacityThread?.IsAlive != true && capacityQuery?.Running != true;
-        internal bool StopRequested => stop;
+        readonly TimedFiles _inventoryFiles;
+        readonly CalibrationFileOperationSummary _metadataOperations = new();
+        readonly FrozenCalibrationHistory _frozenHistory;
+        readonly BoundedCalibrationTrace _trace;
+        readonly object _writerReceiptGate = new();
+        bool _writerReceiptAttempted, _writerReceiptDurable, _traceClosedHealthy, _disposalAttempted;
+        Exception _writerReceiptError, _disposalError, _closureError;
+        static readonly List<Sampler> s_uncertainDisposals = new();
+        readonly HashSet<string> _closedCases = new(StringComparer.OrdinalIgnoreCase);
+        readonly QualificationCommitments _commitments;
+        readonly Thread _thread;
+        readonly Stopwatch _clock = Stopwatch.StartNew();
+        readonly Dictionary<string, long> _peaks = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, long> _combinedPeaks = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, long> _workspacePeaks = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, long> _workspaceIdentityPeaks = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, long> _workFilePeaks = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, (long Assembly, long First, long Second)> _workFileIdentityPeaks = new(StringComparer.OrdinalIgnoreCase);
+        readonly ManualResetEventSlim _ready = new();
+        volatile bool _stop;
+        string _failure;
+        internal string Failure => Volatile.Read(ref _failure);
+        readonly CalibrationObserverProbe _probe;
+        internal bool ObserverAbsent => _thread?.IsAlive != true && _capacityThread?.IsAlive != true && _capacityQuery?.Running != true;
+        internal bool StopRequested => _stop;
         internal long Used;
         internal long PeakUsed;
         internal string SlowestLeafPath;
@@ -555,24 +592,24 @@ internal static partial class ReplayCalibrationRun
         internal int Observations;
         internal int MetadataHandles;
         internal object LastObservation;
-        readonly Dictionary<string, (int Count, double MaximumMilliseconds, string MaximumPath)> outputOperations = new();
-        readonly Dictionary<string, ReplayFileExtent> outputExtents = new(StringComparer.OrdinalIgnoreCase);
-        internal ReplayFileExtent OutputExtent(string path) { lock (Gate) return outputExtents.GetValueOrDefault(path); }
-        internal object OutputOperationTimings { get { lock (Gate) return outputOperations.ToDictionary(p => p.Key,
+        readonly Dictionary<string, (int Count, double MaximumMilliseconds, string MaximumPath)> _outputOperations = new();
+        readonly Dictionary<string, ReplayFileExtent> _outputExtents = new(StringComparer.OrdinalIgnoreCase);
+        internal ReplayFileExtent OutputExtent(string path) { lock (Gate) return _outputExtents.GetValueOrDefault(path); }
+        internal object OutputOperationTimings { get { lock (Gate) return _outputOperations.ToDictionary(p => p.Key,
             p => new { p.Value.Count, p.Value.MaximumMilliseconds, p.Value.MaximumPath }); } }
-        internal object MetadataOperationTimings { get { lock (Gate) return new { failure = inventoryFiles.TimingFailure, operations = metadataOperations.Snapshot() }; } }
-        double lastCompletion, lastObservationStarted, activeStarted, offlineDeadline, offlineStarted, offlineElapsed;
-        readonly object capacityGate = new();
-        ReplayCapacityObservation<ReplayVolumeCapacity> capacityQuery;
-        Thread capacityThread;
-        ReplayVolumeCapacity capacityEvidence;
-        long capacityEvidenceAt;
+        internal object MetadataOperationTimings { get { lock (Gate) return new { failure = _inventoryFiles.TimingFailure, operations = _metadataOperations.Snapshot() }; } }
+        double _lastCompletion, _lastObservationStarted, _activeStarted, _offlineDeadline, _offlineStarted, _offlineElapsed;
+        readonly object _capacityGate = new();
+        ReplayCapacityObservation<ReplayVolumeCapacity> _capacityQuery;
+        Thread _capacityThread;
+        ReplayVolumeCapacity _capacityEvidence;
+        long _capacityEvidenceAt;
         internal double MaximumCapacityGap, MaximumCapacityObservationMilliseconds;
         internal long CapacityObservations;
-        double RetainedOfflineSeconds => plan.RetainedOfflineSeconds ?? plan.RetainedElapsedSeconds;
-        double MaximumOfflineSeconds => plan.OfflineDeadlineSeconds;
-        volatile bool activeCoverage;
-        string phase;
+        double RetainedOfflineSeconds => _plan.RetainedOfflineSeconds ?? _plan.RetainedElapsedSeconds;
+        double MaximumOfflineSeconds => _plan.OfflineDeadlineSeconds;
+        volatile bool _activeCoverage;
+        string _phase;
 
         sealed class CaptureGrowth
         {
@@ -581,87 +618,95 @@ internal static partial class ReplayCalibrationRun
             internal long WindowBytes, PeakWindowBytes, Total, StopAt = -1;
             internal string Volume;
         }
-        readonly Dictionary<string, CaptureGrowth> captureGrowth = Order.ToDictionary(label => label, _ => new CaptureGrowth());
+        readonly Dictionary<string, CaptureGrowth> _captureGrowth = s_order.ToDictionary(label => label, _ => new CaptureGrowth());
 
         internal double MaximumActiveGap, MaximumOfflineGap;
-        internal bool ActiveCoverage { get { lock (Gate) return activeCoverage; } }
+        internal bool ActiveCoverage { get { lock (Gate) return _activeCoverage; } }
         internal int MaximumFiles, MaximumDirectories;
         internal double OfflineSeconds
         {
-            get { lock (Gate) return RetainedOfflineSeconds + offlineElapsed
-                + (offlineDeadline == 0 ? 0 : clock.Elapsed.TotalSeconds - offlineStarted); }
+            get { lock (Gate) return RetainedOfflineSeconds + _offlineElapsed
+                + (_offlineDeadline == 0 ? 0 : _clock.Elapsed.TotalSeconds - _offlineStarted); }
         }
-        internal double ElapsedSeconds => clock.Elapsed.TotalSeconds;
-        internal object TraceReceipt => trace?.Receipt;
-        internal double TraceMaximumWriteMilliseconds => trace?.MaximumWriteMilliseconds ?? 0;
+        internal double ElapsedSeconds => _clock.Elapsed.TotalSeconds;
+        internal object TraceReceipt => _trace?.Receipt;
+        internal double TraceMaximumWriteMilliseconds => _trace?.MaximumWriteMilliseconds ?? 0;
         internal Sampler(CalibrationPlan plan, bool active = true, string traceName = "storage.csv", long? currentBudgetBytes = null, Func<Stream> traceOpen = null,
             CalibrationObserverProbe probe = null)
         {
             Require(probe == null || plan.Environment == "nonmedia-observer-followup" && plan.EngineRoot == "unused-no-engine"
                 && plan.Order.Length == 0 && plan.RetainedRoots.Length == 0, "Observer probe is restricted to the isolated nonmedia fixture.");
-            this.probe = probe;
+            this._probe = probe;
             plan = plan with { Root = Path.GetFullPath(plan.Root), RetainedRoots = plan.RetainedRoots.Select(Path.GetFullPath).ToArray(),
                 MetadataHandleRoots = plan.MetadataHandleRoots?.Select(Path.GetFullPath).ToArray() };
-            this.plan = plan; root = plan.Root; rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            commitments = PlanCommitments(plan);
+            this._plan = plan; _root = plan.Root; _rootPrefix = _root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            _commitments = PlanCommitments(plan);
             Require(currentBudgetBytes == null || currentBudgetBytes > 0, "Current source byte ceiling must be positive.");
-            this.currentBudgetBytes = currentBudgetBytes;
-            retainedPrefixes = plan.RetainedRoots.Select(r => Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar)
+            this._currentBudgetBytes = currentBudgetBytes;
+            _retainedPrefixes = plan.RetainedRoots.Select(r => Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar)
                 + Path.DirectorySeparatorChar).ToArray();
             Require((plan.MetadataHandleRoots ?? []).All(r => plan.RetainedRoots.Select(Path.GetFullPath)
                 .Contains(Path.GetFullPath(r), StringComparer.OrdinalIgnoreCase)), "Reused metadata handles must belong to declared retained roots.");
-            Require((plan.MetadataHandleRoots ?? []).All(r => !(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar)
+            Require((plan.MetadataHandleRoots ?? []).All(r => !(Path.GetFullPath(_root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar)
                 .StartsWith(Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 && !(Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar)
-                .StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)),
+                .StartsWith(Path.GetFullPath(_root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)),
                 "Current mutable experiment data cannot use retained metadata handles.");
             Require(Regex.IsMatch(traceName, "^[a-z0-9-]{1,48}\\.csv$"), "Storage trace needs a bounded local filename.");
-            this.traceName = traceName;
+            this._traceName = traceName;
             Require(double.IsFinite(RetainedOfflineSeconds) && RetainedOfflineSeconds >= 0
                 && RetainedOfflineSeconds <= plan.RetainedElapsedSeconds && RetainedOfflineSeconds <= MaximumOfflineSeconds,
                 "Retained offline time is missing a valid cumulative bound.");
-            activeCoverage = active; phase = active ? "active" : "boundary";
-            inventoryFiles = new TimedFiles(plan.MetadataHandleRoots ?? [], CanRetainMetadata, root, plan.RetainActiveOutputHandles);
-            if (probe?.DiagnosticsEnabled != false) inventoryFiles.OperationObserved = metadataOperations.Record;
-            inventoryFiles.InventoryOpenedForChecks = probe?.Opened;
-            inventoryFiles.OperationTimed = (path, operation, elapsed) => { lock (Gate) { var previous = outputOperations.GetValueOrDefault(operation);
-                outputOperations[operation] = (previous.Count + 1, Math.Max(previous.MaximumMilliseconds, elapsed),
+            _activeCoverage = active; _phase = active ? "active" : "boundary";
+            _inventoryFiles = new TimedFiles(plan.MetadataHandleRoots ?? [], CanRetainMetadata, _root, plan.RetainActiveOutputHandles);
+            if (probe?.DiagnosticsEnabled != false)
+            {
+                _inventoryFiles.OperationObserved = _metadataOperations.Record;
+            }
+            _inventoryFiles.InventoryOpenedForChecks = probe?.Opened;
+            _inventoryFiles.OperationTimed = (path, operation, elapsed) => { lock (Gate) { var previous = _outputOperations.GetValueOrDefault(operation);
+                _outputOperations[operation] = (previous.Count + 1, Math.Max(previous.MaximumMilliseconds, elapsed),
                     elapsed >= previous.MaximumMilliseconds ? path : previous.MaximumPath); } };
-            inventoryFiles.OutputObserved = (path, extent) => outputExtents[path] = extent;
-            if (plan.ReuseCurrentMetadataHandles) inventoryFiles.RetainHandlesUnder(root);
+            _inventoryFiles.OutputObserved = (path, extent) => _outputExtents[path] = extent;
+            if (plan.ReuseCurrentMetadataHandles)
+            {
+                _inventoryFiles.RetainHandlesUnder(_root);
+            }
             Require(!plan.FreezeRetainedAllocations || !active, "Historical leases must be acquired outside active media coverage.");
             Require(plan.SelectedRetainedFiles == null || RetainedPair(plan.FreshCandidateAdmission)
                 && plan.FreezeRetainedAllocations && !active, "Selected-only leases are restricted to the fixed retained pair.");
             try
             {
-                frozenHistory = plan.FreezeRetainedAllocations ? new(plan.RetainedRoots, plan.FileLimit, plan.DirectoryLimit,
-                    report => Write(Path.Combine(root, "history-admission-events.json"), report), plan.SelectedRetainedFiles) : null;
-                if (frozenHistory != null)
-                    Write(Path.Combine(root, "frozen-history.json"), new { frozenHistory.FileCount, frozenHistory.DirectoryCount,
-                        frozenHistory.AllocatedBytes, frozenHistory.Volumes, readOnlyDataLeases = true, synchronousStickyChanges = true,
-                        metadataHash = ReplayReferenceModel.Hash(frozenHistory.Inventory), mutation = "abort without rearming or rewriting evidence" });
-                trace = new BoundedCalibrationTrace(Path.Combine(root, traceName), traceOpen, maximumBytes:QualificationTraceBytes(plan));
-                capacityEvidence = ReplayStorage.ObserveCapacity(root);
-                capacityEvidenceAt = Stopwatch.GetTimestamp();
-                capacityQuery = new(() => ReplayStorage.ObserveCapacity(root));
-                capacityThread = new Thread(() =>
+                _frozenHistory = plan.FreezeRetainedAllocations ? new(plan.RetainedRoots, plan.FileLimit, plan.DirectoryLimit,
+                    report => Write(Path.Combine(_root, "history-admission-events.json"), report), plan.SelectedRetainedFiles) : null;
+                if (_frozenHistory != null)
+                {
+                    Write(Path.Combine(_root, "frozen-history.json"), new { _frozenHistory.FileCount, _frozenHistory.DirectoryCount,
+                        _frozenHistory.AllocatedBytes, _frozenHistory.Volumes, readOnlyDataLeases = true, synchronousStickyChanges = true,
+                        metadataHash = ReplayReferenceModel.Hash(_frozenHistory.Inventory), mutation = "abort without rearming or rewriting evidence" });
+                }
+                _trace = new BoundedCalibrationTrace(Path.Combine(_root, traceName), traceOpen, maximumBytes:QualificationTraceBytes(plan));
+                _capacityEvidence = ReplayStorage.ObserveCapacity(_root);
+                _capacityEvidenceAt = Stopwatch.GetTimestamp();
+                _capacityQuery = new(() => ReplayStorage.ObserveCapacity(_root));
+                _capacityThread = new Thread(() =>
                 {
                     try
                     {
-                        while (!stop) { CheckCapacity(0); Thread.Sleep(50); }
+                        while (!_stop) { CheckCapacity(0); Thread.Sleep(50); }
                     }
-                    catch (Exception error) { Interlocked.CompareExchange(ref failure, error.Message, null); stop = true; ready.Set(); }
+                    catch (Exception error) { Interlocked.CompareExchange(ref _failure, error.Message, null); _stop = true; _ready.Set(); }
                 }) { IsBackground = true, Name = "bounded-calibration-capacity" };
-                capacityThread.Start();
-                thread = new Thread(Loop) { IsBackground = true, Name = "bounded-calibration-storage" };
-                thread.Start();
-                Require(ready.Wait(5000), "Initial storage observation timed out.");
+                _capacityThread.Start();
+                _thread = new Thread(Loop) { IsBackground = true, Name = "bounded-calibration-storage" };
+                _thread.Start();
+                Require(_ready.Wait(5000), "Initial storage observation timed out.");
                 Check();
                 if (CapacityQualification(plan))
                 {
                     lock (Gate)
                     {
-                        Write(Path.Combine(root, "file-count-admission.json"), new { baselineFiles = MaximumFiles,
+                        Write(Path.Combine(_root, "file-count-admission.json"), new { baselineFiles = MaximumFiles,
                             newCohortFiles = QualificationFileForecast(plan), maximumFiles = plan.FileLimit,
                             projectedFiles = (long)MaximumFiles + QualificationFileForecast(plan),
                             accepted = CapacityFileForecastFits(MaximumFiles, plan.FileLimit,QualificationFileForecast(plan)), captureStarted = false,
@@ -673,11 +718,17 @@ internal static partial class ReplayCalibrationRun
             }
             catch
             {
-                stop = true;
-                if (capacityThread?.IsAlive == true) Require(capacityThread.Join(1000), "Failed capacity supervisor constructor did not stop.");
-                if (thread?.IsAlive == true) Require(thread.Join(5000), "Failed observer constructor did not stop.");
-                try { trace?.Dispose(); }
-                finally { frozenHistory?.Dispose(); inventoryFiles.Dispose(); ready.Dispose(); }
+                _stop = true;
+                if (_capacityThread?.IsAlive == true)
+                {
+                    Require(_capacityThread.Join(1000), "Failed capacity supervisor constructor did not stop.");
+                }
+                if (_thread?.IsAlive == true)
+                {
+                    Require(_thread.Join(5000), "Failed observer constructor did not stop.");
+                }
+                try { _trace?.Dispose(); }
+                finally { _frozenHistory?.Dispose(); _inventoryFiles.Dispose(); _ready.Dispose(); }
                 throw;
             }
         }
@@ -685,97 +736,111 @@ internal static partial class ReplayCalibrationRun
         {
             try
             {
-                using var files = inventoryFiles;
-                trace.Append("elapsed_ms,observation_ms,start_gap_ms,completion_gap_ms,allocated_bytes,caller_free_bytes,files,lock_ms,inventory_ms,leaf_ms,leaf_count,max_leaf_ms,phase,max_leaf_path,native_opens,native_handles,accounting_ms,capacity_ms");
+                using var files = _inventoryFiles;
+                _trace.Append("elapsed_ms,observation_ms,start_gap_ms,completion_gap_ms,allocated_bytes,caller_free_bytes,files,lock_ms,inventory_ms,leaf_ms,leaf_count,max_leaf_ms,phase,max_leaf_path,native_opens,native_handles,accounting_ms,capacity_ms");
                 double previous = 0, previousCompletion = 0;
                 TimeSpan previousGCPause = GC.GetTotalPauseDuration();
-                while (!stop)
+                while (!_stop)
                 {
-                    double at = clock.Elapsed.TotalMilliseconds, gap = at - previous; previous = at;
-                    long allocatedBefore = probe == null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+                    double at = _clock.Elapsed.TotalMilliseconds, gap = at - previous; previous = at;
+                    long allocatedBefore = _probe == null ? 0 : GC.GetAllocatedBytesForCurrentThread();
                     MaximumGap = Math.Max(MaximumGap, gap);
                     Require(double.IsFinite(gap) && gap >= 0, "Storage clock moved backwards or is invalid.");
                     lock (Gate)
                     {
-                        double entered = clock.Elapsed.TotalMilliseconds;
-                        Require(offlineDeadline == 0 || clock.Elapsed.TotalSeconds <= offlineDeadline, "Offline storage phase deadline exceeded.");
+                        double entered = _clock.Elapsed.TotalMilliseconds;
+                        Require(_offlineDeadline == 0 || _clock.Elapsed.TotalSeconds <= _offlineDeadline, "Offline storage phase deadline exceeded.");
                         files.Reset();
-                        frozenHistory?.Check();
+                        _frozenHistory?.Check();
                         // Inspect fresh attributes from the same anchored native
                         // enumeration as identity/EOF/allocation, avoiding a second
                         // path-based query for every media entry on every scan.
-                        var inventory = ReplayStorage.Inventory(frozenHistory == null ? [root, .. plan.RetainedRoots] : [root], files,
-                            maximumFiles: plan.FileLimit - (frozenHistory?.FileCount ?? 0),
-                            maximumDirectories: plan.DirectoryLimit - (frozenHistory?.DirectoryCount ?? 0), inspectAttributes: ValidateMediaAttributes);
+                        var inventory = ReplayStorage.Inventory(_frozenHistory == null ? [_root, .. _plan.RetainedRoots] : [_root], files,
+                            maximumFiles: _plan.FileLimit - (_frozenHistory?.FileCount ?? 0),
+                            maximumDirectories: _plan.DirectoryLimit - (_frozenHistory?.DirectoryCount ?? 0), inspectAttributes: ValidateMediaAttributes);
                         files.EndScan(); // Release absent names before allocation/capacity accounting.
                         Require(files.TimingFailure == null, "Metadata timing failed: " + files.TimingFailure);
-                        Volatile.Write(ref MetadataHandles, files.HandleCount + (frozenHistory?.FileCount ?? 0));
-                        double inventoried = clock.Elapsed.TotalMilliseconds;
+                        Volatile.Write(ref MetadataHandles, files.HandleCount + (_frozenHistory?.FileCount ?? 0));
+                        double inventoried = _clock.Elapsed.TotalMilliseconds;
                         if (files.MaximumLeafMilliseconds > SlowestLeafMilliseconds)
                         { SlowestLeafMilliseconds = files.MaximumLeafMilliseconds; SlowestLeafPath = files.MaximumLeafPath; }
-                        int fileCount = checked(inventory.Count + (frozenHistory?.FileCount ?? 0));
-                        Require(fileCount <= plan.FileLimit, "Calibration inventory exceeded the approved file limit.");
+                        int fileCount = checked(inventory.Count + (_frozenHistory?.FileCount ?? 0));
+                        Require(fileCount <= _plan.FileLimit, "Calibration inventory exceeded the approved file limit.");
                         MaximumFiles = Math.Max(MaximumFiles, fileCount);
-                        MaximumDirectories = Math.Max(MaximumDirectories, frozenHistory == null
-                            ? new[] { root }.Concat(plan.RetainedRoots).Sum(r => 1 + Directory.GetDirectories(r, "*", SearchOption.AllDirectories).Length)
-                            : frozenHistory.DirectoryCount + 1 + Directory.GetDirectories(root, "*", SearchOption.AllDirectories).Length);
-                        Used = checked((frozenHistory?.BytesIncluding(inventory) ?? ReplayStorage.Bytes(inventory)) + plan.OutsideBuildAllowanceBytes
-                            + plan.AdditionalHistoricalReserveBytes + plan.CopyFallbackReserveBytes);
-                        var accounting = new CalibrationInventoryAccounting(inventory, root, Order,
-                            frozenHistory == null ? retainedPrefixes : [], currentBudgetBytes.HasValue);
-                        if (currentBudgetBytes.HasValue)
+                        MaximumDirectories = Math.Max(MaximumDirectories, _frozenHistory == null
+                            ? new[] { _root }.Concat(_plan.RetainedRoots).Sum(r => 1 + Directory.GetDirectories(r, "*", SearchOption.AllDirectories).Length)
+                            : _frozenHistory.DirectoryCount + 1 + Directory.GetDirectories(_root, "*", SearchOption.AllDirectories).Length);
+                        Used = checked((_frozenHistory?.BytesIncluding(inventory) ?? ReplayStorage.Bytes(inventory)) + _plan.OutsideBuildAllowanceBytes
+                            + _plan.AdditionalHistoricalReserveBytes + _plan.CopyFallbackReserveBytes);
+                        var accounting = new CalibrationInventoryAccounting(inventory, _root, s_order,
+                            _frozenHistory == null ? _retainedPrefixes : [], _currentBudgetBytes.HasValue);
+                        if (_currentBudgetBytes.HasValue)
                         {
                             CurrentAllocatedBytes = ReplayStorage.Bytes(accounting.Current);
-                            Require(CurrentAllocatedBytes < currentBudgetBytes.Value, "Startup diagnostic source byte stop reached.");
+                            Require(CurrentAllocatedBytes < _currentBudgetBytes.Value, "Startup diagnostic source byte stop reached.");
                         }
-                        Require((frozenHistory?.AllocatedBytes ?? ReplayStorage.Bytes(accounting.Retained)) <= plan.RetainedBudgetBytes, "Retained evidence envelope exceeded.");
+                        Require((_frozenHistory?.AllocatedBytes ?? ReplayStorage.Bytes(accounting.Retained)) <= _plan.RetainedBudgetBytes, "Retained evidence envelope exceeded.");
                         PeakUsed = Math.Max(PeakUsed, Used);
-                        foreach (string label in Order)
+                        foreach (string label in s_order)
                         {
                             var cell = accounting.Cells[label];
-                            Require(ReplayStorage.Bytes(cell.Sources) <= plan.SourceComponentBytes,
+                            Require(ReplayStorage.Bytes(cell.Sources) <= _plan.SourceComponentBytes,
                                 "Source component exceeded its admitted byte limit.");
-                            Require(ReplayStorage.Bytes(cell.OutputsAndWork) <= plan.OutputComponentBytes, "Output/scratch component exceeded limit.");
+                            Require(ReplayStorage.Bytes(cell.OutputsAndWork) <= _plan.OutputComponentBytes, "Output/scratch component exceeded limit.");
                         }
-                        double accounted = clock.Elapsed.TotalMilliseconds;
-                        var capacity = ReplayStorage.ObserveCapacity(root);
-                        if (frozenHistory == null)
-                            foreach (string retained in plan.RetainedRoots)
-                                Require(ReplayStorage.ObserveCapacity(retained).AvailableBytes >= plan.FloorBytes + 1_256_000_000L,
+                        double accounted = _clock.Elapsed.TotalMilliseconds;
+                        var capacity = ReplayStorage.ObserveCapacity(_root);
+                        if (_frozenHistory == null)
+                        {
+                            foreach (string retained in _plan.RetainedRoots)
+                            {
+                                Require(ReplayStorage.ObserveCapacity(retained).AvailableBytes >= _plan.FloorBytes + 1_256_000_000L,
                                     "A retained evidence volume no longer has its caller-free reserve.");
+                            }
+                        }
                         else
-                            foreach (var volume in frozenHistory.Volumes)
+                        {
+                            foreach (var volume in _frozenHistory.Volumes)
                             {
                                 var observedCapacity = volume.Identity.Equals(capacity.Volume, StringComparison.OrdinalIgnoreCase)
                                     ? capacity : ReplayStorage.ObserveCapacity(volume.Directory);
                                 Require(observedCapacity.Volume.Equals(volume.Identity, StringComparison.OrdinalIgnoreCase)
                                     && observedCapacity.AllocationUnit == volume.AllocationUnit
-                                    && observedCapacity.AvailableBytes >= plan.FloorBytes + 1_256_000_000L,
+                                    && observedCapacity.AvailableBytes >= _plan.FloorBytes + 1_256_000_000L,
                                     "A frozen historical volume changed or lost its caller-free reserve.");
                             }
-                        Require(Used < plan.StopBytes && capacity.AvailableBytes >= plan.FloorBytes + 1_256_000_000L,
+                        }
+                        Require(Used < _plan.StopBytes && capacity.AvailableBytes >= _plan.FloorBytes + 1_256_000_000L,
                             "Calibration byte stop or free-space reserve breached.");
-                        Require(clock.Elapsed.TotalSeconds + plan.RetainedElapsedSeconds < plan.DeadlineSeconds, "Calibration cumulative wall deadline exceeded.");
+                        Require(_clock.Elapsed.TotalSeconds + _plan.RetainedElapsedSeconds < _plan.DeadlineSeconds, "Calibration cumulative wall deadline exceeded.");
                         var workspaceCurrent = accounting.Workspaces.ToDictionary(i => i.Key,
                             i => ReplayStorage.Bytes(i.Value), StringComparer.OrdinalIgnoreCase);
-                        foreach (var work in workspaceCurrent) workspacePeaks[work.Key] = Math.Max(workspacePeaks.GetValueOrDefault(work.Key), work.Value);
+                        foreach (var work in workspaceCurrent)
+                        {
+                            _workspacePeaks[work.Key] = Math.Max(_workspacePeaks.GetValueOrDefault(work.Key), work.Value);
+                        }
                         foreach (var file in accounting.Workspaces.Values.SelectMany(i => i))
                         {
-                            workFilePeaks[file.Key] = Math.Max(workFilePeaks.GetValueOrDefault(file.Key), file.Value.AllocatedBytes);
+                            _workFilePeaks[file.Key] = Math.Max(_workFilePeaks.GetValueOrDefault(file.Key), file.Value.AllocatedBytes);
                         }
                         foreach (var item in accounting.Outputs)
+                        {
                             RecordOutput(item.Key, item.Value, workspaceCurrent.GetValueOrDefault(item.Key));
-                        double observed = clock.Elapsed.TotalMilliseconds;
-                        if (activeCoverage) ObserveCaptureGrowth(accounting, at, observed);
-                        frozenHistory?.Check();
+                        }
+                        double observed = _clock.Elapsed.TotalMilliseconds;
+                        if (_activeCoverage)
+                        {
+                            ObserveCaptureGrowth(accounting, at, observed);
+                        }
+                        _frozenHistory?.Check();
                         long traceStarted = Stopwatch.GetTimestamp();
-                        trace.Append(FormattableString.Invariant($"{at},{observed - at},{gap},{observed - previousCompletion},{Used},{capacity.AvailableBytes},{fileCount},{entered - at},{inventoried - entered},{files.LeafMilliseconds},{files.LeafCount},{files.MaximumLeafMilliseconds},{phase},\"{files.MaximumLeafPath?.Replace("\"", "\"\"")}\",{files.OpenCount},{MetadataHandles},{accounted - inventoried},{observed - accounted}"));
+                        _trace.Append(FormattableString.Invariant($"{at},{observed - at},{gap},{observed - previousCompletion},{Used},{capacity.AvailableBytes},{fileCount},{entered - at},{inventoried - entered},{files.LeafMilliseconds},{files.LeafCount},{files.MaximumLeafMilliseconds},{_phase},\"{files.MaximumLeafPath?.Replace("\"", "\"\"")}\",{files.OpenCount},{MetadataHandles},{accounted - inventoried},{observed - accounted}"));
                         long traceCompleted = Stopwatch.GetTimestamp();
-                        double traceEndedAt = clock.Elapsed.TotalMilliseconds;
+                        double traceEndedAt = _clock.Elapsed.TotalMilliseconds;
                         var gc = GC.GetGCMemoryInfo();
                         var totalGCPause = GC.GetTotalPauseDuration();
                         var latestGCPauses = gc.PauseDurations.ToArray().Select(duration => duration.TotalMilliseconds).ToArray();
-                        double completed = clock.Elapsed.TotalMilliseconds;
+                        double completed = _clock.Elapsed.TotalMilliseconds;
                         LastObservation = new { at, completed, startGap = gap, completionGap = completed - previousCompletion,
                             work = completed - at, gateWait = entered - at, inventory = inventoried - entered,
                             files.MaximumLeafMilliseconds, files.MaximumLeafPath, files.LeafMilliseconds,
@@ -785,94 +850,104 @@ internal static partial class ReplayCalibrationRun
                             gc.HeapSizeBytes, gc.TotalCommittedBytes, gc.PauseTimePercentage,
                             totalGCPauseMilliseconds = totalGCPause.TotalMilliseconds,
                             gcPauseSincePreviousObservationMilliseconds = (totalGCPause - previousGCPause).TotalMilliseconds,
-                            lastGCPausesMs = latestGCPauses, phase };
+                            lastGCPausesMs = latestGCPauses, phase = _phase };
                         previousGCPause = totalGCPause;
                         MaximumGap = Math.Max(MaximumGap, Math.Max(completed - at, completed - previousCompletion));
-                        if (activeCoverage)
+                        if (_activeCoverage)
                         {
-                            double work = completed - Math.Max(at, activeStarted), coverage = completed - Math.Max(previousCompletion, activeStarted);
+                            double work = completed - Math.Max(at, _activeStarted), coverage = completed - Math.Max(previousCompletion, _activeStarted);
                             if (double.IsFinite(work) && double.IsFinite(coverage) && work >= 0 && coverage >= 0)
+                            {
                                 MaximumActiveGap = Math.Max(MaximumActiveGap, Math.Max(work, coverage));
-                            SamplingGap(Math.Max(at, activeStarted), completed);
-                            SamplingGap(Math.Max(previousCompletion, activeStarted), completed);
+                            }
+                            SamplingGap(Math.Max(at, _activeStarted), completed);
+                            SamplingGap(Math.Max(previousCompletion, _activeStarted), completed);
                         }
-                        else MaximumOfflineGap = Math.Max(MaximumOfflineGap, completed - previousCompletion);
+                        else
+                        {
+                            MaximumOfflineGap = Math.Max(MaximumOfflineGap, completed - previousCompletion);
+                        }
                         previousCompletion = completed;
-                        Volatile.Write(ref lastCompletion, completed);
-                        Volatile.Write(ref lastObservationStarted, at);
+                        Volatile.Write(ref _lastCompletion, completed);
+                        Volatile.Write(ref _lastObservationStarted, at);
                         Interlocked.Increment(ref Observations);
-                        ready.Set();
-                        probe?.Record(completed - at, GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+                        _ready.Set();
+                        _probe?.Record(completed - at, GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
                     }
-                    Thread.Sleep(SamplingWaitMilliseconds(at, clock.Elapsed.TotalMilliseconds));
+                    Thread.Sleep(SamplingWaitMilliseconds(at, _clock.Elapsed.TotalMilliseconds));
                 }
             }
-            catch (Exception ex) { Interlocked.CompareExchange(ref failure, ex.Message, null); ready.Set(); }
+            catch (Exception ex) { Interlocked.CompareExchange(ref _failure, ex.Message, null); _ready.Set(); }
         }
 
         internal void SealClosedCase(string label)
         {
             lock (Gate)
             {
-                Require(!activeCoverage && offlineDeadline == 0 && Order.Contains(label), "Only a closed case between producer/offline phases may retain metadata handles.");
-                string cell = Path.Combine(root, label);
+                Require(!_activeCoverage && _offlineDeadline == 0 && s_order.Contains(label), "Only a closed case between producer/offline phases may retain metadata handles.");
+                string cell = Path.Combine(_root, label);
                 Require(Directory.Exists(cell), "Closed metadata case is absent.");
-                closedCases.Add(cell + Path.DirectorySeparatorChar);
+                _closedCases.Add(cell + Path.DirectorySeparatorChar);
                 // Caller has confirmed source/export/inspection absence and
                 // retired snapshots. No further mutations occur in this case
                 // before this sampler is disposed. Allocation is still queried
                 // natively on every scan, never inferred from closure.
-                inventoryFiles.RetainHandlesUnder(cell);
-                lock (capacityGate) commitments.Seal(label);
+                _inventoryFiles.RetainHandlesUnder(cell);
+                lock (_capacityGate) _commitments.Seal(label);
             }
         }
         bool CanRetainMetadata(string path)
         {
-            if (!path.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)
-                || closedCases.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase))) return true;
+            if (!path.StartsWith(_rootPrefix, StringComparison.OrdinalIgnoreCase)
+                || _closedCases.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
             // The worker retires the staging directory and its hard-linked
             // snapshot as soon as the save closes. A retained reader can keep
             // a delete-pending entry alive through the next storage scan.
             if (path.Contains(".partial.mp4.work" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || Path.GetFileName(Path.GetDirectoryName(path)).StartsWith("save-", StringComparison.OrdinalIgnoreCase))
+            {
                 return false;
+            }
             // Holding a handle through producer close can delay filesystem
             // allocation trimming. Current captured chunks and MP4s therefore
             // use short-lived observations until the case is fully closed.
             return !Path.GetFileName(path).StartsWith("chunk-", StringComparison.OrdinalIgnoreCase)
-                && (plan.RetainActiveOutputHandles || !path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase));
+                && (_plan.RetainActiveOutputHandles || !path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase));
         }
-        internal bool RetainsMetadata(string path) { lock (Gate) return inventoryFiles.Retains(path); }
-        internal int WorkerControlObservations => Volatile.Read(ref inventoryFiles.WorkerControlObservations);
+        internal bool RetainsMetadata(string path) { lock (Gate) return _inventoryFiles.Retains(path); }
+        internal int WorkerControlObservations => Volatile.Read(ref _inventoryFiles.WorkerControlObservations);
         internal sealed record OutputRelease(string Path, ReplayFileExtent Before, ReplayFileExtent After, double Milliseconds, bool MetadataHandleAbsent);
         internal OutputRelease ReleaseClosedOutputHandles(string final) => ReleaseClosedOutputHandles(new[] { final }).Single();
         internal OutputRelease[] ReleaseClosedOutputHandles(IReadOnlyList<string> finals)
         {
             lock (Gate)
             {
-                Require(!activeCoverage, "Output handles release only after terminal producer-absent coverage.");
+                Require(!_activeCoverage, "Output handles release only after terminal producer-absent coverage.");
                 var before = finals.ToDictionary(path => path, ReplayStorage.Observe, StringComparer.OrdinalIgnoreCase);
                 var timer = Stopwatch.StartNew();
-                inventoryFiles.ReleaseOutputHandles();
+                _inventoryFiles.ReleaseOutputHandles();
                 var after = finals.ToDictionary(path => path, ReplayStorage.Observe, StringComparer.OrdinalIgnoreCase);
-                Require(finals.All(path => !inventoryFiles.Retains(path)), "Metadata handle reopened before the release observation.");
+                Require(finals.All(path => !_inventoryFiles.Retains(path)), "Metadata handle reopened before the release observation.");
                 return finals.Select(path => new OutputRelease(path, before[path], after[path], timer.Elapsed.TotalMilliseconds, true)).ToArray();
             }
         }
         internal void ReleaseInventoryHandles()
         {
             Require(Monitor.IsEntered(Gate), "Native handle release must share the inventory mutation gate.");
-            inventoryFiles.ReleaseHandles(); Volatile.Write(ref MetadataHandles, 0);
+            _inventoryFiles.ReleaseHandles(); Volatile.Write(ref MetadataHandles, 0);
         }
 
-        readonly FiveMinuteGrowthJournal fiveMinuteJournal = new();
-        internal void WriteFiveMinuteGrowth(string cell) => fiveMinuteJournal.WriteTo(cell, captureGrowth["H03"].StopAt);
+        readonly FiveMinuteGrowthJournal _fiveMinuteJournal = new();
+        internal void WriteFiveMinuteGrowth(string cell) => _fiveMinuteJournal.WriteTo(cell, _captureGrowth["H03"].StopAt);
 
         void ObserveCaptureGrowth(CalibrationInventoryAccounting accounting, double scanStart, double at)
         {
-            foreach (var label in Order)
+            foreach (var label in s_order)
             {
-                var state = captureGrowth[label];
+                var state = _captureGrowth[label];
                 var current = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
                 foreach (var member in accounting.Cells[label].Capture)
                 {
@@ -883,48 +958,60 @@ internal static partial class ReplayCalibrationRun
                 }
                 long growth = 0;
                 foreach (var member in current)
+                {
                     growth = checked(growth + Math.Max(0, member.Value - state.Previous.GetValueOrDefault(member.Key)));
-                bool journal = label == "H03" && FiveMinuteStorage(plan);
-                double earliest = journal ? fiveMinuteJournal.Observe(scanStart, at, state.Previous, current) : at;
-                state.Previous.Clear(); foreach (var member in current) state.Previous.Add(member.Key, member.Value);
+                }
+                bool journal = label == "H03" && FiveMinuteStorage(_plan);
+                double earliest = journal ? _fiveMinuteJournal.Observe(scanStart, at, state.Previous, current) : at;
+                state.Previous.Clear(); foreach (var member in current)
+                {
+                    state.Previous.Add(member.Key, member.Value);
+                }
                 Interlocked.Exchange(ref state.Total, checked(Interlocked.Read(ref state.Total) + growth));
-                if (journal) fiveMinuteJournal.Publish(state.Total);
+                if (journal)
+                {
+                    _fiveMinuteJournal.Publish(state.Total);
+                }
                 state.Window.Enqueue((at, growth)); state.WindowBytes = checked(state.WindowBytes + growth);
                 while (state.Window.Count > 1 && state.Window.Peek().At < earliest - ReplayCapacityPolicy.CoverageMilliseconds)
+                {
                     state.WindowBytes -= state.Window.Dequeue().Bytes;
+                }
                 state.PeakWindowBytes = Math.Max(state.PeakWindowBytes, state.WindowBytes);
                 if (journal && (state.PeakWindowBytes > FiveMinutePollLimit || state.StopAt >= 0 && state.Total - state.StopAt > FiveMinuteStopLimit))
+                {
                     throw new IOException($"Five-minute growth exceeded at {at:F3} ms: rolling peak {state.PeakWindowBytes} B, cumulative {state.Total} B, stop prefix {state.StopAt} B.");
+                }
             }
         }
         internal void MarkCaptureStop(string label)
         {
             // Never delay owned cleanup behind observer I/O. The latest completed
             // allocation prefix is deliberately conservative for the drain interval.
-            var state = captureGrowth[label];
-            long prefix = FiveMinuteStorage(plan) && label == "H03"
-                ? fiveMinuteJournal.MarkStop(clock.Elapsed.TotalMilliseconds) : Interlocked.Read(ref state.Total);
+            var state = _captureGrowth[label];
+            long prefix = FiveMinuteStorage(_plan) && label == "H03"
+                ? _fiveMinuteJournal.MarkStop(_clock.Elapsed.TotalMilliseconds) : Interlocked.Read(ref state.Total);
             Interlocked.CompareExchange(ref state.StopAt, prefix, -1);
         }
         // A request is not absence or observer closure. In particular, never
         // acquire Gate here: a native inventory call may hold it indefinitely.
         internal void RequestCaptureStop(string label, Action requestStop)
         {
-            stop = true;
+            _stop = true;
             MarkCaptureStop(label);
             requestStop();
         }
         internal void RequireFailureClosure(bool producerAbsent)
         {
-            Require(!StopRequested && Failure == null || producerAbsent && ObserverAbsent && Failure == null && writerReceiptDurable && traceClosedHealthy && closureError == null,
+            Require(!StopRequested && Failure == null || producerAbsent && ObserverAbsent && Failure == null && _writerReceiptDurable && _traceClosedHealthy && _closureError == null,
                 "Storage observer/producer closure remains uncertain; retain ownership and reservations.");
         }
         internal (long PollGrowth, long StopGrowth, string Volume) CaptureMetrics(string label)
         {
             lock (Gate)
             {
-                var state = captureGrowth[label];
-                Require(!activeCoverage && state.StopAt >= 0 && state.Volume != null, "Capture growth evidence is incomplete.");
+                var state = _captureGrowth[label];
+                Require(!_activeCoverage && state.StopAt >= 0 && state.Volume != null, "Capture growth evidence is incomplete.");
                 Require(MaximumActiveGap <= ReplayCapacityPolicy.CoverageMilliseconds,
                     "Inventory evidence has gaps outside the measured growth horizon; qualification remains inconclusive.");
                 return (state.PeakWindowBytes, checked(state.Total - state.StopAt), state.Volume);
@@ -933,9 +1020,9 @@ internal static partial class ReplayCalibrationRun
 
         void FreshObservation()
         {
-            double requested = clock.Elapsed.TotalMilliseconds;
+            double requested = _clock.Elapsed.TotalMilliseconds;
             var wait = Stopwatch.StartNew();
-            while (Volatile.Read(ref lastObservationStarted) < requested)
+            while (Volatile.Read(ref _lastObservationStarted) < requested)
             {
                 Check();
                 Require(wait.ElapsedMilliseconds < 5000, "Terminal storage observation did not complete.");
@@ -948,9 +1035,9 @@ internal static partial class ReplayCalibrationRun
             lock (Gate)
             {
                 Check();
-                Require(!activeCoverage && offlineDeadline == 0, "Previous calibration phase has not closed.");
-                activeStarted = clock.Elapsed.TotalMilliseconds;
-                activeCoverage = true; phase = "active";
+                Require(!_activeCoverage && _offlineDeadline == 0, "Previous calibration phase has not closed.");
+                _activeStarted = _clock.Elapsed.TotalMilliseconds;
+                _activeCoverage = true; _phase = "active";
             }
         }
         internal void EndActive()
@@ -959,34 +1046,34 @@ internal static partial class ReplayCalibrationRun
             FreshObservation();
             lock (Gate)
             {
-                Check(); Require(activeCoverage, "There is no active measurement to close.");
-                double gap = SamplingGap(Math.Max(lastCompletion, activeStarted), clock.Elapsed.TotalMilliseconds);
+                Check(); Require(_activeCoverage, "There is no active measurement to close.");
+                double gap = SamplingGap(Math.Max(_lastCompletion, _activeStarted), _clock.Elapsed.TotalMilliseconds);
                 MaximumActiveGap = Math.Max(MaximumActiveGap, gap);
-                activeCoverage = false; phase = "boundary";
+                _activeCoverage = false; _phase = "boundary";
             }
         }
         internal void RequireFreshActiveObservation()
         {
-            lock (Gate) Require(activeCoverage, "Output-owner release must remain inside active coverage.");
+            lock (Gate) Require(_activeCoverage, "Output-owner release must remain inside active coverage.");
             FreshObservation();
         }
         internal void BeginOffline(string name, long allocationBytes, int deadlineSeconds)
         {
             Require(Regex.IsMatch(name, "^[a-z0-9-]{1,32}$") && allocationBytes >= 0 && deadlineSeconds > 0
-                && deadlineSeconds <= (DurationQualification(plan) ? 1200 : 300),
+                && deadlineSeconds <= (DurationQualification(_plan) ? 1200 : 300),
                 "Offline calibration phase is not bounded.");
             FreshObservation();
             RequireTime(deadlineSeconds);
             lock (Gate)
             {
-                Require(!activeCoverage && offlineDeadline == 0, "Media coverage or another offline phase is still open.");
-                Require(checked(Used + allocationBytes + QualificationScratchBytes(plan)) <= plan.BudgetBytes,
+                Require(!_activeCoverage && _offlineDeadline == 0, "Media coverage or another offline phase is still open.");
+                Require(checked(Used + allocationBytes + QualificationScratchBytes(_plan)) <= _plan.BudgetBytes,
                     "Proposed offline stage cannot fit existing bytes plus closure reserves; no stage was accepted.");
                 Check(allocationBytes);
-                Require(RetainedOfflineSeconds + offlineElapsed + deadlineSeconds <= MaximumOfflineSeconds,
+                Require(RetainedOfflineSeconds + _offlineElapsed + deadlineSeconds <= MaximumOfflineSeconds,
                     "The complete offline phase deadline cannot fit the cumulative analysis allowance.");
-                offlineStarted = clock.Elapsed.TotalSeconds;
-                offlineDeadline = offlineStarted + deadlineSeconds; phase = name;
+                _offlineStarted = _clock.Elapsed.TotalSeconds;
+                _offlineDeadline = _offlineStarted + deadlineSeconds; _phase = name;
             }
         }
         internal void EndOffline()
@@ -994,9 +1081,9 @@ internal static partial class ReplayCalibrationRun
             FreshObservation();
             lock (Gate)
             {
-                Require(!activeCoverage && offlineDeadline != 0, "No offline phase is admitted.");
-                Check(); offlineElapsed += clock.Elapsed.TotalSeconds - offlineStarted;
-                offlineDeadline = 0; phase = "boundary";
+                Require(!_activeCoverage && _offlineDeadline != 0, "No offline phase is admitted.");
+                Check(); _offlineElapsed += _clock.Elapsed.TotalSeconds - _offlineStarted;
+                _offlineDeadline = 0; _phase = "boundary";
             }
         }
         internal RecordingFootprintSession RecordingDisk { get; set; }
@@ -1007,59 +1094,64 @@ internal static partial class ReplayCalibrationRun
             RecordingDisk?.Poll();
             // Controller-side liveness must not wait for Loop/Gate to return.
             // A late call still fails; no timestamp is renewed on this path.
-            if (activeCoverage)
+            if (_activeCoverage)
             {
-                double previous = Math.Max(Volatile.Read(ref lastCompletion), Volatile.Read(ref activeStarted));
-                SamplingGap(previous, clock.Elapsed.TotalMilliseconds);
+                double previous = Math.Max(Volatile.Read(ref _lastCompletion), Volatile.Read(ref _activeStarted));
+                SamplingGap(previous, _clock.Elapsed.TotalMilliseconds);
             }
-            Require(inventoryFiles.TimingFailure == null, "Metadata timing failed: " + inventoryFiles.TimingFailure);
-            Require(trace?.Failure == null, trace?.Failure);
+            Require(_inventoryFiles.TimingFailure == null, "Metadata timing failed: " + _inventoryFiles.TimingFailure);
+            Require(_trace?.Failure == null, _trace?.Failure);
             Require(Failure == null, Failure);
-            frozenHistory?.Check();
-            Require(offlineDeadline == 0 || clock.Elapsed.TotalSeconds <= offlineDeadline, "Offline storage phase deadline exceeded.");
-            Require(RetainedOfflineSeconds + offlineElapsed + (offlineDeadline == 0 ? 0 : clock.Elapsed.TotalSeconds - offlineStarted) <= MaximumOfflineSeconds,
+            _frozenHistory?.Check();
+            Require(_offlineDeadline == 0 || _clock.Elapsed.TotalSeconds <= _offlineDeadline, "Offline storage phase deadline exceeded.");
+            Require(RetainedOfflineSeconds + _offlineElapsed + (_offlineDeadline == 0 ? 0 : _clock.Elapsed.TotalSeconds - _offlineStarted) <= MaximumOfflineSeconds,
                 "Cumulative offline analysis exceeded its approved allowance.");
-            Require(Used + next + 1_256_000_000L <= plan.BudgetBytes, "Next stage cannot fit retained bytes plus closure/poll reserves.");
+            Require(Used + next + 1_256_000_000L <= _plan.BudgetBytes, "Next stage cannot fit retained bytes plus closure/poll reserves.");
             CheckCapacity(next);
             }
             catch (Exception ex)
             {
-                Interlocked.CompareExchange(ref failure, ex.Message, null);
-                stop = true;
+                Interlocked.CompareExchange(ref _failure, ex.Message, null);
+                _stop = true;
                 throw;
             }
         }
         void CheckCapacity(long next)
         {
-            lock (capacityGate)
+            lock (_capacityGate)
             {
-                if (plan.PlaybackDiagnostic) CheckT01Stop(root);
-                Require(Stopwatch.GetElapsedTime(capacityEvidenceAt).TotalMilliseconds <= ReplayCapacityPolicy.CoverageMilliseconds,
-                    "Qualification capacity monitoring exhausted conservative cover.");
-                if (capacityQuery.TryComplete(out var completed))
+                if (_plan.PlaybackDiagnostic)
                 {
-                    Require(completed.Value.Volume == capacityEvidence.Volume && completed.Value.AllocationUnit == capacityEvidence.AllocationUnit,
+                    CheckT01Stop(_root);
+                }
+                Require(Stopwatch.GetElapsedTime(_capacityEvidenceAt).TotalMilliseconds <= ReplayCapacityPolicy.CoverageMilliseconds,
+                    "Qualification capacity monitoring exhausted conservative cover.");
+                if (_capacityQuery.TryComplete(out var completed))
+                {
+                    Require(completed.Value.Volume == _capacityEvidence.Volume && completed.Value.AllocationUnit == _capacityEvidence.AllocationUnit,
                         "Qualification capacity volume or allocation unit changed.");
                     Require(Stopwatch.GetElapsedTime(completed.Started, completed.Finished).TotalMilliseconds <= ReplayCapacityPolicy.CoverageMilliseconds,
                         "Qualification capacity query exceeded its bounded cover.");
-                    MaximumCapacityGap = Math.Max(MaximumCapacityGap, Stopwatch.GetElapsedTime(capacityEvidenceAt, completed.Finished).TotalMilliseconds);
+                    MaximumCapacityGap = Math.Max(MaximumCapacityGap, Stopwatch.GetElapsedTime(_capacityEvidenceAt, completed.Finished).TotalMilliseconds);
                     MaximumCapacityObservationMilliseconds = Math.Max(MaximumCapacityObservationMilliseconds,
                         Stopwatch.GetElapsedTime(completed.Started, completed.Finished).TotalMilliseconds);
                     CapacityObservations++;
-                    capacityEvidence = completed.Value; capacityEvidenceAt = completed.Started;
+                    _capacityEvidence = completed.Value; _capacityEvidenceAt = completed.Started;
                 }
                 // Only confirmed closed cases retire their future commitment.
                 // Their actual native allocation remains charged in Used.
-                Require(capacityEvidence.AvailableBytes >= commitments.RuntimeRequiredFreeBytes(QualificationPhysicalFloor(plan), next),
+                Require(_capacityEvidence.AvailableBytes >= _commitments.RuntimeRequiredFreeBytes(QualificationPhysicalFloor(_plan), next),
                     "Caller-free cannot cover remaining finite cohort commitments and physical floor.");
-                if (!stop && Stopwatch.GetElapsedTime(capacityEvidenceAt).TotalMilliseconds >= ReplayCapacityPolicy.IntervalMilliseconds)
-                    capacityQuery.Start();
+                if (!_stop && Stopwatch.GetElapsedTime(_capacityEvidenceAt).TotalMilliseconds >= ReplayCapacityPolicy.IntervalMilliseconds)
+                {
+                    _capacityQuery.Start();
+                }
             }
         }
         internal void RequireTime(int seconds)
         {
             Check();
-            Require(seconds > 0 && clock.Elapsed.TotalSeconds + plan.RetainedElapsedSeconds + seconds <= plan.DeadlineSeconds,
+            Require(seconds > 0 && _clock.Elapsed.TotalSeconds + _plan.RetainedElapsedSeconds + seconds <= _plan.DeadlineSeconds,
                 "The full stage deadline cannot fit the remaining cumulative experiment wall time.");
         }
         internal long Peak(string output)
@@ -1067,19 +1159,19 @@ internal static partial class ReplayCalibrationRun
             lock (Gate)
             {
                 var extent = ReplayStorage.Observe(output);
-                return Math.Max(extent.AllocatedBytes, peaks.GetValueOrDefault(extent.Identity));
+                return Math.Max(extent.AllocatedBytes, _peaks.GetValueOrDefault(extent.Identity));
             }
         }
         void RecordOutput(string path, ReplayFileExtent extent, long work)
         {
-            peaks[extent.Identity] = Math.Max(peaks.GetValueOrDefault(extent.Identity), extent.AllocatedBytes);
-            combinedPeaks[extent.Identity] = Math.Max(combinedPeaks.GetValueOrDefault(extent.Identity),
-                Math.Max(checked(extent.AllocatedBytes + work), workspacePeaks.GetValueOrDefault(path)));
-            workspaceIdentityPeaks[extent.Identity] = Math.Max(workspaceIdentityPeaks.GetValueOrDefault(extent.Identity), workspacePeaks.GetValueOrDefault(path));
-            var prior = workFileIdentityPeaks.GetValueOrDefault(extent.Identity);
-            workFileIdentityPeaks[extent.Identity] = (Math.Max(prior.Assembly, workFilePeaks.GetValueOrDefault(ReplayOutputWorkspace.AssemblyPath(path))),
-                Math.Max(prior.First, workFilePeaks.GetValueOrDefault(ReplayOutputWorkspace.BoundaryPath(path, 0))),
-                Math.Max(prior.Second, workFilePeaks.GetValueOrDefault(ReplayOutputWorkspace.BoundaryPath(path, 1))));
+            _peaks[extent.Identity] = Math.Max(_peaks.GetValueOrDefault(extent.Identity), extent.AllocatedBytes);
+            _combinedPeaks[extent.Identity] = Math.Max(_combinedPeaks.GetValueOrDefault(extent.Identity),
+                Math.Max(checked(extent.AllocatedBytes + work), _workspacePeaks.GetValueOrDefault(path)));
+            _workspaceIdentityPeaks[extent.Identity] = Math.Max(_workspaceIdentityPeaks.GetValueOrDefault(extent.Identity), _workspacePeaks.GetValueOrDefault(path));
+            var prior = _workFileIdentityPeaks.GetValueOrDefault(extent.Identity);
+            _workFileIdentityPeaks[extent.Identity] = (Math.Max(prior.Assembly, _workFilePeaks.GetValueOrDefault(ReplayOutputWorkspace.AssemblyPath(path))),
+                Math.Max(prior.First, _workFilePeaks.GetValueOrDefault(ReplayOutputWorkspace.BoundaryPath(path, 0))),
+                Math.Max(prior.Second, _workFilePeaks.GetValueOrDefault(ReplayOutputWorkspace.BoundaryPath(path, 1))));
         }
         internal void BeforePublication(string partial, ReplayFileExtent expected = null)
         {
@@ -1090,8 +1182,11 @@ internal static partial class ReplayCalibrationRun
             // Only merge the peaks under its gate. RetainFiles still serializes
             // the actual rename with namespace enumeration below.
             CalibrationOutputObservation.Run(partial, Gate, (work, extent, bytes) => {
-                foreach (var file in work) workFilePeaks[file.Key] = Math.Max(workFilePeaks.GetValueOrDefault(file.Key), file.Value.AllocatedBytes);
-                workspacePeaks[partial] = Math.Max(workspacePeaks.GetValueOrDefault(partial), bytes);
+                foreach (var file in work)
+                {
+                    _workFilePeaks[file.Key] = Math.Max(_workFilePeaks.GetValueOrDefault(file.Key), file.Value.AllocatedBytes);
+                }
+                _workspacePeaks[partial] = Math.Max(_workspacePeaks.GetValueOrDefault(partial), bytes);
                 RecordOutput(partial, extent, bytes);
             }, expected);
         }
@@ -1100,9 +1195,9 @@ internal static partial class ReplayCalibrationRun
             lock (Gate)
             {
                 var extent = ReplayStorage.Observe(output);
-                var files = workFileIdentityPeaks.GetValueOrDefault(extent.Identity);
-                return (Math.Max(extent.AllocatedBytes, combinedPeaks.GetValueOrDefault(extent.Identity)),
-                    workspaceIdentityPeaks.GetValueOrDefault(extent.Identity), files.Assembly, [files.First, files.Second]);
+                var files = _workFileIdentityPeaks.GetValueOrDefault(extent.Identity);
+                return (Math.Max(extent.AllocatedBytes, _combinedPeaks.GetValueOrDefault(extent.Identity)),
+                    _workspaceIdentityPeaks.GetValueOrDefault(extent.Identity), files.Assembly, [files.First, files.Second]);
             }
         }
         // Failure cleanup cannot take Gate: the observer may still own it while
@@ -1110,15 +1205,18 @@ internal static partial class ReplayCalibrationRun
         // before a stopped capture's durable claims may be released.
         internal void JoinStoppedObservers(int observerJoinMilliseconds = 5000)
         {
-            if (closureError != null) throw new IOException("Earlier observer closure failed.", closureError);
+            if (_closureError != null)
+            {
+                throw new IOException("Earlier observer closure failed.", _closureError);
+            }
             try
             {
                 Require(observerJoinMilliseconds is > 0 and <= 5000, "Observer join budget is outside its finite bound.");
-                stop = true;
-                Require(thread.Join(observerJoinMilliseconds), "Storage observer did not stop.");
-                Require(capacityThread.Join(1000), "Capacity supervisor did not stop.");
-                Require(capacityQuery.WaitForClosure(1000), "Capacity observer closure is unconfirmed; retain experiment ownership.");
-                capacityQuery.TryComplete(out _);
+                _stop = true;
+                Require(_thread.Join(observerJoinMilliseconds), "Storage observer did not stop.");
+                Require(_capacityThread.Join(1000), "Capacity supervisor did not stop.");
+                Require(_capacityQuery.WaitForClosure(1000), "Capacity observer closure is unconfirmed; retain experiment ownership.");
+                _capacityQuery.TryComplete(out _);
                 CompleteTraceAndPersist(dispose: false);
                 Require(ObserverAbsent, "Storage observer closure changed after joining; retain experiment ownership.");
             }
@@ -1126,80 +1224,119 @@ internal static partial class ReplayCalibrationRun
         }
         void RetainClosureError(Exception error)
         {
-            closureError ??= error;
-            lock (uncertainDisposals) if (!uncertainDisposals.Contains(this)) uncertainDisposals.Add(this);
+            _closureError ??= error;
+            lock (s_uncertainDisposals) if (!s_uncertainDisposals.Contains(this))
+            {
+                s_uncertainDisposals.Add(this);
+            }
         }
         void PersistWriterReceipt()
         {
-            lock (writerReceiptGate)
+            lock (_writerReceiptGate)
             {
-                if (!writerReceiptAttempted)
+                if (!_writerReceiptAttempted)
                 {
-                    writerReceiptAttempted = true;
+                    _writerReceiptAttempted = true;
                     try
                     {
                         // Exactly one CreateNew/Flush(true) attempt. Never
                         // replace a partial, failed or incomplete first receipt.
-                        Write(Path.Combine(root, Path.GetFileNameWithoutExtension(traceName) + "-writer.json"), trace.Receipt);
-                        writerReceiptDurable = true;
+                        Write(Path.Combine(_root, Path.GetFileNameWithoutExtension(_traceName) + "-writer.json"), _trace.Receipt);
+                        _writerReceiptDurable = true;
                     }
-                    catch (Exception error) { writerReceiptError = error; }
+                    catch (Exception error) { _writerReceiptError = error; }
                 }
-                if (writerReceiptError != null) throw new IOException("Actual trace receipt persistence failed.", writerReceiptError);
+                if (_writerReceiptError != null)
+                {
+                    throw new IOException("Actual trace receipt persistence failed.", _writerReceiptError);
+                }
             }
         }
         void CompleteTraceAndPersist(bool dispose)
         {
             var errors = new List<Exception>();
-            try { if (dispose) trace.Dispose(); else trace.CompleteAndCheck(); }
+            try
+            {
+                if (dispose)
+                {
+                    _trace.Dispose();
+                }
+                else
+                {
+                    _trace.CompleteAndCheck();
+                }
+            }
             catch (Exception error) { errors.Add(error); }
             try { PersistWriterReceipt(); } catch (Exception error) { errors.Add(error); }
-            if (errors.Count != 0) throw new IOException("Actual trace closure or receipt failed: " + string.Join("; ", errors.Select(e => e.Message)), new AggregateException(errors));
-            traceClosedHealthy = trace.Receipt is BoundedCalibrationTrace.TraceReceipt { final: true, writerAbsent: true, failure: null } receipt
+            if (errors.Count != 0)
+            {
+                throw new IOException("Actual trace closure or receipt failed: " + string.Join("; ", errors.Select(e => e.Message)), new AggregateException(errors));
+            }
+            _traceClosedHealthy = _trace.Receipt is BoundedCalibrationTrace.TraceReceipt { final: true, writerAbsent: true, failure: null } receipt
                 && receipt.enqueued == receipt.written && receipt.bytes == receipt.persistedBytes;
-            Require(traceClosedHealthy, "Actual persisted trace closure is incomplete or failed.");
+            Require(_traceClosedHealthy, "Actual persisted trace closure is incomplete or failed.");
         }
         internal void StopAndCheck()
         {
-            if (activeCoverage) EndActive();
-            Require(offlineDeadline == 0, "Offline phase must close before the sampler.");
+            if (_activeCoverage)
+            {
+                EndActive();
+            }
+            Require(_offlineDeadline == 0, "Offline phase must close before the sampler.");
             JoinStoppedObservers();
-            double stopped = clock.Elapsed.TotalMilliseconds;
-            MaximumGap = Math.Max(MaximumGap, stopped - lastCompletion);
-            if (activeCoverage) SamplingGap(lastCompletion, stopped);
+            double stopped = _clock.Elapsed.TotalMilliseconds;
+            MaximumGap = Math.Max(MaximumGap, stopped - _lastCompletion);
+            if (_activeCoverage)
+            {
+                SamplingGap(_lastCompletion, stopped);
+            }
             Check();
         }
         public void Dispose()
         {
-            if (disposalAttempted)
+            if (_disposalAttempted)
             {
-                if (disposalError != null) throw new IOException("Earlier sampler disposal failed.", disposalError);
+                if (_disposalError != null)
+                {
+                    throw new IOException("Earlier sampler disposal failed.", _disposalError);
+                }
                 return;
             }
-            disposalAttempted = true;
+            _disposalAttempted = true;
             try
             {
-                stop = true; Require(thread.Join(5000), "Storage observer did not stop.");
-                Require(capacityThread.Join(1000), "Capacity supervisor did not stop.");
-                Require(capacityQuery.WaitForClosure(1000), "Capacity observer closure is unconfirmed; retain experiment ownership.");
+                _stop = true; Require(_thread.Join(5000), "Storage observer did not stop.");
+                Require(_capacityThread.Join(1000), "Capacity supervisor did not stop.");
+                Require(_capacityQuery.WaitForClosure(1000), "Capacity observer closure is unconfirmed; retain experiment ownership.");
                 var errors = new List<Exception>();
-                if (FiveMinuteStorage(plan) && fiveMinuteJournal.HasChanges)
+                if (FiveMinuteStorage(_plan) && _fiveMinuteJournal.HasChanges)
                 {
-                    string cell = Path.Combine(plan.Root, "H03");
+                    string cell = Path.Combine(_plan.Root, "H03");
                     if (!File.Exists(Path.Combine(cell, "native-allocation-growth.json")))
-                        try { fiveMinuteJournal.WriteTo(cell, captureGrowth["H03"].StopAt, partial: true); }
+                    {
+                        try { _fiveMinuteJournal.WriteTo(cell, _captureGrowth["H03"].StopAt, partial: true); }
                         catch (Exception error) { errors.Add(error); }
+                    }
                 }
-                if (closureError != null) errors.Add(closureError);
-                if (Failure != null) errors.Add(new IOException(Failure));
-                try { capacityQuery.TryComplete(out _); } catch (Exception error) { errors.Add(error); }
+                if (_closureError != null)
+                {
+                    errors.Add(_closureError);
+                }
+                if (Failure != null)
+                {
+                    errors.Add(new IOException(Failure));
+                }
+                try { _capacityQuery.TryComplete(out _); } catch (Exception error) { errors.Add(error); }
                 try { CompleteTraceAndPersist(dispose: true); } catch (Exception error) { errors.Add(error); }
-                if (errors.Count != 0) throw new IOException("Actual sampler disposal failed: " + string.Join("; ", errors.Select(e => e.Message)), new AggregateException(errors));
-                frozenHistory?.Dispose(); ready.Dispose();
+                if (errors.Count != 0)
+                {
+                    throw new IOException("Actual sampler disposal failed: " + string.Join("; ", errors.Select(e => e.Message)), new AggregateException(errors));
+                }
+                _frozenHistory?.Dispose(); _ready.Dispose();
             }
             catch (Exception error)
             {
-                disposalError = error;
+                _disposalError = error;
                 // Retain uncertainty and native history owners through actual
                 // controller exit; a failed receipt is not permission to release.
                 RetainClosureError(error);
@@ -1237,7 +1374,10 @@ internal static partial class ReplayCalibrationRun
         internal override bool TryHardLink(string copy, string original)
         {
             bool linked = base.TryHardLink(copy, original);
-            if (!linked && hardlinksRequired) throw new IOException("Native qualification requires admitted same-volume hard links; no payload copy was reserved.");
+            if (!linked && hardlinksRequired)
+            {
+                throw new IOException("Native qualification requires admitted same-volume hard links; no payload copy was reserved.");
+            }
             return linked;
         }
         internal override void DeleteDirectory(string path, string workspacePartial = null) { } // All successes and failures are retained.
@@ -1258,41 +1398,47 @@ internal static partial class ReplayCalibrationRun
         Func<ReplayOutputSelection, ReplayOutputDemand> recheck = null) : IReplaySessionSource
     {
         public ReplayValidation ValidateOutput(ReplayExportRequest request, Action<ReplayProducerProof> changed, Action check)
-        { using var scope = validationContext?.Enter(check); var result = inner.ValidateOutput(request, changed, check); inspectPublication?.Invoke(request, check); return result; }
+        { using var scope = validationContext?.Enter(check); var result = _inner.ValidateOutput(request, changed, check); inspectPublication?.Invoke(request, check); return result; }
         public ReplayValidation ValidateOutput(string path, ReplayInterval interval, Action<ReplayProducerProof> changed, Action check)
-        { using var scope = validationContext?.Enter(check); return inner.ValidateOutput(path, interval, changed, check); }
-        readonly IReplaySessionSource inner = source;
-        public ReplaySessionInfo ReplayInfo => inner.ReplayInfo with { ReplaySeconds = seconds };
-        public double InputPrerollSeconds => inner.InputPrerollSeconds;
-        public bool PreserveEvidence => preserveEvidence || inner.PreserveEvidence;
-        public bool SupportsOwnedExport => inner.SupportsOwnedExport;
-        public bool SupportsStagedPreparation => !exactFallback && inner.SupportsStagedPreparation;
+        { using var scope = validationContext?.Enter(check); return _inner.ValidateOutput(path, interval, changed, check); }
+        readonly IReplaySessionSource _inner = source;
+        public ReplaySessionInfo ReplayInfo => _inner.ReplayInfo with { ReplaySeconds = seconds };
+        public double InputPrerollSeconds => _inner.InputPrerollSeconds;
+        public bool PreserveEvidence => preserveEvidence || _inner.PreserveEvidence;
+        public bool SupportsOwnedExport => _inner.SupportsOwnedExport;
+        public bool SupportsStagedPreparation => !exactFallback && _inner.SupportsStagedPreparation;
         public ReplaySavePreparation BeginPreparation(ReplayRootedFiles files, ReplayInterval interval, Segment candidate, string partial,
             Action accepted, Action<ReplayProducerProof> changed, Action check, Action<ReplaySavePreparation> take)
-            => !exactFallback ? inner.BeginPreparation(files, interval, candidate, partial, accepted, changed, check, take)
+            => !exactFallback ? _inner.BeginPreparation(files, interval, candidate, partial, accepted, changed, check, take)
                 : throw new IOException("Exact-fallback qualification does not stage a packet boundary.");
-        public ReplayProducerProof ProducerProof => inner.ProducerProof;
-        public ReplayOutputDemand OutputDemandStatus => inner.OutputDemandStatus;
-        public List<Segment> ReadSegments() => protectedSegments?.Invoke() ?? inner.ReadSegments();
+        public ReplayProducerProof ProducerProof => _inner.ProducerProof;
+        public ReplayOutputDemand OutputDemandStatus => _inner.OutputDemandStatus;
+        public List<Segment> ReadSegments() => protectedSegments?.Invoke() ?? _inner.ReadSegments();
         public bool Stopped => true;
-        public string Diagnostics => inner.Diagnostics;
-        public string OutputDemandIdentity => qualificationDemand == null ? inner.OutputDemandIdentity : ReplayReferenceModel.ExporterIdentity;
-        public bool OutputProducerStopped => inner.OutputProducerStopped;
-        public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection) => qualificationDemand?.Invoke(selection) ?? inner.EstimateOutput(selection);
-        public ReplayOutputDemand RecheckOutputDemand(ReplayOutputSelection selection) => (recheck ?? qualificationDemand)?.Invoke(selection) ?? inner.RecheckOutputDemand(selection);
+        public string Diagnostics => _inner.Diagnostics;
+        public string OutputDemandIdentity => qualificationDemand == null ? _inner.OutputDemandIdentity : ReplayReferenceModel.ExporterIdentity;
+        public bool OutputProducerStopped => _inner.OutputProducerStopped;
+        public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection) => qualificationDemand?.Invoke(selection) ?? _inner.EstimateOutput(selection);
+        public ReplayOutputDemand RecheckOutputDemand(ReplayOutputSelection selection) => (recheck ?? qualificationDemand)?.Invoke(selection) ?? _inner.RecheckOutputDemand(selection);
         public double SaveCutoffAt(long timestamp) => end;
         public void FreezeAt(long timestamp) { }
         public void StopCapture() { }
         public void CheckCaptureHealth(double completedEnd) { }
-        public void Export(IReadOnlyList<string> arguments, string snapshot) => inner.Export(arguments, snapshot);
+        public void Export(IReadOnlyList<string> arguments, string snapshot) => _inner.Export(arguments, snapshot);
         public void Export(ReplayExportRequest request, string snapshot, Action<ReplayProducerProof> changed, Action check)
         {
             protect?.Invoke(request);
-            if (exactFallback) ((CaptureSession)inner).ExportRequest(request, snapshot, changed, check, ReplaySaveExport.Construction.ExactFallback);
-            else inner.Export(request, snapshot, changed, check);
+            if (exactFallback)
+            {
+                ((CaptureSession)_inner).ExportRequest(request, snapshot, changed, check, ReplaySaveExport.Construction.ExactFallback);
+            }
+            else
+            {
+                _inner.Export(request, snapshot, changed, check);
+            }
         }
         public void Export(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> changed, Action check)
-            => inner.Export(arguments, snapshot, changed, check);
+            => _inner.Export(arguments, snapshot, changed, check);
         public void Dispose() { } // Original source registration owns its job.
     }
     static object SaveProcess(string root, string prefix, ReplayExportProcessReceipt receipt)
@@ -1398,8 +1544,10 @@ internal static partial class ReplayCalibrationRun
         Func<ReplayOutputSelection, ReplayOutputDemand> DemandFor(bool fallback)
         {
             if (diagnostic != null)
+            {
                 return selection => capture.LastOutputDemand = diagnostic.Sequence.Demand(fallback,
                     capture.LastOutputSelection = selection, capture.ReferenceScope, capture.DirectoryPath);
+            }
             return ContextQualification(plan) ? selection => capture.LastOutputDemand = UnmodelledQualificationDemand(
                 capture.LastOutputSelection = selection, plan, capture.ReferenceScope, capture.DirectoryPath) : null;
         }
@@ -1484,15 +1632,18 @@ internal static partial class ReplayCalibrationRun
                     : nameof(ReplaySaveExport.Construction.ExactFallback)),
                 "Native qualification selected the wrong construction or failed to close its request scope.");
             if(OwnedHistoryQualification(plan))
+            {
                 Require(request.Timing.CopiedInputs==0 && row.Linked+row.Prepared==request.Inputs.Count
                     && request.Timing.HardLinkedInputs+request.Timing.PreparedOwnedInputs-request.Timing.PreparedFallbackInputs==request.Inputs.Count
                     && (!packet || DurationQualification(plan) || request.Timing.PreparedOwnedInputs>=request.Inputs.Count-2
                         && request.Timing.PreparedIndexHits>=request.Inputs.Count-2
                         && request.Timing.PreparedIndexHits+request.Timing.PreparedIndexMisses==request.Inputs.Count),
                     "Fresh owned-history qualification did not exercise completed prepared ownership or normalized closure accounting.");
+            }
             Require(!request.OwnWorkDirectory || !Directory.Exists(request.WorkDirectory) && !File.Exists(request.WorkDirectory),
                 "Native qualification retained its work directory after save cleanup.");
             if(packet)
+            {
                 Require(request.Timing.IndexReadersStarted==request.IndexReaders.Started
                     && request.Timing.IndexReadersJoined==request.IndexReaders.Joined
                     && request.Timing.IndexAcquisitionComplete
@@ -1501,6 +1652,7 @@ internal static partial class ReplayCalibrationRun
                         :request.PreparedAcquisition.Complete && request.Timing.PreparedIndexHits==request.PreparedAcquisition.Hits
                             && request.Timing.PreparedIndexMisses==request.PreparedAcquisition.Misses),
                     "Index acquisition diagnostics differ from the actual request-owned acquisition/lifetime.");
+            }
             var held = qualificationOutputs[request.Partial];
             Require(!qualificationOutputs.ContainsKey(file), "Duplicate qualification output handoff.");
             qualificationOutputs.Add(file, held); qualificationOutputs.Remove(request.Partial);
@@ -1530,7 +1682,10 @@ internal static partial class ReplayCalibrationRun
         }
         void MaintainCapture()
         {
-            if (cache == null || cadence != null && !cadence.MaintenanceDue) return;
+            if (cache == null || cadence != null && !cadence.MaintenanceDue)
+            {
+                return;
+            }
             long started = Stopwatch.GetTimestamp();
             Exception failed = null;
             try { cache.Maintain(id); }
@@ -1541,32 +1696,54 @@ internal static partial class ReplayCalibrationRun
                 if (cadence != null)
                 {
                     if (maintenanceIntervals.Count < (DurationQualification(plan) ? 16384 : 2048))
+                    {
                         maintenanceIntervals.Add([started, completed, failed == null ? null : ReplayOutputDemand.Bounded(failed.ToString(), 1024)]);
-                    else if (failed == null) throw new IOException("Composite maintenance trace bound.");
-                    if (failed == null) cadence.MaintenanceCompleted(); // No catch-up or renewal on failure.
+                    }
+                    else if (failed == null)
+                    {
+                        throw new IOException("Composite maintenance trace bound.");
+                    }
+                    if (failed == null)
+                    {
+                        cadence.MaintenanceCompleted(); // No catch-up or renewal on failure.
+                    }
                 }
             }
         }
         void BeginPayloadWork()
         {
-            if (!plan.ReadonlyValidationPhases) return;
+            if (!plan.ReadonlyValidationPhases)
+            {
+                return;
+            }
             if (runtimeOffline) { sampler.EndOffline(); runtimeOffline = false; }
-            if (!sampler.ActiveCoverage) sampler.BeginActive();
+            if (!sampler.ActiveCoverage)
+            {
+                sampler.BeginActive();
+            }
         }
         try
         {
             var start = new ProcessStartInfo(WindowQualification(plan) ? WindowFixtureHost : Environment.ProcessPath)
                 { UseShellExecute = false, CreateNoWindow = true };
             if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            {
                 start.ArgumentList.Add(typeof(ReplayCalibrationRun).Assembly.Location);
+            }
             if (diagnostic != null)
             {
                 string challenge = Guid.NewGuid().ToString("N");
                 start.Environment[T01Challenge] = challenge;
                 string mode = dualCapture ? "--playback-dual-live-fixture" : diagnostic.Schedule.Key.Audio ? "--playback-stereo-fixture"
                     : label == "T01" ? "--playback-t01-fixture" : "--playback-continuation-fixture";
-                foreach (string value in new[] { mode, root, challenge }) start.ArgumentList.Add(value);
-                if (diagnostic.Schedule.Key.Audio) start.ArgumentList.Add(CreatorPlanHash(plan));
+                foreach (string value in new[] { mode, root, challenge })
+                {
+                    start.ArgumentList.Add(value);
+                }
+                if (diagnostic.Schedule.Key.Audio)
+                {
+                    start.ArgumentList.Add(CreatorPlanHash(plan));
+                }
                 if (plan.AutomaticVideo)
                 {
                     start.ArgumentList.Add("--start-when-focused");
@@ -1588,12 +1765,24 @@ internal static partial class ReplayCalibrationRun
                     start.ArgumentList.Add(value);
                 }
                 var presentationBinding=PresentationPlanBinding.For(plan);
-                if(presentationBinding!=null)foreach(string value in new[]{"--presentation-reference",presentationBinding.Path,presentationBinding.Hash})start.ArgumentList.Add(value);
+                if(presentationBinding!=null)
+                {
+                    foreach(string value in new[]{"--presentation-reference",presentationBinding.Path,presentationBinding.Hash})
+                    {
+                        start.ArgumentList.Add(value);
+                    }
+                }
             }
             else
             {
-                foreach (string value in new[] { "--calibration-fixture", root, label }) start.ArgumentList.Add(value);
-                if (plan.UserForegroundHandoff || plan.CompositeManualForegroundHandoff) start.ArgumentList.Add("manual-handoff");
+                foreach (string value in new[] { "--calibration-fixture", root, label })
+                {
+                    start.ArgumentList.Add(value);
+                }
+                if (plan.UserForegroundHandoff || plan.CompositeManualForegroundHandoff)
+                {
+                    start.ArgumentList.Add("manual-handoff");
+                }
             }
             AdmitNativeChild("fixture:" + label); fixture = Process.Start(start); fixtureJob.Add(fixture);
             processes.Add(new { role = "fixture", label, pid = fixture.Id, start = fixture.StartTime.ToUniversalTime() });
@@ -1604,7 +1793,9 @@ internal static partial class ReplayCalibrationRun
             using var ready = CalibrationFixturePublication.Read(root);
             int fixtureLifetime = FixtureSeconds(plan);
             if (diagnostic != null)
+            {
                 Require(ready.RootElement.GetProperty("recipe").GetString() == diagnostic.Schedule.Fixture, "Unexpected T01 fixture.");
+            }
             Require(ready.RootElement.GetProperty("lifetimeSeconds").GetInt32() == fixtureLifetime
                 && ready.RootElement.GetProperty("maximumAnimatedFrame").GetInt32() == CalibrationPattern.MaximumAnimatedFrame(fixtureLifetime)
                 && ready.RootElement.GetProperty("barcodeFrameDivisor").GetInt32() == (SameCaptureQualification(plan) ? 1 : CalibrationPattern.BarcodeFrameDivisor(fixtureLifetime))
@@ -1621,10 +1812,15 @@ internal static partial class ReplayCalibrationRun
                     // Window cohorts keep the source live through the primary save.
                     // A valid HWND and healthy loopback cannot prove video delivery.
                     if (health)
+                    {
                         CalibrationReferencePhase.CheckRecordingDuringSave(
                             ((IReplaySessionSource)capture).Stopped, capture.ReadHealth());
+                    }
                 }
-                if (diagnostic == null) return;
+                if (diagnostic == null)
+                {
+                    return;
+                }
                 activity?.Check();
                 if (dualCapture || plan.AutomaticVideo)
                 {
@@ -1652,8 +1848,14 @@ internal static partial class ReplayCalibrationRun
                 "Fixture window does not belong to the task-owned process; no capture admitted.");
             var settings = diagnostic?.Settings ?? new Settings { ReplayMinutes = plan.ReplayMinutes, FramesPerSecond = 60, BitrateMbps = 20, VideoCodec = "h264_nvenc",
                 SystemAudio = true, CaptureMode = "monitor", DisplayIndex = -1, OutputDirectory = root };
-            if (diagnostic != null) CheckT01Settings(settings, root, diagnostic.Schedule.Key);
-            if (windowProfile != null) BindWindowPlayback(settings, windowEndpoint, windowProfile);
+            if (diagnostic != null)
+            {
+                CheckT01Settings(settings, root, diagnostic.Schedule.Key);
+            }
+            if (windowProfile != null)
+            {
+                BindWindowPlayback(settings, windowEndpoint, windowProfile);
+            }
             if (WindowQualification(plan))
             {
                 window = new CalibrationWindow(fixture, hwnd, settings, MeasurementCanvas(plan));
@@ -1685,7 +1887,10 @@ internal static partial class ReplayCalibrationRun
                         : release == null
                         ? "Click the controlled pattern and keep it foreground while recording. No capture starts before verified foreground."
                         : "Finish all UI permission/activation calls, then atomically publish the matching release. Foreground alone cannot start capture. Keep the pattern foreground afterward." });
-                if (diagnostic != null) File.Move(handoff + ".tmp", handoff);
+                if (diagnostic != null)
+                {
+                    File.Move(handoff + ".tmp", handoff);
+                }
                 CalibrationForeground.WaitForUserHandoff(() => { Native.GetWindowThreadProcessId(hwnd, out uint owner);
                         return owner == fixture.Id && Native.IsWindowVisible(hwnd) && GetForegroundWindow() == hwnd
                             && (release == null || release.IsReleased(root)); },
@@ -1704,7 +1909,10 @@ internal static partial class ReplayCalibrationRun
                     waitedMilliseconds = handoffClock.Elapsed.TotalMilliseconds, captureStarted = false, release });
                 total.Restart(); // The declared operator wait precedes the unchanged acquisition deadline.
             }
-            if (plan.UserForegroundHandoff) total.Restart(); // The separately bounded focus handoff precedes source setup.
+            if (plan.UserForegroundHandoff)
+            {
+                total.Restart(); // The separately bounded focus handoff precedes source setup.
+            }
             bool requested = false;
             if (!plan.UserForegroundHandoff && !plan.CompositeManualForegroundHandoff)
             {
@@ -1720,7 +1928,9 @@ internal static partial class ReplayCalibrationRun
                 visible = Native.IsWindowVisible(hwnd), foreground = GetForegroundWindow() == hwnd, waitedMilliseconds = focusClock.Elapsed.TotalMilliseconds });
             var independentPresentation=PresentationPlanBinding.For(plan);
             if(independentPresentation!=null)
+            {
                 CalibrationPresentationIntegration.RequestAndWait(root,independentPresentation,fixture.Id,hwnd,()=>sampler.Check(),()=>fixture.HasExited);
+            }
             RecorderRuntime.CaptureArgumentObserver = a =>
             {
                 if (window != null)
@@ -1731,8 +1941,14 @@ internal static partial class ReplayCalibrationRun
                 {
                     var normalized = ReplayCalibrationStartup.NormalizeCaptureArguments(a, root,
                         Exact14(plan) && label == "H03" ? Issue14WorkerCase.CacheRoot(root) : null);
-                    if (diagnostic != null) CheckT01Arguments(diagnostic.Schedule, normalized);
-                    else Require(normalized.SequenceEqual(ExpectedCaptureTemplate(plan, Native.PrimaryOutputIndex().ToString(CultureInfo.InvariantCulture))), "Real capture arguments differ from frozen reference recipe.");
+                    if (diagnostic != null)
+                    {
+                        CheckT01Arguments(diagnostic.Schedule, normalized);
+                    }
+                    else
+                    {
+                        Require(normalized.SequenceEqual(ExpectedCaptureTemplate(plan, Native.PrimaryOutputIndex().ToString(CultureInfo.InvariantCulture))), "Real capture arguments differ from frozen reference recipe.");
+                    }
                 }
                 Write(Path.Combine(root, "capture-arguments.json"), a);
             };
@@ -1745,7 +1961,9 @@ internal static partial class ReplayCalibrationRun
             }
             Write(Path.Combine(root, "settings.json"), settings);
             if (diagnostic != null || ContextQualification(plan))
+            {
                 sharedClaims = new ReplayVolumeReservations(Path.Combine(plan.Root, "calibration-ownership"), ReplayStorageSafety.MinimumBytes);
+            }
             if (model != null && !(Exact14(plan) && label == "H03"))
             {
                 string profile = Path.Combine(root, "storage-profile"); Directory.CreateDirectory(profile);
@@ -1777,22 +1995,34 @@ internal static partial class ReplayCalibrationRun
                             && Native.PrimaryOutputIndex() == diagnostic.Schedule.DisplayOutput, "T01 actual capture profile changed.");
                     }
                     if (window != null)
+                    {
                         Require(source.ContinuousPlayback && source.WindowProfile == windowProfile && source.ReferenceScope == windowProfile.Scope(plan.ReplayMinutes),
                             "Selected-window source, duration or audio endpoint changed before launch.");
+                    }
                     if (ContextQualification(plan))
+                    {
                         Require(source.ReferenceScope == (FiveMinuteStorage(plan) ? ReadFiveMinuteContract(plan).Context : ReadContextFreeze(plan).Context).Scope(ReplayReferenceModel.ExporterIdentity, 5),
                             "C00 actual capture context differs from the prospective freeze.");
-                    if (captureStorage == null) return;
+                    }
+                    if (captureStorage == null)
+                    {
+                        return;
+                    }
                     void StopPlaybackSource()
                     {
                         bootstrapCancel.Cancel();
                         _ = Task.Run(source.StopCapture);
                     }
                     if (diagnostic != null)
+                    {
                         BeginGuardedPlayback(captureStorage, diagnostic, source.ReferenceScope, source.DirectoryPath, root,
                             StopPlaybackSource, source.ProducerProof);
-                    else captureStorage.BeginCapture(source.ReferenceScope, source.DirectoryPath, root, StopPlaybackSource,
+                    }
+                    else
+                    {
+                        captureStorage.BeginCapture(source.ReferenceScope, source.DirectoryPath, root, StopPlaybackSource,
                         producerProof: source.ProducerProof, replayMinutes: plan.ReplayMinutes, playback: source.PlaybackKey, window: window != null);
+                    }
                     captureStorage.StartSupervision();
                 }, afterLaunch: source => captureStorage?.SealProducer(source.ProducerProof), qualifyDesktopTiming: window == null,
                 playbackPreselected: dualCapture, microphone: dualInput?.Control));
@@ -1814,9 +2044,15 @@ internal static partial class ReplayCalibrationRun
             capture = create.GetAwaiter().GetResult();
             // Training has a physical scratch commitment, but no calibrated
             // held-out authorization for starting the boundary encoder early.
-            if (diagnostic != null) capture.StagedPreparationEnabled = model != null;
-            if (plan.ExactContinuationRoot != null || plan.ProductionQualification) nativeEvidence = new NativeEvidence(root, capture.DirectoryPath,
+            if (diagnostic != null)
+            {
+                capture.StagedPreparationEnabled = model != null;
+            }
+            if (plan.ExactContinuationRoot != null || plan.ProductionQualification)
+            {
+                nativeEvidence = new NativeEvidence(root, capture.DirectoryPath,
                 completedSegments: ((IReplaySessionSource)capture).ReadSegments, excludeInitial: ((IReplaySessionSource)capture).ReplayInfo.ExcludeInitialSegment);
+            }
             capture.ValidationArgumentObserver = args =>
             {
                 Require(!plan.CompositeQualification || validationContext.Current != null,
@@ -1885,8 +2121,18 @@ internal static partial class ReplayCalibrationRun
             }
             void StopSource()
             {
-                if (windowProfile != null) CheckTrialSource(true);
-                if (workerCase != null) workerCase.StopCapture(); else cache.StopAcquisitionAsync(id).GetAwaiter().GetResult();
+                if (windowProfile != null)
+                {
+                    CheckTrialSource(true);
+                }
+                if (workerCase != null)
+                {
+                    workerCase.StopCapture();
+                }
+                else
+                {
+                    cache.StopAcquisitionAsync(id).GetAwaiter().GetResult();
+                }
                 if (captureStorage != null && !captureClaimClosed)
                 {
                     Require(capture.CaptureProducerAbsent, "Capture/audio absence must precede capture-claim closure.");
@@ -1908,7 +2154,10 @@ internal static partial class ReplayCalibrationRun
             double availableStart = ((IReplaySessionSource)capture).ReadSegments().Where(s => !Path.GetFileName(s.Path).StartsWith("chunk-000000000.")).First().Start;
             double triggerAt = Exact14(plan) || plan.CompositeQualification ? availableStart + ReferenceSeconds(plan) + PlaybackTriggerOffset(label, diagnostic != null)
                 : label is "T01" or "H01" ? 304 : label is "T02" or "H03" ? 302.25 : 302.75;
-            if (dualCapture) triggerAt += DualWarmupSeconds;
+            if (dualCapture)
+            {
+                triggerAt += DualWarmupSeconds;
+            }
             while (((IReplaySessionSource)capture).SaveCutoffAt(Stopwatch.GetTimestamp()) < triggerAt)
             {
                 sampler.Check();
@@ -1992,18 +2241,26 @@ internal static partial class ReplayCalibrationRun
             }
             Require(save.Accepted, save.Rejection);
             Write(Path.Combine(root, "acceptance-demand.json"), save.AdmissionDemand);
-            if (pressSourceChecked != null) Write(Path.Combine(root, "press-source-check.json"), new {
+            if (pressSourceChecked != null)
+            {
+                Write(Path.Combine(root, "press-source-check.json"), new {
                 checkedQpc = pressSourceChecked, requestedQpc,
                 interpretation = "Actual foreground/fixture/health/display rechecked immediately before TrySave timestamp; no file I/O between check and request." });
-            if (label is "H02" or "H03") Require(save.AdmissionDemand?.CoversOpenTail == true
+            }
+            if (label is "H02" or "H03")
+            {
+                Require(save.AdmissionDemand?.CoversOpenTail == true
                 && save.AdmissionDemand.SnapshotPeakAllocatedBytes.HasValue, "Held-out live press did not exercise reserved unfinished-tail acceptance.");
+            }
             var saveClock = Stopwatch.StartNew();
             while (!save.Completion.IsCompleted)
             {
                 sampler.Check(); Require(saveClock.Elapsed.TotalSeconds < ExportControllerLimit(plan), "Export controller deadline.");
                 CheckTrialSource(true);
                 if(independentPresentation!=null && (cadence==null || cadence.ObservationDue))
+                {
                     CalibrationReferencePhase.CheckRecordingDuringSave(((IReplaySessionSource)capture).Stopped,capture.ReadHealth());
+                }
                 if (!plan.CompositeQualification && !((IReplaySessionSource)capture).Stopped
                     && ((IReplaySessionSource)capture).SaveCutoffAt(Stopwatch.GetTimestamp()) >= (Exact14(plan) || plan.CompositeQualification ? triggerAt + 10 : 310))
                 {
@@ -2024,10 +2281,15 @@ internal static partial class ReplayCalibrationRun
             CheckTrialSource(true);
             CaptureHealthSnapshot healthAtPublication = independentPresentation!=null ? capture.ReadHealth() : null;
             if(independentPresentation!=null && result.Succeeded)
+            {
                 CalibrationReferencePhase.CheckRecordingAtPublication(((IReplaySessionSource)capture).Stopped,healthAtPress,healthAtPublication,result.Interval.End);
+            }
             sampler.MarkCaptureStop(label); StopSource();
             diagnostic?.DualMicrophone?.Finish(root);
-            if (windowProfile != null) Require(capture.ContinuousPlayback, "Selected-window playback changed before capture stopped.");
+            if (windowProfile != null)
+            {
+                Require(capture.ContinuousPlayback, "Selected-window playback changed before capture stopped.");
+            }
             Require(SourceValid(), "Selected fixture changed before capture stopped.");
             CheckCaptureClosure(diagnostic?.Schedule, capture.HasExited, capture.CaptureProducerAbsent,
                 capture.CaptureExitCode, capture.HasSingleDiagnosticLine, capture.ErrorTail);
@@ -2057,8 +2319,14 @@ internal static partial class ReplayCalibrationRun
                 result.Validation, capture.LastManagedMux, capture.LastIndexBatch, result.Timing, Variant: plan.CompositeQualification ? "packet" : null,
                 AcquisitionSelectionHash: pairedInputs?.AcquisitionSelectionHash,
                 NativeExport: plan.CompositeQualification ? CompleteNativeExport(result.File, root, true) : null);
-            if (sample.RuntimeProcess != null) Write(Path.Combine(root, "runtime-validation-exit.json"), sample.RuntimeProcess);
-            if (sample.ManagedExport != null) Write(Path.Combine(root, "managed-export.json"), sample.ManagedExport);
+            if (sample.RuntimeProcess != null)
+            {
+                Write(Path.Combine(root, "runtime-validation-exit.json"), sample.RuntimeProcess);
+            }
+            if (sample.ManagedExport != null)
+            {
+                Write(Path.Combine(root, "managed-export.json"), sample.ManagedExport);
+            }
             if (plan.CompositeQualification)
             {
                 // Preserve the completed primary before a paired failure can
@@ -2086,13 +2354,17 @@ internal static partial class ReplayCalibrationRun
                     CalibrationReferencePhase.RequireNormalFixtureExit(CloseFixture());
                     activity?.Finish();
                     if (diagnostic.Schedule.Key.Audio)
+                    {
                         NamedCalibrationTone.VerifyClosure(root, diagnostic.Schedule.Key.Endpoint, stereoMarkers: dualCapture);
+                    }
                     sampler.RequireTime(ExportControllerLimit(plan));
                 }
                 string legacyRoot = Path.Combine(root, "legacy"); Directory.CreateDirectory(legacyRoot);
                 pairedInputs.PrepareForReplay(capture, () => sampler.Check());
                 if (SameCaptureQualification(plan))
+                {
                     pairedInputs.WriteCompletedProofMapping(Path.Combine(root, "completed-input-proof.json"), Path.Combine(root, "completed-input-mapping.json"), () => sampler.Check());
+                }
                 Write(Path.Combine(root, "paired-source-aliases.json"), new { pairedInputs.AcquisitionSelectionHash, aliases = pairedInputs.ReplayAliases }, maximumBytes: 1048576);
                 var legacyId = cache.RegisterSession(new ShortSource(capture, ReferenceSeconds(plan), result.Interval.End, exactFallback: true,
                     protect: request => { ObserveNativeExport(request); pairedInputs.Verify(request, capture.ReferenceScope, () => sampler.Check()); },
@@ -2126,6 +2398,7 @@ internal static partial class ReplayCalibrationRun
             }
             Write(Path.Combine(root, plan.RetainActiveOutputHandles ? "pre-release-sample.json" : "sample.json"), sample);
             if (label == "T02" && !plan.ProductionQualification && !plan.CompositeQualification)
+            {
                 foreach (var control in new[] { (Seconds: 1, End: availableStart + 3), (Seconds: 2, End: availableStart + 6) })
                 {
                     sampler.Check(32_000_000);
@@ -2140,6 +2413,7 @@ internal static partial class ReplayCalibrationRun
                         processes = SaveProcesses(root, "control-export-" + control.Seconds, capture),
                         validation = SaveProcess(root, "control-runtime-" + control.Seconds, capture.LastValidation), validationArguments = capture.ValidationArguments });
                 }
+            }
             nativeEvidence?.Seal(result.File); successful = true; return sample;
         }
         catch (Exception error) { primaryFailure = error; throw; }
@@ -2152,25 +2426,42 @@ internal static partial class ReplayCalibrationRun
             // Request stop before reporting, owner disposal or cache drain can
             // wait on the observer. Only later confirmed closure releases claims.
             if (primaryFailure != null && capture != null)
+            {
                 Clean(() => sampler.RequestCaptureStop(label, capture.StopCapture));
+            }
             Clean(() => Write(Path.Combine(root, "validation-observer-timings.json"), new {
                 qualificationOnly = true, frequency = Stopwatch.Frequency, timings = validationObserverTimings,
                 scope = "Actual synchronous qualification observer costs with joined cooperative same-product-guard coverage; all costs remain before decoder launch/publication." }));
             Clean(() => {
-                if ((sampler.StopRequested || sampler.Failure != null) && !sampler.ObserverAbsent) ReplayPairedSelectionLease.RetainUntilControllerExit(pairedInputs);
+                if ((sampler.StopRequested || sampler.Failure != null) && !sampler.ObserverAbsent)
+                {
+                    ReplayPairedSelectionLease.RetainUntilControllerExit(pairedInputs);
+                }
                 else if (SameCaptureQualification(plan) && successful)
                 {
-                    Require(sameCaptureInputOwner == null, "Only one C00 input owner may transfer through manifest/acceptance closure.");
-                    sameCaptureInputOwner = pairedInputs;
+                    Require(s_sameCaptureInputOwner == null, "Only one C00 input owner may transfer through manifest/acceptance closure.");
+                    s_sameCaptureInputOwner = pairedInputs;
                 }
-                else if (capture == null || ((IReplaySessionSource)capture).OutputProducerStopped) pairedInputs?.Dispose();
-                else ReplayPairedSelectionLease.RetainUntilControllerExit(pairedInputs);
+                else if (capture == null || ((IReplaySessionSource)capture).OutputProducerStopped)
+                {
+                    pairedInputs?.Dispose();
+                }
+                else
+                {
+                    ReplayPairedSelectionLease.RetainUntilControllerExit(pairedInputs);
+                }
             });
             Clean(() => {
             bootstrapCancel.Cancel();
             if (capture == null && create != null)
             {
-                try { if (create.Wait(15000)) capture = create.GetAwaiter().GetResult(); }
+                try
+                {
+                    if (create.Wait(15000))
+                    {
+                        capture = create.GetAwaiter().GetResult();
+                    }
+                }
                 catch (AggregateException) { } // Constructor already disposed its owned job on failure.
                 Require(create.IsCompleted, "Capture bootstrap cleanup unconfirmed; no further stages permitted.");
             }
@@ -2181,7 +2472,10 @@ internal static partial class ReplayCalibrationRun
                 sampler.MarkCaptureStop(label);
                 capture.StopCapture();
                 Require(capture.CaptureProducerAbsent && capture.HasExited && capture.CaptureExitCode.HasValue, "Capture or audio producer absence is unconfirmed; offline work is blocked.");
-                if (successful) Require(capture.CaptureExitCode == 0, "Capture did not exit normally.");
+                if (successful)
+                {
+                    Require(capture.CaptureExitCode == 0, "Capture did not exit normally.");
+                }
                 Write(Path.Combine(root, "capture-exit.json"), captureIdentity != null
                     ? CalibrationCaptureEvidence.Closure(captureIdentity, capture.HasExited, capture.CaptureProducerAbsent, capture.CaptureExitCode, capture.ErrorTail)
                     : new { pid = capture.ProcessId, identityUnavailable = true, exited = capture.HasExited, producersAbsent = capture.CaptureProducerAbsent, exit = capture.CaptureExitCode, diagnostics = capture.ErrorTail });
@@ -2192,8 +2486,11 @@ internal static partial class ReplayCalibrationRun
             {
                 CompleteStoppedCaptureClaim(sampler, capture?.CaptureProducerAbsent == true,
                     () => captureStorage.CompleteCapture(capture?.CaptureProducerAbsent == true));
-                if (successful) Require(!captureStorage.CapturePending && !captureStorage.Stopped && !captureLatch.Read().Held,
+                if (successful)
+                {
+                    Require(!captureStorage.CapturePending && !captureStorage.Stopped && !captureLatch.Read().Held,
                     "Held-out capture claim/guard did not complete normally.");
+                }
                 captureStorage.Dispose();
             }
             });
@@ -2201,11 +2498,28 @@ internal static partial class ReplayCalibrationRun
             // A failed finite experiment must first close its own process job,
             // then join receipts, rather than waiting that production timeout.
             Clean(() => { if (!successful || cleanupErrors.Count != 0) { workerCase?.AbortCapture(); capture?.Dispose(); } });
-            Clean(() => { if (workerCase != null) workerCase.Dispose(); else if (cache != null) cache.CloseAsync().GetAwaiter().GetResult(); else capture?.Dispose(); });
+            Clean(() =>
+            {
+                if (workerCase != null)
+                {
+                    workerCase.Dispose();
+                }
+                else if (cache != null)
+                {
+                    cache.CloseAsync().GetAwaiter().GetResult();
+                }
+                else
+                {
+                    capture?.Dispose();
+                }
+            });
             Clean(() => dualInput?.Dispose());
             Clean(() => activity?.Dispose());
             Clean(() => {
-                if (primaryFailure == null && cleanupErrors.Count == 0) return;
+                if (primaryFailure == null && cleanupErrors.Count == 0)
+                {
+                    return;
+                }
                 // Actual state after the close/drain attempt. Late publication
                 // never reverses the original finite-controller failure.
                 var completion = activeSubmission?.Completion;
@@ -2244,14 +2558,20 @@ internal static partial class ReplayCalibrationRun
                 if (fixture != null)
                 {
                     var exit = CloseFixture();
-                    if (successful) CalibrationReferencePhase.RequireNormalFixtureExit(exit);
+                    if (successful)
+                    {
+                        CalibrationReferencePhase.RequireNormalFixtureExit(exit);
+                    }
                 }
             });
-            if (cadence != null) Clean(() => Write(Path.Combine(root, "maintenance-cadence.json"), new {
+            if (cadence != null)
+            {
+                Clean(() => Write(Path.Combine(root, "maintenance-cadence.json"), new {
                 frequency = Stopwatch.Frequency, completionDelayMilliseconds = 250, sourceObservationDelayMilliseconds = 100,
                 columns = new[] { "startedQpc", "completedQpc", "errorOrNull" },
                 intervals = maintenanceIntervals,
                 interpretation = "Qualification caller only;actual dispatch/completionQPC,completion+250ms/no catch-up;independent100ms source/foreground schedule and native Sampler guards retained. Not ordinary worker Saved latency." }, DurationQualification(plan) ? 4194304 : 131072));
+            }
             Clean(() => window?.Dispose());
             if (!plan.AutomaticVideo)
             {
@@ -2260,9 +2580,17 @@ internal static partial class ReplayCalibrationRun
             // Preserve the triggering error after stopping owned producers. A
             // cleanup failure must not replace the original diagnostic.
             if (primaryFailure != null)
+            {
                 Clean(() => Write(Path.Combine(root, "primary-failure.json"), new { error = primaryFailure.ToString() }));
-            if (primaryFailure != null && cleanupErrors.Count != 0) cleanupErrors.Insert(0, primaryFailure);
-            if (cleanupErrors.Count != 0) throw new AggregateException("Owned source/export/worker cleanup failed; retain all evidence and do not continue.", cleanupErrors);
+            }
+            if (primaryFailure != null && cleanupErrors.Count != 0)
+            {
+                cleanupErrors.Insert(0, primaryFailure);
+            }
+            if (cleanupErrors.Count != 0)
+            {
+                throw new AggregateException("Owned source/export/worker cleanup failed; retain all evidence and do not continue.", cleanupErrors);
+            }
         }
     }
 
@@ -2338,9 +2666,11 @@ internal static partial class ReplayCalibrationRun
         }
         bool audio = inspection.Playback?.Audio ?? true;
         if (inspection.Playback != null)
+        {
             Require(original == null && sample.NormalValidation is { PublicationIdentityBound: true }
                 && sample.NormalValidation.CheckedOutput == inspection.CheckedOutput,
                 "Playback inspection needs the originally validated output.");
+        }
         var (width, height) = inspection.Canvas.Size();
         var result = new ReplayCalibrationSourceReceipt(sample.Label, original?.AcquisitionIdentity ?? ReplayReferenceModel.Hash(new { sample.Scope, capture = HashFile(capturePath), source = HashFile(sourcePath) }),
             HashFile(samplePath), sample.Scope, ReplayStorage.ObserveCapacity(root).Volume,
@@ -2381,7 +2711,9 @@ internal static partial class ReplayCalibrationRun
         // For the two-track controller write only the source-bound output
         // after attaching its acquisition and microphone closure.
         if (inspection.Playback is { Separate: null })
+        {
             Write(Path.Combine(root, "playback-output.json"), PlaybackOutput.Bind(result, inspection.Playback.Probe, inspection.Playback.Separate));
+        }
         return result;
     }
 
@@ -2448,7 +2780,13 @@ internal static partial class ReplayCalibrationRun
         }
         return inspection;
         }
-        finally { if (absent) input.Dispose(); }
+        finally
+        {
+            if (absent)
+            {
+                input.Dispose();
+            }
+        }
     }
 
     // Never use a filename, output filter or a second track as evidence of
@@ -2484,12 +2822,16 @@ internal static partial class ReplayCalibrationRun
             && (!audioRequired || receipt.StandardError.Contains("48000 Hz") && receipt.StandardError.Contains("stereo")),
             "All-track full decode or reference stream format failed.");
         if (playback?.Layout == AudioTrackLayout.Separate)
+        {
             playback.Separate = ReadSeparateProof(playback, receipt, evidence, seconds);
+        }
         var decoded = ReplayExactExport.ReadValidation(receipt, new(0, seconds, Math.Max(1, (int)Math.Round(seconds))), 60);
         Require(decoded.Frames == (long)Math.Round(seconds * 60), "Independent qualification requires the exact requested physical frame count.");
         verify?.Invoke();
         if (audioRequired && playback?.Layout != AudioTrackLayout.Separate)
+        {
             Require(receipt.StandardError.Contains("RMS level dB:") && !receipt.StandardError.Contains("RMS level dB: -inf"), "Actual loopback audio is absent/silent; not an eligible reference source.");
+        }
         byte[] codes = File.ReadAllBytes(barcode), pixels = File.ReadAllBytes(pictures);
         Require(codes.Length == 144 && pixels.Length == 3 * 64 * 36 * 3, "Sampled source pictures missing.");
         int baseId = (label.StartsWith('T') ? 13579 : 24680) * 256;
@@ -2500,23 +2842,40 @@ internal static partial class ReplayCalibrationRun
             {
                 byte value = codes[sample * 48 + bit], inverse = codes[sample * 48 + 24 + bit];
                 Require(value is <= 70 or >= 180 && inverse is <= 70 or >= 180 && (value >= 180) != (inverse >= 180), "Source barcode/complement ambiguous.");
-                if (value >= 180) ids[sample] |= 1 << bit;
+                if (value >= 180)
+                {
+                    ids[sample] |= 1 << bit;
+                }
             }
             hashes[sample] = Convert.ToHexString(SHA256.HashData(pixels.AsSpan(sample * 6912, 6912)));
             Require(sourceIdRange is >0 and <=CalibrationPattern.ReferenceSourceIdRange && ids[sample] >= baseId && ids[sample] < baseId + sourceIdRange, "Decoded source ID has wrong seed/workload lineage.");
         }
-        if (label.EndsWith('1')) Require(ids.All(id => id == baseId), "Static source changed its ID.");
-        else Require(ids[0] < ids[1] && ids[1] < ids[2] && hashes.Distinct().Count() >= 2, "Motion/cut source samples did not progress.");
+        if (label.EndsWith('1'))
+        {
+            Require(ids.All(id => id == baseId), "Static source changed its ID.");
+        }
+        else
+        {
+            Require(ids[0] < ids[1] && ids[1] < ids[2] && hashes.Distinct().Count() >= 2, "Motion/cut source samples did not progress.");
+        }
         if (persistPictures)
         {
             var proof = JsonSerializer.SerializeToNode(new { ids, hashes, sampleFrames = frames, frameContract,
                 limits = "Three sampled source IDs/complement rows and coarse images; no full picture cadence or A/V alignment claim." });
-            if (inspectedFileSha256 != null) proof["inspectedFileSha256"] = inspectedFileSha256;
+            if (inspectedFileSha256 != null)
+            {
+                proof["inspectedFileSha256"] = inspectedFileSha256;
+            }
             Write(evidence + ".source-pictures.json", proof);
         }
-        if (!audioRequired) return new(receipt, ids, hashes, 0, checkedOutput) { Playback = playback };
+        if (!audioRequired)
+        {
+            return new(receipt, ids, hashes, 0, checkedOutput) { Playback = playback };
+        }
         if (playback?.Separate is { } separate)
+        {
             return new(receipt, ids, hashes, separate.System.PeakChannelRmsDb, checkedOutput) { Playback = playback };
+        }
         var audio = Regex.Matches(receipt.StandardError, @"RMS level dB:\s*([-+]?[0-9]+(?:\.[0-9]+)?)")
             .Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToArray();
         Require(audio.Length > 0 && audio.All(double.IsFinite), "Reference RMS evidence is unavailable.");
@@ -2637,7 +2996,10 @@ internal static partial class ReplayCalibrationRun
         {
             engineLease = MediaDependency.OpenVerifiedExecutable(engine);
             owned = PilotStorageObservation.Create(plan.Root);
-            if (WindowQualification(plan)) PrivateWindowDirectory(plan.Root).Dispose();
+            if (WindowQualification(plan))
+            {
+                PrivateWindowDirectory(plan.Root).Dispose();
+            }
             Log.DirectoryPath = plan.Root;
             Write(Path.Combine(plan.Root, "admitted-plan.json"), new
             {
@@ -2676,7 +3038,10 @@ internal static partial class ReplayCalibrationRun
         var qualificationOutputs = new Dictionary<string, ReplayPublicationLease>(StringComparer.OrdinalIgnoreCase);
         ReplayPublicationLease TakeOutput(string file)
         {
-            if (!plan.CompositeQualification) return null;
+            if (!plan.CompositeQualification)
+            {
+                return null;
+            }
             Require(qualificationOutputs.Remove(file, out var lease), "Independent decoder lost continuous normal-output ownership.");
             return lease;
         }
@@ -2692,25 +3057,31 @@ internal static partial class ReplayCalibrationRun
             File.Copy(Path.Combine(plan.CompositeTrainingRoot, "frozen-training-model.json"), Path.Combine(plan.Root, "frozen-training-model.json"));
         }
         else if (plan.CompositeTrainingRoot != null)
+        {
             foreach (var retained in ReadCompositeTraining(plan))
             { samples.Add(retained.Sample); qualifications.Add(retained.Primary); legacyQualifications.Add(retained.Legacy); }
+        }
         if (plan.ProductionTrainingRoot != null)
+        {
             foreach (var retained in ReadProductionTraining(plan.ProductionTrainingRoot, plan.Root))
             { samples.Add(retained.Sample); qualifications.Add(retained.Receipt); }
+        }
         if (ExactContinuation14(plan))
         {
             model = FrozenContinuationModel(plan);
-            foreach (string label in Order.Take(3))
+            foreach (string label in s_order.Take(3))
             {
                 samples.Add(JsonSerializer.Deserialize<Sample>(File.ReadAllText(Path.Combine(plan.ExactContinuationRoot, label, "sample.json"))));
                 qualifications.Add(JsonSerializer.Deserialize<ReplayCalibrationSourceReceipt>(File.ReadAllText(Path.Combine(plan.ExactContinuationRoot, label, "qualification-source.json"))));
             }
             if (ExactFinalWorker14(plan))
+            {
                 foreach (string label in new[] { "H02", "H01" })
                 {
                     samples.Add(JsonSerializer.Deserialize<Sample>(File.ReadAllText(Path.Combine(plan.ExactHeldoutContinuationRoot, label, "sample.json"))));
                     qualifications.Add(JsonSerializer.Deserialize<ReplayCalibrationSourceReceipt>(File.ReadAllText(Path.Combine(plan.ExactHeldoutContinuationRoot, label, "qualification-source.json"))));
                 }
+            }
         }
         try
         {
@@ -2724,7 +3095,9 @@ internal static partial class ReplayCalibrationRun
                 File.Copy(Path.Combine(WindowRecoveryRoot(plan), "frozen-training-model.json"), Path.Combine(plan.Root, "frozen-training-model.json"));
             }
                 if (plan.ProductionQualification || ExactContinuation14(plan) || Exact14(plan) && (plan.MaximumChildren == 97 && plan.RetainedChildren == 60 || plan.MaximumChildren == 105 && plan.RetainedChildren == 68))
+                {
                     ReuseIssue14EngineControls(plan);
+                }
                 else
                 {
                     sampler.RequireTime(40); sampler.BeginActive();
@@ -2743,7 +3116,9 @@ internal static partial class ReplayCalibrationRun
                     while (!plan.AutomaticFixtureHandoff && !File.Exists(Path.Combine(plan.Root, "operator-launch-" + label + ".json")))
                     { sampler.Check(); Require(wait.Elapsed.TotalSeconds < 60, "Operator source-launch coordination deadline; no capture admitted."); Thread.Sleep(50); }
                     if (plan.AutomaticFixtureHandoff)
+                    {
                         Write(Path.Combine(plan.Root, "automatic-source-launch-" + label + ".json"), new { label, authorizedByReviewedPlan = true, actualForegroundStillRequired = true });
+                    }
                     focus = (pid, hwnd) =>
                     {
                         Write(Path.Combine(plan.Root, "operator-focus-ready-" + label + ".json"), new { label, pid, hwnd = hwnd.ToInt64(), noCaptureAdmitted = true });
@@ -2759,6 +3134,7 @@ internal static partial class ReplayCalibrationRun
                         }
                         var activation = Stopwatch.StartNew();
                         if (plan.UserForegroundHandoff)
+                        {
                             while ((!plan.AutomaticFixtureHandoff && !File.Exists(Path.Combine(plan.Root, "operator-focused-" + label + ".json"))) || GetForegroundWindow() != hwnd)
                             {
                                 sampler.Check(); Native.GetWindowThreadProcessId(hwnd, out uint owner);
@@ -2766,8 +3142,11 @@ internal static partial class ReplayCalibrationRun
                                     "User foreground handoff expired; no capture admitted.");
                                 Thread.Sleep(50);
                             }
+                        }
                         if (plan.UserForegroundHandoff)
+                        {
                             Require(activation.Elapsed.TotalSeconds < 60, "User foreground handoff expired; no capture admitted.");
+                        }
                         double userFocusMilliseconds = plan.UserForegroundHandoff ? activation.Elapsed.TotalMilliseconds : 0;
                         activation.Restart();
                         CalibrationForeground.Wait(() => (plan.AutomaticFixtureHandoff || File.Exists(Path.Combine(plan.Root, "operator-focused-" + label + ".json"))) && GetForegroundWindow() == hwnd,
@@ -2779,9 +3158,15 @@ internal static partial class ReplayCalibrationRun
                 }
                 sampler.BeginActive();
                 var sample = Collect(plan, label, sampler, model, processes, focus, qualificationOutputs, windowEndpoint: windowEndpoint);
-                if (sampler.ActiveCoverage) sampler.EndActive();
+                if (sampler.ActiveCoverage)
+                {
+                    sampler.EndActive();
+                }
                 var captureGrowth = sampler.CaptureMetrics(label);
-                if (scoped != null) sampler.WriteFiveMinuteGrowth(Path.Combine(plan.Root, label));
+                if (scoped != null)
+                {
+                    sampler.WriteFiveMinuteGrowth(Path.Combine(plan.Root, label));
+                }
                 Write(Path.Combine(plan.Root, label, "capture-growth.json"), new {
                     captureGrowth.PollGrowth, captureGrowth.StopGrowth, captureGrowth.Volume,
                     sampler.MaximumActiveGap, sampler.MaximumCapacityGap, ObservationMilliseconds = ReplayCapacityPolicy.CoverageMilliseconds,
@@ -2791,7 +3176,10 @@ internal static partial class ReplayCalibrationRun
                     sampler.BeginOffline("output-release", 0, 30);
                     string cell = Path.Combine(plan.Root, label);
                     var finals = new List<string> { sample.File };
-                    if (ExactContinuation14(plan) || plan.ProductionQualification) finals = Directory.GetFiles(cell, "*.mp4", SearchOption.AllDirectories).ToList();
+                    if (ExactContinuation14(plan) || plan.ProductionQualification)
+                    {
+                        finals = Directory.GetFiles(cell, "*.mp4", SearchOption.AllDirectories).ToList();
+                    }
                     foreach (string control in Directory.GetFiles(cell, "control-?.json"))
                     {
                         using var entry = JsonDocument.Parse(File.ReadAllText(control));
@@ -2841,8 +3229,10 @@ internal static partial class ReplayCalibrationRun
                     Write(Path.Combine(legacyRoot, "qualification-source.json"), legacyQualifications[^1]);
                 }
                 if (SameCaptureQualification(plan))
+                {
                     sameOracle = CollectSameOracle(plan, engine, [qualifications[^1],legacyQualifications[^1]],
                         [sample,sample.LegacyOutput], sampler,caseRoot,createSource:true,scoped?.Context ?? contextFreeze.Context);
+                }
                 // All source/export/inspection children of this case have exited.
                 // Keep complete snapshot bytes and provenance in verified archives
                 // before retiring only these new duplicate directory entries.
@@ -2862,7 +3252,7 @@ internal static partial class ReplayCalibrationRun
                     long extra = Math.Max(0, outputTraining.Max(s => s.PeakAllocation - ReplayReferenceModel.Round(s.FinalBytes, target.AllocationUnit)));
                     string[] receipts = plan.CompositeQualification ? Enumerable.Range(0, 3).Select(n =>
                         ReplayCalibrationCatalog.PairHash(qualifications[n], legacyQualifications[n])).ToArray()
-                        : Order.Take(3).Select(l => HashFile(Path.Combine(
+                        : s_order.Take(3).Select(l => HashFile(Path.Combine(
                         plan.ProductionTrainingRoot != null && l is "T01" or "T02" ? plan.ProductionTrainingRoot : plan.Root, l, "sample.json"))).ToArray();
                     var training = qualifications.Take(3).ToArray();
                     Require(training.All(q => q.CaptureVolume == target.Volume), "Capture/output volume is outside the first reference cell.");
@@ -2896,7 +3286,9 @@ internal static partial class ReplayCalibrationRun
                 }
                 sampler.SealClosedCase(label);
                 if ((Exact14(plan) || plan.CompositeQualification) && File.Exists(Path.Combine(plan.Root, "stop-after-case.request.json")))
+                {
                     throw new OperationCanceledException("Operator requested a stop after this closed case; preserve evidence and admit no next acquisition.");
+                }
             }
             sampler.StopAndCheck();
             Write(Path.Combine(plan.Root, "qualification-sources.json"), qualifications.ToArray());
@@ -2967,7 +3359,10 @@ internal static partial class ReplayCalibrationRun
                 Write(Path.Combine(plan.Root, "window-review.json"), new { profile = windowProfile, candidate = qualification,
                     status = "pending-independent-command-lifetime-and-motion-review" });
             }
-            else Write(Path.Combine(plan.Root, "qualified-reference.json"), qualification);
+            else
+            {
+                Write(Path.Combine(plan.Root, "qualified-reference.json"), qualification);
+            }
             Write(Path.Combine(plan.Root, "result.json"), new { result = windowProfile == null
                 ? "passed-finite-reference-calibration" : "window-measurements-pending-independent-review", samples, model,
                 limits = "Empirical six-source cell; sampled peak is not a physical upper bound. Held-out captures/exports join a task-private production ledger; unfinished-tail acceptance reserves the complete input/output envelope. No account catalog activation, speed/A-V/game/release acceptance.",
@@ -2983,6 +3378,22 @@ internal static partial class ReplayCalibrationRun
                 offlineSeconds = sampler.OfflineSeconds });
             return 1;
         }
-        finally { try { sameCaptureInputOwner?.Dispose(); } finally { try {sameCapturePresentationOwner?.Dispose();}finally{sameCapturePresentationOwner=null;sameCaptureInputOwner = null; foreach (var lease in qualificationOutputs.Values) lease.Dispose();} } }
+        finally
+        {
+            try { s_sameCaptureInputOwner?.Dispose(); }
+            finally
+            {
+                try { s_sameCapturePresentationOwner?.Dispose(); }
+                finally
+                {
+                    s_sameCapturePresentationOwner=null;
+                    s_sameCaptureInputOwner = null;
+                    foreach (var lease in qualificationOutputs.Values)
+                    {
+                        lease.Dispose();
+                    }
+                }
+            }
+        }
     }
 }

@@ -51,7 +51,7 @@ internal static partial class ReplayCalibrationRun
         if (masterSession != null) Require(Enumerable.Range(0, 310).All(n => new FileInfo(Path.Combine(masterSession, $"chunk-{n:D9}.ts")).Length == 3_000_000), "Retained dummy geometry changed.");
         var results = new List<object>();
         byte[] block = new byte[1_048_576]; RandomNumberGenerator.Fill(block);
-        foreach (string label in Order)
+        foreach (string label in s_order)
         {
             sampler.RequireTime(120); sampler.Check(2_000_000_000); sampler.BeginActive();
             string cell = Path.Combine(p.Root, label), session = Path.Combine(cell, "buffer", "session-dummy");

@@ -149,7 +149,7 @@ internal static partial class ReplayCalibrationRun
             string mode = native ? "native" : "adapter", current = Path.Combine(root, mode); Directory.CreateDirectory(current);
             var history = Directory.GetDirectories(family).Where(h => Path.GetFullPath(h) != Path.GetFullPath(root))
                 .Concat(native && !reencode ? new[] { Path.Combine(root, "adapter") } : []).ToArray();
-            var plan = new CalibrationPlan(current, MediaDependency.RootDirectory, "calibrated-validation", new(), Order, history, clock.Elapsed.TotalSeconds, 0,
+            var plan = new CalibrationPlan(current, MediaDependency.RootDirectory, "calibrated-validation", new(), s_order, history, clock.Elapsed.TotalSeconds, 0,
                 BudgetBytes: reencode ? 38_000_000_000 : 32_000_000_000, StopBytes: reencode ? 36_000_000_000 : 30_000_000_000,
                 FloorBytes: 60_000_000_000, DeadlineSeconds: 205,
                 RetainedOfflineSeconds: 0, MetadataHandleRoots: history, ReuseCurrentMetadataHandles: true, FileLimit: 32768, DirectoryLimit: 4096,

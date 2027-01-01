@@ -31,7 +31,7 @@ internal static partial class ReplayCalibrationRun
         bool corrected = p?.MaximumChildren == 68;
         bool leased = p?.MaximumChildren == 80;
         bool readonlyRuntime = p?.MaximumChildren is 96 or 97 or 105;
-        Require(p != null && p.Order?.SequenceEqual(Order) == true && p.ReplayExporterRecipe == ReplayExactExport.Recipe
+        Require(p != null && p.Order?.SequenceEqual(s_order) == true && p.ReplayExporterRecipe == ReplayExactExport.Recipe
             && p.ValidationChildren == 8 && (readonlyRuntime ? (p.MaximumChildren == 105 ? p.RetainedChildren == 68 : p.MaximumChildren == 97 ? p.RetainedChildren == 60 : p.RetainedChildren == 52) && p.SourceComponentBytes == 850_000_000
                 && p.OutputComponentBytes == 1_100_000_000 && p.RetainedBudgetBytes == 18_000_000_000 && p.RetainActiveOutputHandles
                 && p.ReadonlyValidationPhases && p.BudgetBytes == (p.MaximumChildren == 105 ? 32_000_000_000 : 30_000_000_000)
@@ -148,7 +148,7 @@ internal static partial class ReplayCalibrationRun
             }
             phase = new { startedUtc = started, receipt = Path.GetFullPath(phaseReceipt), conservativeRemainingSeconds = 3900, rehearsal };
         }
-        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, Order, histories, retainedSeconds, retainedChildren,
+        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, s_order, histories, retainedSeconds, retainedChildren,
             MaximumChildren: queuedTrace ? 105 : readonlyRuntime ? 96 : leased ? 80 : corrected ? 68 : 48, BudgetBytes: budget, StopBytes: stop, DeadlineSeconds: deadline,
             RetainedOfflineSeconds: retainedOffline, MetadataHandleRoots: histories, ReuseCurrentMetadataHandles: true,
             DirectoryLimit: readonlyRuntime ? 4096 : leased ? 3072 : 2048, OutputComponentBytes: outputComponent, RetainedBudgetBytes: readonlyRuntime ? 18_000_000_000 : leased ? 14_000_000_000 : corrected ? 8_000_000_000 : 6_000_000_000,
@@ -236,7 +236,7 @@ internal static partial class ReplayCalibrationRun
     internal static int Issue14AdmissionChecks(string root)
     {
         Directory.CreateDirectory(root); string h = Path.Combine(root, "history"); Directory.CreateDirectory(h);
-        var p = new CalibrationPlan(Path.Combine(root, "unused"), "unused", "control", new(), Order, [h], 0, 0,
+        var p = new CalibrationPlan(Path.Combine(root, "unused"), "unused", "control", new(), s_order, [h], 0, 0,
             MaximumChildren: 48, BudgetBytes: 20_000_000_000, StopBytes: 18_000_000_000, DeadlineSeconds: 5400,
             RetainedOfflineSeconds: 0, MetadataHandleRoots: [h], ReuseCurrentMetadataHandles: true, DirectoryLimit: 2048,
             OutputComponentBytes: 1_000_000_000, RetainedBudgetBytes: 6_000_000_000, FileLimit: 16384,
@@ -246,7 +246,7 @@ internal static partial class ReplayCalibrationRun
         foreach (var bad in new[] { p with { MaximumChildren = 49 }, p with { BudgetBytes = p.BudgetBytes + 1 }, p with { StopBytes = p.StopBytes + 1 },
             p with { DeadlineSeconds = 5401 }, p with { FloorBytes = p.FloorBytes - 1 }, p with { ValidationChildren = 7 },
             p with { RetainedChildren = 8 }, p with { RetainedRoots = [root] }, p with { FreezeRetainedAllocations = false },
-            p with { ReplayExporterRecipe = "copy" }, p with { Order = Order.Reverse().ToArray() } })
+            p with { ReplayExporterRecipe = "copy" }, p with { Order = s_order.Reverse().ToArray() } })
         { bool failed = false; try { ValidateExact14(bad); } catch (IOException) { failed = true; } Require(failed, "Changed exact boundary passed."); rejected++; }
         var correction = p with { MaximumChildren = 68, RetainedChildren = 24, SourceComponentBytes = 850_000_000,
             OutputComponentBytes = 800_000_000, RetainedBudgetBytes = 8_000_000_000 };

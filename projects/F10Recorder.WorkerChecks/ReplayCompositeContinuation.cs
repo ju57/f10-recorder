@@ -154,7 +154,7 @@ internal static partial class ReplayCalibrationRun
         }
         using var failed = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "failure.json")));
         Require(failed.RootElement.GetProperty("model").ValueKind == JsonValueKind.Null
-            && failed.RootElement.GetProperty("samples").EnumerateArray().Select(s => s.GetProperty("Label").GetString()).SequenceEqual(Order.Take(2))
+            && failed.RootElement.GetProperty("samples").EnumerateArray().Select(s => s.GetProperty("Label").GetString()).SequenceEqual(s_order.Take(2))
             && failed.RootElement.GetProperty("MaximumActiveGap").GetDouble() is > 0 and <= 500
             && Math.Ceiling(failed.RootElement.GetProperty("offlineSeconds").GetDouble()) == plan.RetainedOfflineSeconds
             && failed.RootElement.GetProperty("error").GetString().Contains("Controlled source lost foreground or exited.", StringComparison.Ordinal)
@@ -168,7 +168,7 @@ internal static partial class ReplayCalibrationRun
             && drain.RootElement.GetProperty("producerStopped").GetBoolean(), "Failed acquisition has accepted or unclosed work.");
         using var admitted = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "admitted-plan.json")));
         var old = admitted.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>();
-        Require(old.CompositeQualification && old.CompositeTrainingRoot == null && old.Order.SequenceEqual(Order)
+        Require(old.CompositeQualification && old.CompositeTrainingRoot == null && old.Order.SequenceEqual(s_order)
             && old.ReplayExporterRecipe == ReplaySaveExport.PolicyIdentity
             && old.Files.Any(f => Path.GetFileName(f.Key) == "F10Recorder.Windows.dll" && f.Value == ReplayReferenceModel.AssemblyHash)
             && old.Files.Any(f => Path.GetFileName(f.Key) == "F10Recorder.Core.dll" && f.Value == ReplayReferenceModel.CoreHash)
@@ -176,12 +176,12 @@ internal static partial class ReplayCalibrationRun
             "Retained observations belong to different product/engine/policy bytes.");
         var target = ReplayStorage.ObserveCapacity(Path.GetDirectoryName(plan.Root));
         var result = new List<(Sample, ReplayCalibrationSourceReceipt, ReplayCalibrationSourceReceipt)>();
-        foreach (string label in Order.Take(2))
+        foreach (string label in s_order.Take(2))
         {
             string cell = Path.Combine(root, label), mainFile = Path.Combine(cell, "sample.json"), legacyFile = Path.Combine(cell, "legacy", "sample.json");
             Bound(mainFile); Bound(legacyFile);
-            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(mainFile), Json);
-            var legacy = JsonSerializer.Deserialize<Sample>(File.ReadAllText(legacyFile), Json);
+            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(mainFile), s_json);
+            var legacy = JsonSerializer.Deserialize<Sample>(File.ReadAllText(legacyFile), s_json);
             ReplayCalibrationSourceReceipt ReadVariant(Sample s, string directory) => ReadBoundCompositeVariant(s, directory, label, expected, target.Volume, target.AllocationUnit);
             var primary = ReadVariant(sample, cell); var paired = ReadVariant(legacy, Path.Combine(cell, "legacy"));
             RequireCompositePair(sample, legacy, primary, paired);
@@ -259,7 +259,7 @@ internal static partial class ReplayCalibrationRun
         {
             string managed = Path.Combine(directory, "managed-export.json"); Bound(managed);
             Require(q.ManagedExport.EvidenceHash == HashFile(managed)
-                && JsonSerializer.Serialize(s.ManagedExport, Json) == JsonSerializer.Serialize(JsonSerializer.Deserialize<ReplayManagedMuxReceipt>(File.ReadAllText(managed), Json), Json),
+                && JsonSerializer.Serialize(s.ManagedExport, s_json) == JsonSerializer.Serialize(JsonSerializer.Deserialize<ReplayManagedMuxReceipt>(File.ReadAllText(managed), s_json), s_json),
                 "Prior managed closure changed.");
         }
         else
@@ -333,7 +333,7 @@ internal static partial class ReplayCalibrationRun
     static void RequireCompositePair(Sample main, Sample legacy, ReplayCalibrationSourceReceipt q, ReplayCalibrationSourceReceipt lq,
         int referenceSeconds = 300, double maximumActiveGap = 500)
     {
-        Require(main.LegacyOutput != null && JsonSerializer.Serialize(main.LegacyOutput, Json) == JsonSerializer.Serialize(legacy, Json)
+        Require(main.LegacyOutput != null && JsonSerializer.Serialize(main.LegacyOutput, s_json) == JsonSerializer.Serialize(legacy, s_json)
             && main.Label == legacy.Label && main.Label == q.Label && q.Label == lq.Label
             && main.Scope == legacy.Scope && q.Scope == main.Scope && lq.Scope == main.Scope
             && main.Interval == legacy.Interval && main.Interval.Seconds == referenceSeconds && main.InputBytes == legacy.InputBytes

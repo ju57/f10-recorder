@@ -72,7 +72,7 @@ internal static partial class ReplayCalibrationRun
         && (DurationTrainingContinuation(p) ? p.ReplayMinutes == 30 && CanonicalOwnedPath(p.CompositeTrainingRoot) : p.CompositeTrainingRoot == null)
         && !p.ProductionQualification && p.ProductionTrainingRoot == null
         && p.ExactContinuationRoot == null && p.ExactHeldoutContinuationRoot == null
-        && p.Order != null && p.Order.SequenceEqual(WindowRecovery(p) ? ["H03"] : DurationTrainingContinuation(p) ? Order.Skip(3) : Order)
+        && p.Order != null && p.Order.SequenceEqual(WindowRecovery(p) ? ["H03"] : DurationTrainingContinuation(p) ? s_order.Skip(3) : s_order)
         && p.RetainedChildren == (WindowRecovery(p) ? 41 : DurationTrainingContinuation(p) ? 29 : 0) && p.MaximumChildren == 61
         && p.ValidationChildren == (WindowRecovery(p) ? 3 : DurationTrainingContinuation(p) ? 9 : 18)
         && (WindowRecovery(p) ? WindowRecoveryEnvelope(p) : DurationTrainingContinuation(p) ? p.RetainedElapsedSeconds == 9786.7313576
@@ -92,7 +92,7 @@ internal static partial class ReplayCalibrationRun
 
     // Contains no paths or role bindings that could authorize execution.
     static CalibrationPlan DurationPreview(string kind, int minutes) =>
-        new CalibrationPlan("unqueried-root","unqueried-engine","unqueried-environment",new(),Order,["unqueried-retained"],0,0,
+        new CalibrationPlan("unqueried-root","unqueried-engine","unqueried-environment",new(),s_order,["unqueried-retained"],0,0,
             MaximumChildren:61,BudgetBytes:DurationStopBytes(minutes)+1_000_000_000L,StopBytes:DurationStopBytes(minutes),
             DeadlineSeconds:minutes==30?30000:7200,RetainedOfflineSeconds:0,MetadataHandleRoots:["unqueried-retained"],ReuseCurrentMetadataHandles:true,
             DirectoryLimit:4096,OutputComponentBytes:DurationOutputBytes(minutes),RetainedBudgetBytes:8_000_000_000L,
@@ -128,7 +128,7 @@ internal static partial class ReplayCalibrationRun
         h03.EvidenceRoles.Add(WindowRecoveryRole, "unqueried-binding");
         Check(WindowQualification(h03) && DurationEnvelopeValid(h03) && CapacityEnvelopeValid(h03));
         Check(NewCohortBytes(h03) == 30_320_736_768L && QualificationFileForecast(h03) == 7330);
-        foreach (var invalid in new[] { h03 with { ReplayMinutes = 5 }, h03 with { Order = Order },
+        foreach (var invalid in new[] { h03 with { ReplayMinutes = 5 }, h03 with { Order = s_order },
             h03 with { Order = ["H02"] }, h03 with { RetainedChildren = 40 }, h03 with { ValidationChildren = 18 },
             h03 with { RetainedElapsedSeconds = 0 }, h03 with { RetainedOfflineSeconds = 0 },
             h03 with { RetainedElapsedSeconds = 30000 }, h03 with { RetainedElapsedSeconds = 500 },
@@ -201,7 +201,7 @@ internal static partial class ReplayCalibrationRun
             Check(p.RetainedBudgetBytes+p.OutsideBuildAllowanceBytes+NewCohortBytes(p)<p.StopBytes);
             Check(CapacityFileForecastFits(p.FileLimit-cell.Files,p.FileLimit,cell.Files));
             Check(!CapacityFileForecastFits(p.FileLimit-cell.Files+1,p.FileLimit,cell.Files));
-            foreach(var bad in new[]{p with{ReplayMinutes=2},p with{MaximumChildren=62},p with{Order=Order.Reverse().ToArray()},
+            foreach(var bad in new[]{p with{ReplayMinutes=2},p with{MaximumChildren=62},p with{Order=s_order.Reverse().ToArray()},
                 p with{SourceComponentBytes=p.SourceComponentBytes-1},p with{OutputComponentBytes=p.OutputComponentBytes-1},
                 p with{CopyFallbackReserveBytes=0},p with{CompositeTrainingRoot="old-model"},p with{CompositeExplicitForegroundRelease=false},
                 p with{DeadlineSeconds=p.DeadlineSeconds-1},p with{OfflineDeadlineSeconds=p.OfflineDeadlineSeconds-1},p with{RetainedChildren=1}})
@@ -236,7 +236,7 @@ internal static partial class ReplayCalibrationRun
                 Check(!FixedPurposeWindowValid(retained,now.AddSeconds(minimum),now.AddSeconds(minimum),now));
                 Check(retained.RetainedBudgetBytes + retained.OutsideBuildAllowanceBytes + NewCohortBytes(retained) < retained.StopBytes);
                 foreach (var bad in new[] { retained with { ReplayMinutes = 30 }, retained with { CompositeTrainingRoot = "old-training" },
-                    retained with { Order = Order.Skip(3).ToArray() }, retained with { RetainedChildren = 29 },
+                    retained with { Order = s_order.Skip(3).ToArray() }, retained with { RetainedChildren = 29 },
                     retained with { RetainedElapsedSeconds = 1 }, retained with { RetainedOfflineSeconds = 1 },
                     retained with { ValidationChildren = 9 }, retained with { RetainedBudgetBytes = 106_000_000_001L },
                     retained with { RetainedBudgetBytes = 8_000_000_000L }, retained with { StopBytes = retained.StopBytes - 1 },
@@ -249,14 +249,14 @@ internal static partial class ReplayCalibrationRun
             if (cell.Minutes == 30)
             {
                 var recovery = p with { FreshCandidateAdmission = DurationTrainingAdmission, CompositeTrainingRoot = @"D:\retained-training",
-                    Order = Order.Skip(3).ToArray(), RetainedChildren = 29, RetainedElapsedSeconds = 9786.7313576,
+                    Order = s_order.Skip(3).ToArray(), RetainedChildren = 29, RetainedElapsedSeconds = 9786.7313576,
                     RetainedOfflineSeconds = 749.5707710000011, ValidationChildren = 9, RetainedBudgetBytes = 60_000_000_000L };
                 Check(DurationEnvelopeValid(recovery));
                 Check(QualificationFreeRequirement(recovery) == 155_641_473_536L && NewCohortBytes(recovery) == 64_320_736_768L);
                 Check(QualificationFileForecast(recovery) == 19414);
                 Check(recovery.RetainedBudgetBytes + recovery.OutsideBuildAllowanceBytes + NewCohortBytes(recovery) < recovery.StopBytes);
                 foreach (var bad in new[] { recovery with { ReplayMinutes = 5 }, recovery with { CompositeTrainingRoot = null },
-                    recovery with { Order = Order }, recovery with { RetainedChildren = 0 }, recovery with { RetainedElapsedSeconds = 0 },
+                    recovery with { Order = s_order }, recovery with { RetainedChildren = 0 }, recovery with { RetainedElapsedSeconds = 0 },
                     recovery with { RetainedOfflineSeconds = 0 }, recovery with { RetainedBudgetBytes = 8_000_000_000L },
                     recovery with { ValidationChildren = 18 } })
                 {

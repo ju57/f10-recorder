@@ -31,7 +31,7 @@ internal static partial class ReplayCalibrationRun
         using var originalDocument = JsonDocument.Parse(File.ReadAllText(originalPath));
         var original = originalDocument.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>();
         ValidateResources(original);
-        Require(original.CompositeQualification && original.CompositeTrainingRoot != null && original.Order.SequenceEqual(Order.Skip(2)),
+        Require(original.CompositeQualification && original.CompositeTrainingRoot != null && original.Order.SequenceEqual(s_order.Skip(2)),
             "Only the completed four-case continuation is eligible.");
         string originalHash = HashFile(originalPath), prior = original.CompositeTrainingRoot;
         string controllerPath = p.GetProperty("originalController").GetString();
@@ -69,8 +69,8 @@ internal static partial class ReplayCalibrationRun
         {
             Check(); string cell = Path.Combine(original.Root, label), other = Path.Combine(cell, "legacy");
             Bound(Path.Combine(cell, "sample.json")); Bound(Path.Combine(other, "sample.json"));
-            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(Path.Combine(cell, "sample.json")), Json);
-            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(Path.Combine(other, "sample.json")), Json);
+            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(Path.Combine(cell, "sample.json")), s_json);
+            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(Path.Combine(other, "sample.json")), s_json);
             var q = ReadBoundCompositeVariant(sample, cell, label, bound, target.Volume, target.AllocationUnit);
             var lq = ReadBoundCompositeVariant(paired, other, label, bound, target.Volume, target.AllocationUnit);
             RequireCompositePair(sample, paired, q, lq);

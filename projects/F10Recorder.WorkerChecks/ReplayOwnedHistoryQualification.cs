@@ -34,7 +34,7 @@ internal static partial class ReplayCalibrationRun
         && p.CompositeQualification && p.CompositeManualForegroundHandoff && p.CompositeExplicitForegroundRelease
         && p.CompositeTrainingRoot==null && !p.ProductionQualification && p.ProductionTrainingRoot==null
         && p.ExactContinuationRoot==null && p.ExactHeldoutContinuationRoot==null
-        && p.Order!=null && p.Order.SequenceEqual(Order) && p.RetainedChildren==0 && p.MaximumChildren==61 && p.ValidationChildren==18
+        && p.Order!=null && p.Order.SequenceEqual(s_order) && p.RetainedChildren==0 && p.MaximumChildren==61 && p.ValidationChildren==18
         && p.RetainedElapsedSeconds==0 && p.RetainedOfflineSeconds==0 && p.DeadlineSeconds==5400 && p.OfflineDeadlineSeconds==1200
         && p.BudgetBytes==(OwnedHistoryRepair(p)?32_000_000_000:28_000_000_000) && p.StopBytes==(OwnedHistoryRepair(p)?31_000_000_000:27_000_000_000) && p.FloorBytes==60_000_000_000
         && p.RetainedBudgetBytes==(OwnedHistoryRepair(p)?8_000_000_000:4_000_000_000) && p.OutsideBuildAllowanceBytes==2_000_000_000
@@ -278,7 +278,7 @@ internal static partial class ReplayCalibrationRun
 
     internal static int OwnedHistoryAdmissionChecks()
     {
-        var p=new CalibrationPlan("D:\\current","unused","pure-owned-history",new(),Order,["D:\\retained"],0,0,MaximumChildren:61,
+        var p=new CalibrationPlan("D:\\current","unused","pure-owned-history",new(),s_order,["D:\\retained"],0,0,MaximumChildren:61,
             BudgetBytes:28_000_000_000,StopBytes:27_000_000_000,DeadlineSeconds:5400,RetainedOfflineSeconds:0,ReuseCurrentMetadataHandles:true,
             DirectoryLimit:4096,OutputComponentBytes:2_000_000_000,RetainedBudgetBytes:4_000_000_000,FileLimit:16384,OfflineDeadlineSeconds:1200,
             OutsideBuildAllowanceBytes:2_000_000_000,FreezeRetainedAllocations:true,ReplayExporterRecipe:ReplaySaveExport.PolicyIdentity,ValidationChildren:18,
@@ -293,7 +293,7 @@ internal static partial class ReplayCalibrationRun
         Check(OwnedHistoryEnvelopeValid(p));Check(NewCohortBytes(p)==20_643_108_864);Check(QualificationFreeRequirement(p)==87_286_217_728);
         foreach(var invalid in new[]{p with{BudgetBytes=p.BudgetBytes+1},p with{StopBytes=p.StopBytes-1},p with{FloorBytes=p.FloorBytes-1},
             p with{RetainedBudgetBytes=p.RetainedBudgetBytes-1},p with{OutsideBuildAllowanceBytes=p.OutsideBuildAllowanceBytes-1},
-            p with{AdditionalHistoricalReserveBytes=1},p with{CompositeTrainingRoot="old"},p with{Order=Order.Reverse().ToArray()},
+            p with{AdditionalHistoricalReserveBytes=1},p with{CompositeTrainingRoot="old"},p with{Order=s_order.Reverse().ToArray()},
             p with{MaximumChildren=62},p with{RetainedChildren=1},p with{DeadlineSeconds=5401},p with{FreshCandidateAdmission="unknown"}})
         {
             Check(!OwnedHistoryEnvelopeValid(invalid));

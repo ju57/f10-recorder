@@ -30,7 +30,7 @@ internal static partial class ReplayCalibrationRun
         var now = new DateTime(2026, 11, 14, 12, 0, 0, DateTimeKind.Utc);
         Check(MinimumFixedPurposeSeconds(p) == 1200 && FixedPurposeWindowValid(p, now.AddSeconds(1200), now.AddHours(2), now));
         Check(!FixedPurposeWindowValid(p, now.AddSeconds(1199), now.AddHours(2), now));
-        foreach (var bad in new[] { p with { ReplayMinutes = 1 }, p with { Order = Order }, p with { ValidationChildren = 18 },
+        foreach (var bad in new[] { p with { ReplayMinutes = 1 }, p with { Order = s_order }, p with { ValidationChildren = 18 },
             p with { MaximumChildren = 61 }, p with { CompositeTrainingRoot = "old-training" }, p with { DeadlineSeconds = 7200 },
             p with { EvidenceRoles = new() { ["fresh-candidate-qualification"] = "unqueried" } } })
         {

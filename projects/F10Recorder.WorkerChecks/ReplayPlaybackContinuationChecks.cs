@@ -40,7 +40,7 @@ internal static partial class ReplayCalibrationRun
         using (var root = PilotStorageObservation.Create(p.Root))
         {
             var controller = ContinuationController(p, h, wall);
-            Require(controller.Order.SequenceEqual(Order.Skip(1)) && controller.RetainedChildren == h.Children
+            Require(controller.Order.SequenceEqual(s_order.Skip(1)) && controller.RetainedChildren == h.Children
                 && controller.RetainedOfflineSeconds >= h.Offline && controller.RetainedElapsedSeconds >= h.Elapsed,
                 "Missing cumulative history.");
             using var sampler = new Sampler(controller, active: false);
@@ -78,7 +78,7 @@ internal static partial class ReplayCalibrationRun
     {
         var (p, sequence, settings) = context;
         string label = sequence.PendingLabel;
-        int i = Array.IndexOf(Order, label);
+        int i = Array.IndexOf(s_order, label);
         string cell = settings.OutputDirectory, buffer = Path.Combine(cell, "buffer");
         string scope = p.Context.Scope(p.Exporter, 1);
         Directory.CreateDirectory(buffer);

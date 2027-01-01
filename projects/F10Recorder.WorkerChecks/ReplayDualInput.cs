@@ -274,7 +274,7 @@ internal static partial class ReplayCalibrationRun
                     failed = _failed,
                     finalBadWindows = _bad
                 };
-                ClosureHash = ReplayCalibrationCatalog.ByteHash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(closure, Json));
+                ClosureHash = ReplayCalibrationCatalog.ByteHash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(closure, s_json));
                 Write(Path.Combine(_root, "dual-input.json"), closure);
             }
             Require(detached && !Control.TryAcquire(out _, out _), "Microphone shutdown unconfirmed.");

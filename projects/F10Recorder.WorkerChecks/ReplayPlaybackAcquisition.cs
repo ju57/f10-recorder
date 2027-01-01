@@ -33,7 +33,7 @@ internal static partial class ReplayCalibrationRun
         long source = DurationSourceBytes(minutes), output = DurationOutputBytes(minutes), copy = DurationCopyBytes(minutes);
         long scratch = checked(ReplaySaveExport.WorkDemand(ReplayReferenceModel.InputLimit(minutes), 65536).Total + 256_000_000L);
         long trace = checked((whole * 10L + 2) * 8192);
-        var commitments = new QualificationCommitments(Order, source, output, copy, scratch, trace, InventoryAllowance);
+        var commitments = new QualificationCommitments(s_order, source, output, copy, scratch, trace, InventoryAllowance);
         long stop = DurationStopBytes(minutes), budget = stop + 1_000_000_000L;
         const long existing = 8_000_000_000L, build = 2_000_000_000L;
         Require(checked(commitments.RemainingBytes + existing + build) < stop, "Playback commitments exceed the stop limit.");
@@ -63,7 +63,7 @@ internal static partial class ReplayCalibrationRun
             ReplayReferenceModel.ExporterIdentity, MediaDependency.ExecutableSha256, MediaDependency.ProbeSha256,
             host, capacity.Volume, systemVolume, capacity.AllocationUnit, output, key, context,
             separate ? DualFixture : key.Audio ? NamedCalibrationTone.Recipe : CalibrationPattern.VideoOnlyRecipe,
-            Order.ToArray(), ReplayExactExport.Arguments(info, interval, 3,
+            s_order.ToArray(), ReplayExactExport.Arguments(info, interval, 3,
                 "<owned-concat>", "<owned-partial>").ToArray(),
             ReplayExactExport.DecodeArguments("<owned-partial>", key.Audio, 60, separate ? interval : null).ToArray(),
             InspectionArguments("<evidence-root>", "<owned-final>", 60, key.Audio, key.TrackLayout),

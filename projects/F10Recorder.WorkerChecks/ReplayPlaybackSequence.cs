@@ -68,7 +68,7 @@ internal static partial class ReplayCalibrationRun
         // just-inspected pair. It cannot replace a failed or pending acquisition.
         internal void ImportFirst(PlaybackOutput primary, PlaybackOutput fallback)
         {
-            Require(Current == "T01" && _packet.Count == 0 && !_pending && plan.Labels.SequenceEqual(Order)
+            Require(Current == "T01" && _packet.Count == 0 && !_pending && plan.Labels.SequenceEqual(s_order)
                 && host.Identity == plan.Host && plan.Key == s_videoCell, "Expected a fresh video-only sequence.");
             _closed = true;
             var a = primary.Sample;
@@ -95,7 +95,7 @@ internal static partial class ReplayCalibrationRun
                         ? !plan.CaptureAuthorized && ((plan.Revision == DualPlanRevision && plan.Fixture == DualFixture)
                             || (plan.Revision == DualLiveRevision && plan.Fixture == DualLiveFixture))
                         : plan.Key.TrackLayout == AudioTrackLayout.Mixed && plan.Fixture == NamedCalibrationTone.Recipe)
-                    && plan.Labels.SequenceEqual(Order)
+                    && plan.Labels.SequenceEqual(s_order)
                 : plan.Key == s_videoCell && plan.Fixture == CalibrationPattern.VideoOnlyRecipe),
                 "Unexpected playback host or profile.");
             // Reserve both inspections and every remaining probe before any new work.

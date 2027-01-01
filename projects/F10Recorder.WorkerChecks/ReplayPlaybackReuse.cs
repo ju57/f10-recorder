@@ -169,7 +169,7 @@ internal static partial class ReplayCalibrationRun
             && !File.Exists(Path.Combine(root, "failure.json")), "T01 was not completed under the retained contract.");
         var args = RetainedJson(Path.Combine(cell, "capture-arguments.json")).Deserialize<string[]>();
         CheckT01Arguments(current, ReplayCalibrationStartup.NormalizeCaptureArguments(args, cell));
-        CheckT01Settings(RetainedJson(Path.Combine(cell, "settings.json")).Deserialize<Settings>(Json), cell);
+        CheckT01Settings(RetainedJson(Path.Combine(cell, "settings.json")).Deserialize<Settings>(s_json), cell);
         Require(RetainedJson(Path.Combine(cell, "fixture-ready.json")).GetProperty("recipe").GetString() == current.Fixture,
             "Unexpected T01 fixture recipe.");
 
@@ -248,7 +248,7 @@ internal static partial class ReplayCalibrationRun
         sequence.Begin("T02", past.Charge, capacity.AvailableBytes, system.AvailableBytes, past.Children + 1,
             files.Count, files.Directories, past.Elapsed, past.Offline);
         Write(Path.Combine(scratch, "review.json"), new {
-            result = "eligible-first-training-pair", launchAuthorized = false, next = "T02", remaining = Order.Skip(1),
+            result = "eligible-first-training-pair", launchAuthorized = false, next = "T02", remaining = s_order.Skip(1),
             manifestHash, scheduleHash = past.ScheduleHash, contractHash = past.ContractHash, originalHelper = past.ParentHelper,
             reviewHelper = current.Helper, current.Exporter, current.Host, current.Volume, current.Key,
             pairHash = past.PairHash, first.SelectionHash, first.InputBytes, first.SegmentCount,

@@ -162,7 +162,7 @@ internal static partial class ReplayCalibrationRun
         grant["approvedUtc"] = now.AddMinutes(-20);
         foreach (string kind in new[] { WindowAdmission, NativeWindowAdmission, WindowRecoveryAdmission })
         {
-            string[] order = kind == WindowRecoveryAdmission ? ["H03"] : Order;
+            string[] order = kind == WindowRecoveryAdmission ? ["H03"] : s_order;
             plan = Plan(kind, order);
             grant["approvedCaptures"] = order.Length;
             bytes = Bytes();
