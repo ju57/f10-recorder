@@ -238,6 +238,9 @@ log requires separate reconciliation.
 Run the [local lint command](development.md#lint-source-files) before a PR.
 The portable CI suite runs the same [checker](../tests/lint.ps1).
 It reads source without running the scripts, building projects or rewriting files.
+By default, Git lists tracked and non-ignored untracked PowerShell scripts,
+modules and C# files throughout the checkout. Extension matching is
+case-insensitive. These checks require no Git history.
 
 ### Native command results
 
@@ -259,19 +262,8 @@ commands separately. A preference assignment can make a finding advisory.
 ### C# source conventions
 
 The checker uses PowerShell's Roslyn syntax parser across maintained C#
-sources, including tests and prototypes. During migration, it checks
-non-ignored untracked files, paths added since `0285d82` and paths added
-since the comparison base, including moves. For edited legacy files it
-blocks findings if the file was clean at the base. Existing debt in other
-files does not block the change. Review edits to files still carrying debt.
-
-Local checks compare against the merge base of HEAD and `origin/main`.
-Fetch full history and refresh `origin/main` before checking. Portable CI
-uses the pull request's base revision or the previous tip on a main push.
-Missing history fails the check. When integrating a migration batch, pass
-`-MigrationBase` with the previous integration tip's full SHA to also
-protect files clean at that ancestor. Remove both historical comparisons
-and this option when all C# files pass global enforcement.
+sources, including tests and prototypes. The same rules apply to existing,
+new and moved files.
 
 - F10CS001 requires braces on conditional and loop bodies, allowing `else if`.
 - F10CS002 checks the prefix and lowercase initial of private instance

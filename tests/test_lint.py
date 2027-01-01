@@ -1,6 +1,4 @@
 """Exercise the lint command on source text without running its inputs."""
-import json
-import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -92,103 +90,77 @@ exit $LASTEXITCODE
                 self.assertIn("F10PS001", self.lint(setup + "\ngit status; exit 0"))
 
 
-class MigrationTests(unittest.TestCase):
-    source = "class C { int wrong; }"
-
+class DiscoveryTests(unittest.TestCase):
     def git(self, *args):
-        return subprocess.check_output(
-            ["git", "-c", "user.name=Lint", "-c", "user.email=lint@example.org", *args],
-            cwd=self.root, text=True,
-        ).strip()
+        subprocess.run(
+            ["git", "-c", "user.name=Lint", "-c", "user.email=lint@example.org",
+             "-c", "commit.gpgsign=false", *args],
+            cwd=self.root, check=True,
+        )
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.git("clone", "--quiet", "--shared", "--no-checkout", str(Path.cwd()), ".")
-        self.clean = self.root / "projects/F10Recorder.AcceptanceUi/DesktopSave.cs"
-        self.legacy = self.root / "tests/ReplayAcceptanceNative.cs"
-        self.clean.parent.mkdir(parents=True)
-        self.legacy.parent.mkdir()
-        self.clean.write_text("class C { int _value; }")
-        self.legacy.write_text(self.source)
-        self.git("add", ".")
-        self.git("commit", "-qm", "Trusted tree")
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("init", "-q")
 
-    def lint(self, status, event="", args=(), **payload):
-        path = self.root / "event.json"
-        path.write_text(json.dumps(payload))
-        before = self.git("status", "--porcelain")
+    def write(self, name, source):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+        return path
+
+    def lint(self, status, *paths):
         result = subprocess.run(
-            ["pwsh", "-NoProfile", "-File", Path("tests/lint.ps1").resolve(), *args], cwd=self.root,
-            env={**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_EVENT_PATH": str(path),
-                 "GITHUB_REF": "refs/heads/main"},
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            ["pwsh", "-NoProfile", "-File", Path("tests/lint.ps1").resolve(), *paths],
+            cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
         self.assertEqual(status, result.returncode, result.stdout)
-        self.assertEqual(before, self.git("status", "--porcelain"))
-        return result.stdout
+        return result.stdout.splitlines()
 
-    def test_default_scope_includes_tracked_and_untracked_sources(self):
-        self.clean.write_text(self.source)
-        self.legacy.write_text(self.source + "// unrelated edit")
-        (self.root / "projects/Tracked.cs").write_text(self.source)
-        self.git("add", "projects")
-        (self.root / "projects/Local.CS").write_text(self.source)
-        (self.root / "script.ps1").write_text("git status")
-        output = self.lint(1)
-        base = self.git("rev-parse", "HEAD")
-        self.assertEqual(output, self.lint(1, "pull_request", pull_request={"base": {"sha": base}}))
-        self.assertNotIn(self.legacy.name, output)
-        for name in (self.clean.name, "Tracked.cs", "Local.CS", "script.ps1"):
-            self.assertIn(name + ":1: F10", output)
-
-    def test_migration_then_regression_on_pr_merge_and_main_push(self):
-        self.legacy.write_text("class C { int _value; }")
-        self.git("commit", "-qam", "Land migration")
-        base = self.git("rev-parse", "HEAD")
-        self.legacy.write_text(self.source)
-        self.git("commit", "-qam", "Regress")
-        feature = self.git("rev-parse", "HEAD")
-        self.git("checkout", "-q", "--detach", base)
-        self.git("merge", "-q", "--no-ff", "-m", "Test merge", feature)
-        expected = self.legacy.name + ":1: F10CS002"
-        self.assertIn(expected, self.lint(1, args=("-MigrationBase", base)))
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.assertIn(expected, self.lint(1, "pull_request", pull_request={"base": {"sha": base}}))
-        self.assertIn(expected, self.lint(1, "push", before=base))
-        self.assertEqual(self.source, self.legacy.read_text())
-
-    def test_move_to_vacated_path_and_deletion(self):
-        self.clean.unlink()
-        self.legacy.write_text(self.source + "// unrelated edit")
-        self.lint(0)
-        self.git("commit", "-qam", "Remove clean file")
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.lint(0)
-        self.git("mv", str(self.legacy), str(self.clean))
-        output = self.lint(1)
-        self.assertIn(self.clean.name + ":1: F10CS002", output)
-        self.assertEqual(output, self.lint(1, "push", before=self.git("rev-parse", "HEAD")))
-
-    def test_missing_history_fails_closed(self):
-        self.assertIn("migration base", self.lint(1, "push", before="0" * 40))
-        self.assertIn("migration base", self.lint(1, "pull_request"))
-        self.git("update-ref", "-d", "refs/remotes/origin/main")
-        self.assertIn("Fetch origin/main", self.lint(1))
-
-    def test_paths_added_after_adoption_remain_protected(self):
-        added = self.root / "projects/new file.cS"
-        added.write_text(self.source)
+    def test_global_scope_without_adoption_history(self):
+        source = "class C { int wrong; void M() { if (true) return; } }"
+        files = [self.write(name, source) for name in (
+            "tests/IndexedReaderPrototype/Program.cs",
+            "tests/MfDecoderPrototype/Program.cs",
+            "tests/NativeReplayPrototype/Program.cs",
+            "tests/ReplayAcceptanceNative.cs",
+        )]
+        edited = self.write("src/Edited.cs", "class C { int _value; }")
+        self.write("src/Old.cs", source)
         self.git("add", ".")
-        self.git("commit", "-qm", "Post adoption path")
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.assertIn(added.name + ":1: F10CS002", self.lint(1))
+        self.git("commit", "-qm", "Existing sources")
+        edited.write_text(source)
+        files.append(edited)
+        self.git("mv", "src/Old.cs", "src/Moved.cS")
+        files.append(self.root / "src/Moved.cS")
+        files.append(self.write("projects/New file.cs", source))
+        self.git("add", "projects")
+        files.append(self.write("src/Local.CS", source))
+        scripts = [self.write(name, "git status") for name in ("script.PS1", "module.psm1")]
+        self.write(".gitignore", "output/")
+        self.write("output/Generated.cs", source)
+        self.write("output/Generated.ps1", "git status")
 
-    def test_additional_base_cannot_exempt_a_clean_main_path(self):
-        self.clean.write_text(self.source)
-        self.git("commit", "-qam", "Regress")
-        tip = self.git("rev-parse", "HEAD")
-        output = self.lint(1, args=("-MigrationBase", tip))
-        self.assertIn(self.clean.name + ":1: F10CS002", output)
+        explicit = self.lint(1, *files, *scripts)
+        for path in files:
+            for rule in ("F10CS001", "F10CS002"):
+                self.assertTrue(any(line.startswith(f"{path}:1: {rule}") for line in explicit), path)
+        for path in scripts:
+            self.assertTrue(any(line.startswith(f"{path}:1: F10PS001") for line in explicit), path)
+        self.assertCountEqual(explicit, self.lint(1))
+        for path in files:
+            self.assertEqual(source, path.read_text())
+        for path in scripts:
+            self.assertEqual("git status", path.read_text())
+
+    def test_existing_contracts_and_unstaged_deletion(self):
+        contract = self.write("src/Contract.cs", "[DataContract] class C { int Name; }")
+        obsolete = self.write("src/Old.cs", "class C { int wrong; }")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Existing contract")
+        obsolete.unlink()
+        self.assertEqual([], self.lint(0))
+        self.assertEqual([], self.lint(0, contract))
+        self.assertFalse(obsolete.exists())
+        self.assertEqual("[DataContract] class C { int Name; }", contract.read_text())

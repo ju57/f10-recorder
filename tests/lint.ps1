@@ -2,10 +2,7 @@ using namespace Microsoft.CodeAnalysis.CSharp.Syntax
 using namespace System.Management.Automation.Language
 
 [CmdletBinding(PositionalBinding=$false)]
-param(
-    [Parameter(ValueFromRemainingArguments)][string[]]$Paths,
-    [string]$MigrationBase
-)
+param([Parameter(ValueFromRemainingArguments)][string[]]$Paths)
 $ErrorActionPreference = 'Stop'
 
 function Find-NativeFailure([string]$File) {
@@ -124,65 +121,15 @@ function Get-GitPaths {
     ($names -join "`n") -split "`0" | Where-Object { $_ }
 }
 
-function Get-MigrationBase {
-    # A push checkout can already have origin/main at the revision under test.
-    if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -or
-        ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main')) {
-        $eventData = Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json -AsHashtable
-        if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { return $eventData.pull_request.base.sha }
-        return $eventData.before
-    }
-    $revision = git merge-base HEAD refs/remotes/origin/main
-    if ($LASTEXITCODE) { throw 'Fetch origin/main and full history before linting.' }
-    return $revision
-}
-
-$bases = @()
 if (!$Paths) {
-    $bases = @((Get-MigrationBase))
-    if (!$bases.Count) { throw 'Missing C# migration base.' }
-    if ($MigrationBase) { $bases += $MigrationBase }
-    $Paths = @(Get-GitPaths ls-files -z --cached --others --exclude-standard -- ':(icase)*.ps1' ':(icase)*.psm1')
-    $required = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $modified = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($base in $bases) {
-        if ($base -notmatch '^[0-9a-f]{40}$') { throw 'Missing C# migration base.' }
-        git merge-base --is-ancestor $base HEAD
-        if ($LASTEXITCODE) { throw 'C# migration base is missing or unrelated. Fetch full history.' }
-        $edited = @(Get-GitPaths diff -z --no-renames --diff-filter=MT --name-only $base -- ':(icase)*.cs')
-        $modified.UnionWith([string[]]$edited)
-    }
-
-    # Always check additions, including moves and paths added since adoption.
-    $adoption = '0285d82d82722a61254a0f68a3f687d2d1deb966'
-    foreach ($revision in $bases + $adoption) {
-        $added = @(Get-GitPaths diff -z --no-renames --diff-filter=A --name-only $revision -- ':(icase)*.cs')
-        $required.UnionWith([string[]]$added)
-    }
-    $untracked = @(Get-GitPaths ls-files -z --others --exclude-standard -- ':(icase)*.cs')
-    $required.UnionWith([string[]]$untracked)
-    $modified.ExceptWith($required)
-    $Paths += @($required) + @($modified)
+    # The index still lists C# paths deleted in the working tree.
+    $Paths = Get-GitPaths ls-files -z --cached --others --exclude-standard -- ':(icase)*.cs' ':(icase)*.ps1' ':(icase)*.psm1' |
+        Where-Object { $_ -notlike '*.cs' -or (Test-Path -LiteralPath $_ -PathType Leaf) }
 }
 $issues = foreach ($path in $Paths) {
-    $file = Get-Item -LiteralPath $path
+    $file = Get-Item -LiteralPath $path -Force
     switch ($file.Extension) {
-        '.cs' {
-            $current = Find-ConventionViolation $file.FullName ([IO.File]::ReadAllText($file.FullName))
-            if (!$current -or !$bases.Count -or $required.Contains($path)) {
-                $current
-                continue
-            }
-            # Existing debt is exempt only if every trusted tree still had debt here.
-            foreach ($base in $bases) {
-                $previous = git show "${base}:$path"
-                if ($LASTEXITCODE) { throw "Cannot read $path at $base" }
-                if (!(Find-ConventionViolation $path ($previous -join "`n"))) {
-                    $current
-                    break
-                }
-            }
-        }
+        '.cs' { Find-ConventionViolation $file.FullName ([IO.File]::ReadAllText($file.FullName)) }
         '.ps1' { Find-NativeFailure $file.FullName }
         '.psm1' { Find-NativeFailure $file.FullName }
         default { throw "Unsupported source path $path" }
