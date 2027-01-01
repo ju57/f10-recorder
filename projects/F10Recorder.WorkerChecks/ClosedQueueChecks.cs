@@ -17,7 +17,10 @@ internal static class ClosedQueueChecks
     }
     static void Check(bool condition, string message)
     {
-        if (!condition) throw new IOException(message);
+        if (!condition)
+        {
+            throw new IOException(message);
+        }
     }
     static WorkerReply Call(string data, WorkerRequest request)
     {
@@ -37,7 +40,9 @@ internal static class ClosedQueueChecks
         var start = new ProcessStartInfo(Environment.ProcessPath)
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
             start.ArgumentList.Add(typeof(ClosedQueueChecks).Assembly.Location);
+        }
         start.ArgumentList.Add("--closed-queue-attach");
         start.ArgumentList.Add(data);
         using var child = Process.Start(start);
@@ -147,17 +152,23 @@ internal static class ClosedQueueChecks
         void Observe(string source, ReplayExportRequest request)
         {
             bool injectFailure = newFootage && request.Interval.End == 7.75;
-            if (!injectFailure && !(cancellation && request.Interval.End is 6.75 or 7.25 or 7.5)) lock (exports)
+            if (!injectFailure && !(cancellation && request.Interval.End is 6.75 or 7.25 or 7.5))
+            {
+                lock (exports)
             {
                 exporters.Add(source);
                 exports.Add((request.Interval.Start, request.Interval.End));
+            }
             }
             entered.Set();
             Check(hold.Wait(TimeSpan.FromSeconds(30)), "Export gate timeout.");
             if (injectFailure)
             {
                 Check(request.Preparation is { Joined: false }, "Failure did not exercise a live staged encoder.");
-                if (!cancellation) throw new IOException("Controlled predecessor failure.");
+                if (!cancellation)
+                {
+                    throw new IOException("Controlled predecessor failure.");
+                }
             }
         }
         // Closed inputs have no live acquisition cost. This model never enters a catalog.
@@ -173,8 +184,14 @@ internal static class ClosedQueueChecks
         var check = new ClosedReplayCheck(storage, () => sources.TryDequeue(out var source) ? source : null, (cache, id, closing) =>
         {
             bool first = ready.TrySetResult((cache, id));
-            if (!first) next.SetResult(id);
-            while (!closing() && !(first && replace.IsSet)) Thread.Sleep(10);
+            if (!first)
+            {
+                next.SetResult(id);
+            }
+            while (!closing() && !(first && replace.IsSet))
+            {
+                Thread.Sleep(10);
+            }
             if (newFootage && first)
             {
                 invalidated.Set();
@@ -203,7 +220,10 @@ internal static class ClosedQueueChecks
             var reply = Call(data, new() { Command = "save", AttachUi = true });
             trace.Add(new { reply.ReplayAccepted, reply.ReplayQueued, reply.ReplayRejection, reply.ReplayRequestId,
                 reply.ReplaySessionId, reply.ReplayRequestedQpc, reply.ReplayRequestEnd, elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds });
-            if (reply.ReplayAccepted == true) admissions.Add(reply);
+            if (reply.ReplayAccepted == true)
+            {
+                admissions.Add(reply);
+            }
             return reply;
         }
         int Owners()
@@ -251,7 +271,10 @@ internal static class ClosedQueueChecks
                         notices.Add(item.Message);
                         trace.Add(new { item.Title, item.Message });
                     }
-                    if (item.Kind != "saved" || item.ReplayRequestId == null) continue;
+                    if (item.Kind != "saved" || item.ReplayRequestId == null)
+                    {
+                        continue;
+                    }
                     trace.Add(new { item.ReplayRequestId, item.ReplayRequestedQpc, item.ReplayRequestedUtc, item.Message, item.ReplayOutcome });
                     if (cancellation && item.ReplayOutcome == "Canceled")
                     {
@@ -259,11 +282,16 @@ internal static class ClosedQueueChecks
                         Check(target != null && !item.Success && item.ReplayRequestId == target.ReplayRequestId
                             && item.ReplayRequestedQpc == target.ReplayRequestedQpc && canceled.Add(item.ReplayRequestId.Value),
                             "Wrong cancellation identity or duplicate terminal event.");
-                        if (target == failed) failureConfirmed = true;
+                        if (target == failed)
+                        {
+                            failureConfirmed = true;
+                        }
                         continue;
                     }
                     if (cancellation && cancelTargets.Any(r => r.ReplayRequestId == item.ReplayRequestId))
+                    {
                         throw new IOException("Unexpected cancellation outcome: " + item.ReplayOutcome + " " + item.Message);
+                    }
                     if (failed != null && item.ReplayRequestId == failed.ReplayRequestId)
                     {
                         Check(!failureConfirmed && !item.Success && item.ReplayOutcome == "Failed"
@@ -406,8 +434,11 @@ internal static class ClosedQueueChecks
                     && metrics.LastSaveStart == start && metrics.LastSaveEnd == end, "Incorrect published interval.");
             }
             Check(!Status().Config.OnlyNewFootage, "Full replay must be the default.");
-            if (cancellation) Check(Cancel(null).Error != null && Cancel(Guid.NewGuid()).Error != null
+            if (cancellation)
+            {
+                Check(Cancel(null).Error != null && Cancel(Guid.NewGuid()).Error != null
                 && Status().ReplayRequests.Length == 0, "Cancellation before admission succeeded.");
+            }
             hold.Set();
             Save(1, 0, 4.75);
             Policy(true);
@@ -421,21 +452,28 @@ internal static class ClosedQueueChecks
                 cache.OwnedRequestCreatedForChecks = files => native = files;
                 original.AfterValidation = request =>
                 {
-                    if (request.Interval.End is not (5.75 or 6.75)) return;
+                    if (request.Interval.End is not (5.75 or 6.75))
+                    {
+                        return;
+                    }
                     var directory = native.DirectoryOwner(Path.GetDirectoryName(request.Partial)).Native;
                     var requestId = cache.GetRequests().Single().RequestId;
                     if (request.Interval.End == 5.75)
+                    {
                         directory.AfterNativeMutationForChecks = () =>
                         {
                             directory.AfterNativeMutationForChecks = null;
                             lateRejected = cache.Cancel(requestId) != null;
                         };
+                    }
                     else
+                    {
                         directory.BeforeNativeMutationForChecks = () =>
                         {
                             directory.BeforeNativeMutationForChecks = null;
                             beforeRename = cache.Cancel(requestId) == null;
                         };
+                    }
                 };
             }
             Save(2, 4.75, 5.75);
@@ -457,7 +495,9 @@ internal static class ClosedQueueChecks
                 original.DuringExport = request =>
                 {
                     if (!duringMux && request.Closure.PacketStarted && request.ManagedMux == null && File.Exists(request.Partial))
+                    {
                         duringMux = cache.Cancel(cache.GetRequests().Single().RequestId) == null;
+                    }
                 };
                 ExpectCanceled();
                 Check(duringMux, "Missing active packet mux cancellation.");
@@ -465,7 +505,9 @@ internal static class ClosedQueueChecks
                 original.DuringExport = request =>
                 {
                     if (!duringClosure && request.ClosingProducers && request.Closure.PacketStarted && request.ManagedMux == null)
+                    {
                         duringClosure = cache.Cancel(cache.GetRequests().Single().RequestId) == null;
+                    }
                 };
                 ExpectCanceled();
                 Check(duringClosure, "Missing cancellation during final mux observation.");
@@ -494,7 +536,10 @@ internal static class ClosedQueueChecks
                 original.DuringExport = request =>
                 {
                     if (request.Interval.End != 7.75 || boundary != null ||
-                        request.Preparation is not { Joined: false, Timing.FeedAuthorized: > 0 } stage) return;
+                        request.Preparation is not { Joined: false, Timing.FeedAuthorized: > 0 } stage)
+                    {
+                        return;
+                    }
                     boundary = stage.Timing;
                     var reply = Cancel(failed.ReplayRequestId);
                     Check(reply.Error == null && reply.Status.ReplayRequests[0].State == "Canceling",
@@ -550,8 +595,14 @@ internal static class ClosedQueueChecks
         {
             Check(Task.WaitAny([ready.Task, exit.Task], 10000) == 0, "Worker failed to arm the closed source.");
             var (cache, id) = ready.Task.Result;
-            if (newFootage) ExerciseNewFootage(cache, id);
-            else ExerciseQueue(cache, id);
+            if (newFootage)
+            {
+                ExerciseNewFootage(cache, id);
+            }
+            else
+            {
+                ExerciseQueue(cache, id);
+            }
             Check(Status().ReplayRequests.Length == 0 && Owners() == 0, "Queue or claims remained.");
             if (cancellation)
             {
@@ -571,7 +622,10 @@ internal static class ClosedQueueChecks
             detach.Set();
             if (!exit.Task.IsCompleted)
             {
-                for (int i = 0; i < 300 && Status().Saving; i++) Thread.Sleep(100);
+                for (int i = 0; i < 300 && Status().Saving; i++)
+                {
+                    Thread.Sleep(100);
+                }
                 Call(data, new() { Command = "quit" });
             }
             Check(worker.Join(10000) && exit.Task.Result == 0, "Worker did not exit cleanly.");
@@ -614,7 +668,7 @@ sealed class QueueFixtureSource(IReplaySessionSource session, double[] cutoffs, 
 {
     public ReplaySessionInfo ReplayInfo => session.ReplayInfo with { ReplaySeconds = window };
     // A shortened rolling window lets maintenance prune real files from a 62s fixture.
-    int next;
+    int _next;
     public Action OnStop;
     public bool Released;
     public bool SupportsOwnedExport => session.SupportsOwnedExport;
@@ -633,7 +687,9 @@ sealed class QueueFixtureSource(IReplaySessionSource session, double[] cutoffs, 
     {
         if (s.ExporterIdentity != OutputDemandIdentity || ReplayInfo.ReplaySeconds is not (10 or 30) ||
             Directory.GetFiles(ReplayInfo.Directory, "chunk-*.ts").Sum(x => new FileInfo(x).Length) > 32L << 20)
+        {
             throw new IOException("Outside generated input envelope.");
+        }
         var capacity = ReplayStorage.ObserveCapacity(s.Destination);
         return new(ReplayOutputEvidenceKind.SourceBound, "generated-queue-only", s.Identity, OutputDemandIdentity,
             capacity.Volume, capacity.AllocationUnit, 192L << 20, true, null, 192L << 20, new(48L << 20, 16L << 20));
@@ -641,7 +697,7 @@ sealed class QueueFixtureSource(IReplaySessionSource session, double[] cutoffs, 
     public void Dispose() { session.Dispose(); Released = true; }
     public void StopCapture() { session.StopCapture(); OnStop?.Invoke(); }
     public void FreezeAt(long t) => session.FreezeAt(t);
-    public double SaveCutoffAt(long t) => cutoffs[next++];
+    public double SaveCutoffAt(long t) => cutoffs[_next++];
     public void CheckCaptureHealth(double end) => session.CheckCaptureHealth(end);
     internal volatile int VisibleSegments = int.MaxValue;
     private int _segmentReads;

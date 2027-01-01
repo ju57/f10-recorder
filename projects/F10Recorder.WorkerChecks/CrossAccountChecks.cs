@@ -14,7 +14,10 @@ internal static class CrossAccountChecks
     // creates accounts, launches runas, or changes account policy.
     internal static int Server(string data)
     {
-        if (Directory.Exists(data) && Directory.EnumerateFileSystemEntries(data).Any()) throw new IOException("Use a new empty directory for each cross-account trial.");
+        if (Directory.Exists(data) && Directory.EnumerateFileSystemEntries(data).Any())
+        {
+            throw new IOException("Use a new empty directory for each cross-account trial.");
+        }
         Directory.CreateDirectory(data); string root = Path.Combine(data, "private");
         TrustedStorage.CreatePrivateDirectory(root); ProfileOwnership.RootDirectory = root;
         string profile = Path.Combine(data, "profile"); Directory.CreateDirectory(profile);
@@ -29,9 +32,18 @@ internal static class CrossAccountChecks
         var connection = pipe.BeginWaitForConnection(null, null); var clock = Stopwatch.StartNew();
         try
         {
-            while (clock.Elapsed < TimeSpan.FromMinutes(3) && !File.Exists(responsePath) && !connection.IsCompleted) Thread.Sleep(100);
-            if (connection.IsCompleted) throw new IOException("A foreign account reached the protected audio pipe.");
-            if (!File.Exists(responsePath)) throw new TimeoutException("No different-account result received; cross-account verification remains outstanding.");
+            while (clock.Elapsed < TimeSpan.FromMinutes(3) && !File.Exists(responsePath) && !connection.IsCompleted)
+            {
+                Thread.Sleep(100);
+            }
+            if (connection.IsCompleted)
+            {
+                throw new IOException("A foreign account reached the protected audio pipe.");
+            }
+            if (!File.Exists(responsePath))
+            {
+                throw new TimeoutException("No different-account result received; cross-account verification remains outstanding.");
+            }
             var result = JsonSerializer.Deserialize<ClientResult>(File.ReadAllText(responsePath), WorkerProtocol.Json);
             bool passed = result != null && result.ClientSid != challenge.OwnerSid && result.PipeDenied && result.OwnershipDenied && result.Error == null;
             File.WriteAllText(Path.Combine(data, "verification.json"), JsonSerializer.Serialize(new { result = passed ? "passed" : "failed", ownerSid = challenge.OwnerSid, client = result }, WorkerProtocol.Json));
@@ -47,7 +59,10 @@ internal static class CrossAccountChecks
         {
             var challenge = JsonSerializer.Deserialize<Challenge>(File.ReadAllText(challengePath), WorkerProtocol.Json) ?? throw new IOException("No challenge.");
             using var identity = WindowsIdentity.GetCurrent(); result.ClientSid = identity.User.Value;
-            if (result.ClientSid == challenge.OwnerSid) throw new IOException("Run this client under a genuinely different account.");
+            if (result.ClientSid == challenge.OwnerSid)
+            {
+                throw new IOException("Run this client under a genuinely different account.");
+            }
             try { using var pipe = new NamedPipeClientStream(".", challenge.Pipe, PipeDirection.In); pipe.Connect(3000); }
             catch (UnauthorizedAccessException) { result.PipeDenied = true; }
             try { using var file = new FileStream(challenge.LockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite); }

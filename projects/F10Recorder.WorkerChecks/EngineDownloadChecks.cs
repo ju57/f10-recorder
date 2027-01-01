@@ -12,7 +12,9 @@ internal static class EngineDownloadChecks
     internal static int Run(string root)
     {
         if (Directory.Exists(root))
+        {
             throw new IOException("Use a fresh download check directory.");
+        }
         TrustedStorage.CreatePrivateDirectory(root);
         RecorderHost.Initialize(root);
         MediaDependency.RootDirectory = Path.Combine(root, "managed");
@@ -25,7 +27,9 @@ internal static class EngineDownloadChecks
         string file = Path.Combine(root, "success.zip");
         MediaDependency.Download(uri, file);
         if (File.ReadAllText(file) != "fixture")
+        {
             throw new IOException("Redirected payload changed.");
+        }
 
         string bin = Path.GetDirectoryName(MediaDependency.ExecutablePath)!;
         TrustedStorage.CreatePrivateDirectory(MediaDependency.RootDirectory);
@@ -37,7 +41,9 @@ internal static class EngineDownloadChecks
             int result = MediaDependency.Install(root, true, (source, archive) =>
             {
                 if (source.AbsoluteUri != MediaDependency.PackageUrl)
+                {
                     throw new InvalidOperationException("Unexpected source.");
+                }
                 try
                 {
                     MediaDependency.Download(uri, archive);
@@ -49,10 +55,14 @@ internal static class EngineDownloadChecks
             });
             string error = File.ReadAllText(Path.Combine(root, "media-install-error.txt"));
             if (result != 1 || !error.Contains(expected, StringComparison.OrdinalIgnoreCase))
+            {
                 throw new IOException($"Expected {expected}, received {error}");
+            }
             if (Directory.EnumerateDirectories(MediaDependency.RootDirectory, ".install-*").Any()
                 || File.ReadAllText(MediaDependency.ExecutablePath) != "existing")
+            {
                 throw new IOException("Staging leaked or existing engine changed.");
+            }
         }
         server.GetAwaiter().GetResult();
         Console.WriteLine("Passed redirect, payload, interruption, HTTP error, checksum, reporting and cleanup checks.");
@@ -80,7 +90,9 @@ internal static class EngineDownloadChecks
                 agent |= line == "User-Agent: F10Recorder-Setup/1.0";
             }
             if (!agent)
+            {
                 throw new IOException("Missing setup user agent.");
+            }
             string body = reply.StartsWith("302", StringComparison.Ordinal) ? "" : "fixture";
             await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {reply}\r\nConnection: close\r\n\r\n{body}"), token);
         }

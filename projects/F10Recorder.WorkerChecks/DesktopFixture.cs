@@ -17,12 +17,12 @@ internal static class DesktopFixture
     }
     sealed class FixtureWindow : Forms.Form
     {
-        readonly Stopwatch elapsed = Stopwatch.StartNew();
-        readonly Forms.Timer timer = new() { Interval = 16 };
+        readonly Stopwatch _elapsed = Stopwatch.StartNew();
+        readonly Forms.Timer _timer = new() { Interval = 16 };
         internal FixtureWindow()
         {
             DoubleBuffered = true; BackColor = System.Drawing.Color.FromArgb(23, 27, 25);
-            timer.Tick += (_, _) => Invalidate(); timer.Start();
+            _timer.Tick += (_, _) => Invalidate(); _timer.Start();
         }
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
@@ -30,11 +30,18 @@ internal static class DesktopFixture
             using var font = new System.Drawing.Font("Segoe UI", 28);
             using var brush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(83, 197, 139));
             e.Graphics.DrawString("F10 Recorder · controlled acceptance", font, brush, 60, 80);
-            e.Graphics.DrawString(elapsed.Elapsed.ToString(@"hh\:mm\:ss\.fff"), font, brush, 60, 140);
+            e.Graphics.DrawString(_elapsed.Elapsed.ToString(@"hh\:mm\:ss\.fff"), font, brush, 60, 140);
             int span = Math.Max(1, ClientSize.Width - 160);
-            int x = 40 + (int)((elapsed.Elapsed.TotalSeconds * 160) % span);
+            int x = 40 + (int)((_elapsed.Elapsed.TotalSeconds * 160) % span);
             e.Graphics.FillRectangle(brush, x, ClientSize.Height / 2, 100, 100);
         }
-        protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _timer.Dispose();
+            }
+            base.Dispose(disposing);
+        }
     }
 }

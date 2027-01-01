@@ -18,7 +18,13 @@ internal static class EngineCapabilityChecks
         CheckedUtc = "2000-01-01T00:00:00.0000000Z", PackageVersion = "fixture",
         EngineSha256 = "fixture-engine", PackageSha256 = "fixture-package", Encoders = []
     };
-    static void Require(bool condition, string error) { if (!condition) throw new InvalidOperationException(error); }
+    static void Require(bool condition, string error)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(error);
+        }
+    }
     static async Task RequireRejected(Task<RecordingEngineCapabilities> operation, string message)
     {
         try { await operation; }

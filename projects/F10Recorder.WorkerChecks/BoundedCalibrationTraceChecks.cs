@@ -17,9 +17,22 @@ internal static class BoundedCalibrationTraceChecks
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
-        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+            base.Dispose(disposing);
+        }
     }
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason)
+    {
+        if (!value)
+        {
+            throw new IOException(reason);
+        }
+    }
     static bool Rejects(Action action) { try { action(); return false; } catch (IOException) { return true; } }
     internal static object PostCleanup()
     {
@@ -59,7 +72,14 @@ internal static class BoundedCalibrationTraceChecks
             trace.Append("first"); Require(blocked.Wait(1000), "Controlled writer did not block.");
             var timer = Stopwatch.StartNew();
             double enqueueMilliseconds = 0;
-            try { for (int n = 0; n < 10; n++) trace.Append("row" + n); enqueueMilliseconds = timer.Elapsed.TotalMilliseconds; }
+            try
+            {
+                for (int n = 0; n < 10; n++)
+                {
+                    trace.Append("row" + n);
+                }
+                enqueueMilliseconds = timer.Elapsed.TotalMilliseconds;
+            }
             finally { Thread.Sleep(650); release.Set(); }
             Require(enqueueMilliseconds < 500, "Enqueue waited for the stalled writer.");
             trace.CompleteAndCheck();

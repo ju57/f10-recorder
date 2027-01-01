@@ -8,7 +8,13 @@ internal static class CaptureStatusChecks
 {
     const string InterruptionReport = "[Parsed_gfxcapture_0 @ 00000130fb8aea40] F10 window acquisition interrupted";
 
-    static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
     sealed class FailedReader : MemoryStream
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -1011,7 +1017,10 @@ internal static class CaptureStatusChecks
             capture.Publish(attempt, CapturePhase.Buffering, "1 second", true);
             Require(log.Count > 0, "Capture transitions were not logged.");
             int before = log.Count;
-            for (int i = 2; i < 20; i++) capture.Publish(attempt, CapturePhase.Buffering, i + " seconds", true);
+            for (int i = 2; i < 20; i++)
+            {
+                capture.Publish(attempt, CapturePhase.Buffering, i + " seconds", true);
+            }
             Require(log.Count == before, "Buffer duration updates flooded transition history.");
             capture.Publish(attempt, CapturePhase.Recovering, "Temporary failure", false);
             capture.Publish(attempt, CapturePhase.Buffering, "Recovered", true);
@@ -1233,7 +1242,10 @@ internal static class CaptureStatusChecks
                 Require(delivered.Phase == expected && !delivered.Ready, "Delayed Ready replaced the current state.");
                 capture.Publish(attempt, CapturePhase.Starting, "Late starting", false);
                 capture.Publish(attempt, CapturePhase.Buffering, "Late ready", true);
-                while (queue.TryDequeue(out var next)) next();
+                while (queue.TryDequeue(out var next))
+                {
+                    next();
+                }
                 Require(delivered.Phase == expected && !delivered.Ready, "Late publication replaced current status.");
             });
         }
@@ -1523,10 +1535,16 @@ internal static class CaptureStatusChecks
             int reads = 0;
             var old = owner.NextGeneration(); old(() => reads += 100);
             var current = owner.NextGeneration(); current(() => reads++);
-            while (queue.TryDequeue(out var next)) next();
+            while (queue.TryDequeue(out var next))
+            {
+                next();
+            }
             Require(reads == 1, "An old engine callback was consumed.");
             current(() => reads++); owner.Dispose();
-            while (queue.TryDequeue(out var next)) next();
+            while (queue.TryDequeue(out var next))
+            {
+                next();
+            }
             Require(reads == 1, "A disposed owner consumed a callback.");
         });
         Check("late-initialization-and-cleanup-cannot-touch-replacement", () =>
@@ -1553,8 +1571,14 @@ internal static class CaptureStatusChecks
             capture.TryBeginAttempt("Starting", out var attempt); capture.AttachProcess(attempt, () => alive);
             queue.Clear(); capture.Publish(attempt, CapturePhase.Buffering, "Ready", true);
             int before = log.Count; alive = false;
-            while (queue.TryDequeue(out var next)) next();
-            for (int i = 0; i < 10; i++) Require(!capture.ReadCaptureStatus().Ready, "Read revived readiness.");
+            while (queue.TryDequeue(out var next))
+            {
+                next();
+            }
+            for (int i = 0; i < 10; i++)
+            {
+                Require(!capture.ReadCaptureStatus().Ready, "Read revived readiness.");
+            }
             Require(!delivered.Ready && log.Count == before + 1, "Exit was missed or logged repeatedly.");
             long? exitQpc = capture.InterruptionQpc;
             Require(exitQpc.HasValue && !capture.RestartPending, "The observed exit was missed or requested a reset.");
@@ -1583,7 +1607,10 @@ internal static class CaptureStatusChecks
             capture.TryBeginAttempt("Starting", out var attempt); capture.AttachProcess(attempt, () => true);
             capture.Publish(attempt, CapturePhase.Recovering, "Brief error", false);
             capture.Publish(attempt, CapturePhase.Buffering, "Advancing", true);
-            while (queue.TryDequeue(out var next)) next();
+            while (queue.TryDequeue(out var next))
+            {
+                next();
+            }
             Require(titles.SequenceEqual(new[] { "Replay recording active" }), "Ended recovery appeared after queue catch-up or readiness notice repeated.");
             Require(log.Any(line => line.Contains("phase=Recovering")), "Skipped recovery disappeared from history.");
         });
@@ -1602,7 +1629,10 @@ internal static class CaptureStatusChecks
             capture.Pause(true); dispatch(() => notices.PauseChanged(true));
             capture.Pause(false); dispatch(() => notices.PauseChanged(false));
             Task.WhenAll(a, b).WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-            while (queue.TryDequeue(out var next)) next();
+            while (queue.TryDequeue(out var next))
+            {
+                next();
+            }
             Require(titles.Where(t => t == "Saving replay…" || t == "Replay saved").SequenceEqual(new[] { "Saving replay…", "Replay saved", "Saving replay…", "Replay saved" }), "Save events were coalesced or reordered.");
             Require(titles.Contains("Replay recording paused") && titles.Contains("Starting replay recording"), "Pause confirmations were coalesced.");
         });
