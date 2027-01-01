@@ -17,13 +17,13 @@ internal sealed class SettingsWindow : Window
     {
         get;
     }
-    internal bool OverlayVisible => overlay?.IsVisible == true;
-    internal Window OverlaySurface => overlay;
-    internal Window OverlayBackdrop => backdrop;
+    internal bool OverlayVisible => _overlay?.IsVisible == true;
+    internal Window OverlaySurface => _overlay;
+    internal Window OverlayBackdrop => _backdrop;
     internal event Action VisibilityChanged;
-    Window backdrop, overlay;
-    bool wasVisible, exiting, dismissingOverlay;
-    IntPtr previousWindow;
+    Window _backdrop, _overlay;
+    bool _wasVisible, _exiting, _dismissingOverlay;
+    IntPtr _previousWindow;
     public SettingsWindow(IWindowsRecorder recorder)
     {
         _recorder = recorder;
@@ -46,7 +46,7 @@ internal sealed class SettingsWindow : Window
         CaptureVisibility.Exclude(this);
         Closing += (_, e) =>
         {
-            if (!exiting)
+            if (!_exiting)
             {
                 e.Cancel = true;
                 Dismiss();
@@ -91,12 +91,12 @@ internal sealed class SettingsWindow : Window
             Dismiss();
             return;
         }
-        previousWindow = Native.GetForegroundWindow();
-        wasVisible = IsVisible;
-        var area = Native.DisplayBounds(previousWindow);
+        _previousWindow = Native.GetForegroundWindow();
+        _wasVisible = IsVisible;
+        var area = Native.DisplayBounds(_previousWindow);
         double scale = Screens.ScreenFromPoint(new PixelPoint(area.Left, area.Top))?.Scaling ?? 1;
         Hide();
-        overlay = new Window
+        _overlay = new Window
         {
             Title = "F10 Recorder Replay Controls",
             WindowDecorations = WindowDecorations.None,
@@ -110,7 +110,7 @@ internal sealed class SettingsWindow : Window
             Position = new PixelPoint(area.Left, area.Top),
             Content = Overlay
         };
-        overlay.KeyDown += (_, e) =>
+        _overlay.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
             {
@@ -118,16 +118,16 @@ internal sealed class SettingsWindow : Window
                 Dismiss();
             }
         };
-        overlay.Closing += (_, e) =>
+        _overlay.Closing += (_, e) =>
         {
-            if (!dismissingOverlay)
+            if (!_dismissingOverlay)
             {
                 e.Cancel = true;
                 Dismiss();
             }
         };
         UpdateState();
-        backdrop = new Window
+        _backdrop = new Window
         {
             Title = "F10 Recorder Overlay Backdrop",
             WindowDecorations = WindowDecorations.None,
@@ -141,18 +141,18 @@ internal sealed class SettingsWindow : Window
             Position = new PixelPoint(area.Left, area.Top),
             CanResize = false
         };
-        backdrop.PointerPressed += (_, e) =>
+        _backdrop.PointerPressed += (_, e) =>
         {
-            if (e.GetCurrentPoint(backdrop).Properties.IsLeftButtonPressed)
+            if (e.GetCurrentPoint(_backdrop).Properties.IsLeftButtonPressed)
             {
                 Dismiss();
             }
         };
-        CaptureVisibility.Exclude(backdrop);
-        CaptureVisibility.Exclude(overlay);
-        backdrop.Show();
-        overlay.Show();
-        BringForward(overlay);
+        CaptureVisibility.Exclude(_backdrop);
+        CaptureVisibility.Exclude(_overlay);
+        _backdrop.Show();
+        _overlay.Show();
+        BringForward(_overlay);
         Overlay.FocusInitial();
         VisibilityChanged?.Invoke();
     }
@@ -166,23 +166,23 @@ internal sealed class SettingsWindow : Window
             return;
         }
         var current = Native.GetForegroundWindow();
-        var handle = overlay.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        bool restoreFocus = current == handle || current == backdrop?.TryGetPlatformHandle()?.Handle;
-        var closing = overlay;
-        overlay = null;
+        var handle = _overlay.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        bool restoreFocus = current == handle || current == _backdrop?.TryGetPlatformHandle()?.Handle;
+        var closing = _overlay;
+        _overlay = null;
         closing.Content = null;
-        dismissingOverlay = true;
+        _dismissingOverlay = true;
         try
         {
             closing.Close();
         }
         finally
         {
-            dismissingOverlay = false;
+            _dismissingOverlay = false;
         }
-        backdrop?.Close();
-        backdrop = null;
-        if (wasVisible)
+        _backdrop?.Close();
+        _backdrop = null;
+        if (_wasVisible)
         {
             // Restoring the editor must not activate it after the user switches away.
             // The previous foreground window is restored explicitly below when owned.
@@ -197,9 +197,9 @@ internal sealed class SettingsWindow : Window
                 ShowActivated = activate;
             }
         }
-        if (restoreFocus && Native.IsWindow(previousWindow))
+        if (restoreFocus && Native.IsWindow(_previousWindow))
         {
-            Native.SetForegroundWindow(previousWindow);
+            Native.SetForegroundWindow(_previousWindow);
         }
         VisibilityChanged?.Invoke();
     }
@@ -219,8 +219,8 @@ internal sealed class SettingsWindow : Window
     }
     internal void PrepareExit()
     {
-        exiting = true;
-        wasVisible = false;
+        _exiting = true;
+        _wasVisible = false;
         Panel.ClearWindowChoice();
         Dismiss();
     }
