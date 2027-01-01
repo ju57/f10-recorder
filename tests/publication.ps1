@@ -213,24 +213,60 @@ if ([IO.File]::ReadAllText($latest) -cne $before -or (& $verify).PackagePath -ne
 }
 
 $pending = @(Get-ChildItem -LiteralPath $store -Filter 'latest.json.*.tmp' | ForEach-Object Name)
+$attempts = @('promotion')
+# Keep the existing checkout's -Offline budget and comparison package intact.
+if (!$Offline) { $attempts += 'blocked-retry' }
+$failed = @{}
 $lock = [IO.File]::Open($latest, 'Open', 'Read', 'Read')
 try {
-    $promotionId = Invoke-RejectedBuild 'latest.json' 'promotion'
+    foreach ($attempt in $attempts) {
+        $id = Invoke-RejectedBuild 'latest.json' $attempt
+        if ([IO.File]::ReadAllText($latest) -cne $before -or (& $verify).PackagePath -ne $package.PackagePath) {
+            throw 'Failed promotion replaced the previous success.'
+        }
+        $name = "latest.json.$id.tmp"
+        $new = @(Get-ChildItem -LiteralPath $store -Filter 'latest.json.*.tmp' | Where-Object Name -NotIn $pending)
+        if ($new.Count -ne 1 -or $new[0].Name -cne $name -or
+            (Get-Content -Raw -LiteralPath "$store/$name" | ConvertFrom-Json).Current -cne $id) {
+            throw 'Unexpected pending selection. Preserve all attempts.'
+        }
+        foreach ($prior in $failed.Keys) {
+            if ((Get-FileHash -LiteralPath "$latest.$prior.tmp").Hash -cne $failed[$prior]) {
+                throw 'Blocked retry disturbed an earlier pending selection.'
+            }
+        }
+        $pending += $name
+        $failed.Add($id, (Get-FileHash -LiteralPath "$store/$name").Hash)
+        Assert-Rejection { & $verify -PackagePath "$store/$id" } 'Incomplete promotion'
+    }
 } finally { $lock.Dispose() }
-if ([IO.File]::ReadAllText($latest) -cne $before -or (& $verify).PackagePath -ne $package.PackagePath) {
-    throw 'Failed promotion replaced the previous success.'
-}
-$failed = @(Get-ChildItem -LiteralPath $store -Filter 'latest.json.*.tmp' | Where-Object Name -NotIn $pending)
-if ($failed.Count -ne 1) { throw 'Failed promotion is not distinguishable.' }
-$failedId = (Get-Content -Raw -LiteralPath $failed[0].FullName | ConvertFrom-Json).Current
-Assert-Rejection { & $verify -PackagePath "$store/$failedId" } 'Incomplete promotion'
-if ($failedId -cne $promotionId -or $failed[0].Name -cne "latest.json.$promotionId.tmp") {
-    throw 'Unexpected pending selection. Preserve both attempts.'
+
+if (!$Offline) {
+    $previous = ($before | ConvertFrom-Json).Current
+    $null = & $build -Publish -Offline
+    $before = [IO.File]::ReadAllText($latest)
+    $retry = $before | ConvertFrom-Json
+    if ($retry.Current -ceq $previous -or $retry.Previous -cne $previous) {
+        throw 'Retry did not advance selection from the last successful publication.'
+    }
+    $null = & $verify -ExpectedEngine Stock
+    $null = & $verify -PackagePath $package.PackagePath
+    foreach ($id in $failed.Keys) {
+        if ($retry.History.Id -ccontains $id) { throw 'Retry adopted an incomplete promotion.' }
+        Assert-Rejection { & $verify -PackagePath "$store/$id" } 'Incomplete promotion'
+    }
 }
 $lock = [IO.File]::Open("$root/.tools/build.lock", 'Open', 'ReadWrite', 'None')
 try {
     if ([IO.File]::ReadAllText($latest) -cne $before) { throw 'Concurrent publication.' }
-    foreach ($path in "$store/staging/$rejectedId","$store/$promotionId") {
+    $paths = @("$store/staging/$rejectedId")
+    foreach ($id in $failed.Keys) {
+        if ((Get-FileHash -LiteralPath "$latest.$id.tmp").Hash -cne $failed[$id]) {
+            throw "Changed pending selection: $id"
+        }
+        $paths += "$store/$id"
+    }
+    foreach ($path in $paths) {
         if (Test-Path -LiteralPath "$path.retain","$path.reference","$path.retirement.log","$path.pending" |
             Where-Object { $_ }) { throw "Protected simulation: $path" }
         $id = [IO.Path]::GetFileName($path)
@@ -244,7 +280,9 @@ try {
         }
     }
     $fixtureResult.RejectedNotice = $rejectedId
-    $fixtureResult.RejectedPromotion = $promotionId
-    [IO.File]::Move($failed[0].FullName, "$evidence/pending.json")
+    $fixtureResult.RejectedPromotions = @($failed.Keys)
+    foreach ($id in $failed.Keys) {
+        [IO.File]::Move("$latest.$id.tmp", "$evidence/pending-$id.json")
+    }
 } finally { $lock.Dispose() }
 'Passed publication checks.'
