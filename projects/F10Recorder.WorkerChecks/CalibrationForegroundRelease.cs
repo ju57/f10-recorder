@@ -18,13 +18,19 @@ internal sealed record CalibrationForegroundRelease(string Label, int Pid, long 
         catch (FileNotFoundException) { return false; }
         using (input)
         {
-            if (input.Length is <= 0 or > 4096) throw new IOException("Invalid foreground release size.");
+            if (input.Length is <= 0 or > 4096)
+            {
+                throw new IOException("Invalid foreground release size.");
+            }
             var bytes = new byte[checked((int)input.Length)];
             input.ReadExactly(bytes);
             CalibrationForegroundRelease response;
             try { response = JsonSerializer.Deserialize<CalibrationForegroundRelease>(bytes); }
             catch (JsonException error) { throw new IOException("Invalid foreground release JSON.", error); }
-            if (response != this) throw new IOException("Foreground release does not match this fixture and challenge.");
+            if (response != this)
+            {
+                throw new IOException("Foreground release does not match this fixture and challenge.");
+            }
             return true;
         }
     }

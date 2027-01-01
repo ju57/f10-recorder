@@ -9,34 +9,38 @@ namespace F10Recorder;
 // running from before recorder start through source/reference tail closure.
 sealed class NativePresentationReader : IDisposable
 {
-    IntPtr device,context,duplication,staging;
-    readonly int thread=Environment.CurrentManagedThreadId;
-    long acquired,releasedCount,produced,committed;
-    readonly Func<NativePresentationReader,CancellationToken,PresentationRow?>? fakeRead;
-    byte[] roi=[];
-    bool disposed,failed;
-    public long AcquiredRows=>acquired;
-    public long ReleasedRows=>releasedCount;
-    public long ProducedRows=>produced;
-    public long CommittedRows=>committed;
-    public bool Failed=>failed;
-    public bool CanSeal=>disposed&&!failed&&produced>0&&acquired==releasedCount&&acquired==produced&&produced==committed;
+    IntPtr _device,_context,_duplication,_staging;
+    readonly int _thread=Environment.CurrentManagedThreadId;
+    long _acquired,_releasedCount,_produced,_committed;
+    readonly Func<NativePresentationReader,CancellationToken,PresentationRow?>? _fakeRead;
+    byte[] _roi=[];
+    bool _disposed,_failed;
+    public long AcquiredRows=>_acquired;
+    public long ReleasedRows=>_releasedCount;
+    public long ProducedRows=>_produced;
+    public long CommittedRows=>_committed;
+    public bool Failed=>_failed;
+    public bool CanSeal=>_disposed&&!_failed&&_produced>0&&_acquired==_releasedCount&&_acquired==_produced&&_produced==_committed;
     // No native initialization: exercises the ACTUAL public failure/ledger path.
     internal NativePresentationReader(Func<NativePresentationReader,CancellationToken,PresentationRow?> fakeRead)
-    {this.fakeRead=fakeRead;}
-    internal void FakeAcquire(){Require(fakeRead!=null,"Generated backend only");acquired++;}
-    internal void FakeRelease(){Require(fakeRead!=null,"Generated backend only");releasedCount++;}
+    {this._fakeRead=fakeRead;}
+    internal void FakeAcquire(){Require(_fakeRead!=null,"Generated backend only");_acquired++;}
+    internal void FakeRelease(){Require(_fakeRead!=null,"Generated backend only");_releasedCount++;}
     public void CommitThrough(long row)
     {
-        try {Require(!disposed&&thread==Environment.CurrentManagedThreadId&&row>=committed&&row<=produced,"Trace cannot commit an unproduced row");committed=row;}
-        catch {failed=true;throw;}
+        try {Require(!_disposed&&_thread==Environment.CurrentManagedThreadId&&row>=_committed&&row<=_produced,"Trace cannot commit an unproduced row");_committed=row;}
+        catch {_failed=true;throw;}
     }
     public OutputDescription Output { get; private set; }
     static void HR(int hr)=>Marshal.ThrowExceptionForHR(hr);
-    static void Require(bool value,string message){if(!value)throw new IOException(message);}
+    static void Require(bool value,string message){if(!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static T Method<T>(IntPtr self,int slot) where T:Delegate
         =>Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(self),slot*IntPtr.Size));
-    void Check(){Require(!disposed&&!failed&&thread==Environment.CurrentManagedThreadId,"Observer owner/thread/failed state changed");}
+    void Check(){Require(!_disposed&&!_failed&&_thread==Environment.CurrentManagedThreadId,"Observer owner/thread/failed state changed");}
 
     internal NativePresentationReader(uint outputIndex,int expectedLeft,int expectedTop,int expectedWidth,int expectedHeight,string expectedDeviceName)
     {
@@ -44,8 +48,8 @@ sealed class NativePresentationReader : IDisposable
         IntPtr dxgiDevice=IntPtr.Zero,adapter=IntPtr.Zero,output=IntPtr.Zero,output1=IntPtr.Zero;
         try
         {
-            HR(CreateDevice(IntPtr.Zero,1,IntPtr.Zero,0x20,IntPtr.Zero,0,7,out device,out _,out context));
-            var iid=new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c");HR(Marshal.QueryInterface(device,in iid,out dxgiDevice));
+            HR(CreateDevice(IntPtr.Zero,1,IntPtr.Zero,0x20,IntPtr.Zero,0,7,out _device,out _,out _context));
+            var iid=new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c");HR(Marshal.QueryInterface(_device,in iid,out dxgiDevice));
             HR(Method<GetObject>(dxgiDevice,7)(dxgiDevice,out adapter));
             HR(Method<EnumOutput>(adapter,7)(adapter,outputIndex,out output));
             HR(Method<GetOutputDesc>(output,7)(output,out var description));Output=description;
@@ -53,37 +57,50 @@ sealed class NativePresentationReader : IDisposable
                 &&description.Bounds.Right-description.Bounds.Left==expectedWidth&&description.Bounds.Bottom-description.Bounds.Top==expectedHeight,
                 "Actual independent output must match reviewed capture desktop bounds/rotation");
             iid=new("00cddea8-939b-4b83-a340-a685226666cc");HR(Marshal.QueryInterface(output,in iid,out output1));
-            HR(Method<Duplicate>(output1,22)(output1,device,out duplication));
+            HR(Method<Duplicate>(output1,22)(output1,_device,out _duplication));
             var desc=new TextureDesc{Width=576,Height=48,MipLevels=1,ArraySize=1,Format=87,SampleCount=1,Usage=3,CpuAccess=0x20000};
-            HR(Method<CreateTexture>(device,5)(device,ref desc,IntPtr.Zero,out staging));
+            HR(Method<CreateTexture>(_device,5)(_device,ref desc,IntPtr.Zero,out _staging));
         }
-        catch {failed=true;Dispose();throw;}
-        finally {foreach(var value in new[]{output1,output,adapter,dxgiDevice})if(value!=IntPtr.Zero)Marshal.Release(value);}
+        catch {_failed=true;Dispose();throw;}
+        finally {foreach(var value in new[]{output1,output,adapter,dxgiDevice})
+        {
+            if(value!=IntPtr.Zero)
+            {
+                Marshal.Release(value);
+            }
+        }
+        }
     }
     public PresentationRow? Read(CancellationToken cancellation)
     {
         try
         {
-            Check();cancellation.ThrowIfCancellationRequested();long before=acquired;
-            var row=fakeRead==null?ReadOwnedFrame(cancellation):fakeRead(this,cancellation);
-            if(row==null)Require(acquired==before,"Timeout cannot hide an acquired frame");
+            Check();cancellation.ThrowIfCancellationRequested();long before=_acquired;
+            var row=_fakeRead==null?ReadOwnedFrame(cancellation):_fakeRead(this,cancellation);
+            if(row==null)
+            {
+                Require(_acquired==before,"Timeout cannot hide an acquired frame");
+            }
             else
             {
-                Require(acquired==before+1&&releasedCount==acquired&&row.Ordinal==produced+1,"Acquired/released/produced row identity changed");
-                produced++;
+                Require(_acquired==before+1&&_releasedCount==_acquired&&row.Ordinal==_produced+1,"Acquired/released/produced row identity changed");
+                _produced++;
             }
             return row;
         }
-        catch {failed=true;throw;}
+        catch {_failed=true;throw;}
     }
     PresentationRow? ReadOwnedFrame(CancellationToken cancellation)
     {
         Check();cancellation.ThrowIfCancellationRequested();
         long before=Stopwatch.GetTimestamp();
-        int hr=Method<Acquire>(duplication,8)(duplication,25,out var info,out var resource);
+        int hr=Method<Acquire>(_duplication,8)(_duplication,25,out var info,out var resource);
         long after=Stopwatch.GetTimestamp();
-        if(hr==unchecked((int)0x887A0027))return null; // WAIT_TIMEOUT; no acquired frame.
-        HR(hr);acquired++;
+        if(hr==unchecked((int)0x887A0027))
+        {
+            return null; // WAIT_TIMEOUT; no acquired frame.
+        }
+        HR(hr);_acquired++;
         IntPtr texture=IntPtr.Zero;bool mapped=false,released=false;int id=-1;
         try
         {
@@ -95,14 +112,14 @@ sealed class NativePresentationReader : IDisposable
                 Method<GetTextureDesc>(texture,10)(texture,out var desc);
                 Require(desc.Format==87&&desc.Width>=592&&desc.Height>=56&&desc.SampleCount==1,"Reviewed BGRA8 desktop/ROI shape required");
                 var box=new Box{Left=16,Top=8,Front=0,Right=592,Bottom=56,Back=1};
-                Method<CopyRegion>(context,46)(context,staging,0,0,0,0,texture,0,ref box);
-                Method<Flush>(context,111)(context);
+                Method<CopyRegion>(_context,46)(_context,_staging,0,0,0,0,texture,0,ref box);
+                Method<Flush>(_context,111)(_context);
                 var wait=Stopwatch.StartNew();Mapped data;
                 while(true)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     Require(wait.Elapsed.TotalMilliseconds<25,"Independent ROI readback deadline");
-                    hr=Method<Map>(context,14)(context,staging,0,1,0x100000,out data);
+                    hr=Method<Map>(_context,14)(_context,_staging,0,1,0x100000,out data);
                     if(hr!=unchecked((int)0x887A000A))
                     {
                         HR(hr);mapped=true;
@@ -113,37 +130,62 @@ sealed class NativePresentationReader : IDisposable
                 }
                 Require(data.Data!=IntPtr.Zero&&data.Pitch>=2304&&data.Pitch<=8192,"Bounded native ROI pitch/data");
                 int pitch=checked((int)data.Pitch);
-                if(roi.Length==0)roi=new byte[pitch*48];
-                Require(roi.Length==pitch*48,"Native staging pitch changed");
-                for(int y=0;y<48;y++)Marshal.Copy(IntPtr.Add(data.Data,y*pitch),roi,y*pitch,2304); // No desktop padding or pixels outside ROI.
-                id=BarcodeRaster.Decode(roi,pitch);
+                if(_roi.Length==0)
+                {
+                    _roi=new byte[pitch*48];
+                }
+                Require(_roi.Length==pitch*48,"Native staging pitch changed");
+                for(int y=0;y<48;y++)
+                {
+                    Marshal.Copy(IntPtr.Add(data.Data,y*pitch),_roi,y*pitch,2304); // No desktop padding or pixels outside ROI.
+                }
+                id=BarcodeRaster.Decode(_roi,pitch);
             }
         }
         catch(Exception error)
         {
-            failed=true;
+            _failed=true;
             throw new IOException($"Fixture marker ROI failed; ProtectedContentMaskedOut={info.Protected}; LastPresent={info.LastPresent}; AccumulatedFrames={info.Accumulated}",error);
         }
         finally
         {
-            try {if(mapped)Method<Unmap>(context,15)(context,staging,0);}
+            try {if(mapped)
+            {
+                Method<Unmap>(_context,15)(_context,_staging,0);
+            }
+            }
             finally
             {
-                if(texture!=IntPtr.Zero)Marshal.Release(texture);
-                if(resource!=IntPtr.Zero)Marshal.Release(resource);
-                int release=Method<ReleaseFrame>(duplication,14)(duplication);
-                if(release<0){failed=true;HR(release);}released=true;releasedCount++;
+                if(texture!=IntPtr.Zero)
+                {
+                    Marshal.Release(texture);
+                }
+                if(resource!=IntPtr.Zero)
+                {
+                    Marshal.Release(resource);
+                }
+                int release=Method<ReleaseFrame>(_duplication,14)(_duplication);
+                if(release<0){_failed=true;HR(release);}released=true;_releasedCount++;
             }
         }
-        return new(acquired,id,info.LastPresent,before,after,info.Accumulated,info.Coalesced!=0,info.Protected!=0,released);
+        return new(_acquired,id,info.LastPresent,before,after,info.Accumulated,info.Coalesced!=0,info.Protected!=0,released);
     }
     public void Dispose()
     {
-        if(disposed)return;
-        Require(thread==Environment.CurrentManagedThreadId,"Native observer must close on owning joined thread");
-        Require(acquired==releasedCount,"Native frame release unknown; device/duplication owners retained until fixture exit");
-        foreach(var value in new[]{staging,duplication,context,device})if(value!=IntPtr.Zero)Marshal.Release(value);
-        staging=duplication=context=device=IntPtr.Zero;disposed=true;
+        if(_disposed)
+        {
+            return;
+        }
+        Require(_thread==Environment.CurrentManagedThreadId,"Native observer must close on owning joined thread");
+        Require(_acquired==_releasedCount,"Native frame release unknown; device/duplication owners retained until fixture exit");
+        foreach(var value in new[]{_staging,_duplication,_context,_device})
+        {
+            if(value!=IntPtr.Zero)
+            {
+                Marshal.Release(value);
+            }
+        }
+        _staging=_duplication=_context=_device=IntPtr.Zero;_disposed=true;
     }
     [StructLayout(LayoutKind.Sequential)] internal struct Point {public int X,Y;}
     [StructLayout(LayoutKind.Sequential)] internal struct Pointer {public Point Position;public uint Visible;}

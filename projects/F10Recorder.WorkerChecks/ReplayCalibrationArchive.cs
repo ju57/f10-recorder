@@ -10,12 +10,18 @@ internal static class ReplayCalibrationArchive
 {
     internal sealed record Member(string Name, ReplayFileExtent Extent, string Sha256, DateTime LastWriteUtc);
     internal sealed record Receipt(string Snapshot, string DirectoryIdentity, string Archive, string ArchiveSha256, Member[] Members);
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static string Hash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
     static void NoReparseAncestors(string path)
     {
         for (string parent = Path.GetFullPath(path); parent != null; parent = Path.GetDirectoryName(parent))
+        {
             Require((File.GetAttributes(parent) & FileAttributes.ReparsePoint) == 0, "Archive does not traverse reparse points.");
+        }
     }
     static string OwnSnapshot(string caseRoot, string snapshot)
     {
@@ -102,7 +108,9 @@ internal static class ReplayCalibrationArchive
             // All media producers have exited. Pin immutable source bytes only
             // through offline verification/retirement, while allowing alias deletion.
             foreach (var member in receipt.Members)
+            {
                 pins.Add(File.OpenHandle(Path.Combine(snapshot, member.Name), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
+            }
             Verify(caseRoot, receipt); // Heavy readback stays OUTSIDE the sampler gate.
             string record = receipt.Archive + ".receipt.json";
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(receipt, new JsonSerializerOptions { WriteIndented = true });
@@ -116,14 +124,23 @@ internal static class ReplayCalibrationArchive
                 Require(Directory.GetFiles(snapshot).Select(Path.GetFileName).Order(StringComparer.Ordinal)
                     .SequenceEqual(receipt.Members.Select(m => m.Name).Order(StringComparer.Ordinal)), "Snapshot membership changed before retirement.");
                 foreach (var member in receipt.Members)
+                {
                     Require(ReplayStorage.ObserveInventory(Path.Combine(snapshot, member.Name), member.Extent) == member.Extent,
                         "Snapshot member changed before retirement.");
-                foreach (var member in receipt.Members) File.Delete(Path.Combine(snapshot, member.Name));
+                }
+                foreach (var member in receipt.Members)
+                {
+                    File.Delete(Path.Combine(snapshot, member.Name));
+                }
                 // Never recursively remove unarchived additions. An unexpected
                 // late member makes this fail and remains beside the full archive.
                 Directory.Delete(snapshot, recursive: false);
             }
         }
-        finally { foreach (var pin in pins) pin.Dispose(); }
+        finally { foreach (var pin in pins)
+        {
+            pin.Dispose();
+        }
+        }
     }
 }

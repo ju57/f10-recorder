@@ -15,7 +15,9 @@ internal static class CalibrationValidationWorkChecks
         CalibrationValidationWork.Run(() => Thread.Sleep(650), gate.Check, value => receipt = value);
         gate.Check(); // Same first prelaunch freshness check as the failed path.
         if (receipt is not { Joined: true, Error: null } || observations < 2)
+        {
             throw new IOException("Qualification work did not service the existing product guard and join before decoder preparation.");
+        }
         var workError = new IOException("Expected observer error.");
         try { CalibrationValidationWork.Run(() => throw workError, () => { }); throw new Exception("Observer failure was lost."); }
         catch (IOException error) when (ReferenceEquals(error, workError)) { }
@@ -28,10 +30,20 @@ internal static class CalibrationValidationWorkChecks
         try
         {
             CalibrationValidationWork.Run(() => {
-                entered.Set(); if (!release.Wait(2000)) throw new IOException("Test observer release deadline."); finished.Set();
+                entered.Set(); if (!release.Wait(2000))
+                {
+                    throw new IOException("Test observer release deadline.");
+                }
+                finished.Set();
             }, () => {
-                if (++calls == 1) return;
-                if (!entered.Wait(2000)) throw new IOException("Test observer start deadline.");
+                if (++calls == 1)
+                {
+                    return;
+                }
+                if (!entered.Wait(2000))
+                {
+                    throw new IOException("Test observer start deadline.");
+                }
                 release.Set(); throw guardError;
             }, value => receipt = value);
             throw new Exception("Guard failure was lost.");
@@ -48,10 +60,19 @@ internal static class CalibrationValidationWorkChecks
         using (context.Enter(first))
         {
             using (context.Enter(second))
-                if (context.Current != second || other.Current != null) throw new IOException("Guard scope leaked across sources.");
-            if (context.Current != first) throw new IOException("Nested guard scope was not restored.");
+                if (context.Current != second || other.Current != null)
+                {
+                    throw new IOException("Guard scope leaked across sources.");
+                }
+            if (context.Current != first)
+            {
+                throw new IOException("Nested guard scope was not restored.");
+            }
         }
-        if (context.Current != null) throw new IOException("Guard scope remained after validation.");
+        if (context.Current != null)
+        {
+            throw new IOException("Guard scope remained after validation.");
+        }
         Console.WriteLine("Passed 8 handoff controls: SAME guard, stale/slow rejection, joined failure cleanup, primary error, diagnostic error and nested/per-source guard restoration.");
         return 0;
     }

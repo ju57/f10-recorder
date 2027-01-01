@@ -8,7 +8,11 @@ internal static class ReplayCalibrationArchiveChecks
     internal static int Run(string root)
     {
         Directory.CreateDirectory(root); var results = new List<object>(); int failed = 0;
-        void Require(bool value, string message) { if (!value) throw new IOException(message); }
+        void Require(bool value, string message) { if (!value)
+        {
+            throw new IOException(message);
+        }
+        }
         void Check(string name, Action<string, string> action)
         {
             string owned = Path.Combine(root, name), snapshot = Path.Combine(owned, "buffer", "save-owned");

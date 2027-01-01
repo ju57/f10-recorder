@@ -8,7 +8,10 @@ internal static class ReplayCalibrationTimingChecks
     internal static int ProspectiveSampler(string root, string planFile, string expectedHash, bool startup = false)
     {
         using (var input = File.OpenRead(planFile))
-            if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input)) != expectedHash) throw new IOException("Prospective plan changed.");
+            if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input)) != expectedHash)
+            {
+                throw new IOException("Prospective plan changed.");
+            }
         using var document = JsonDocument.Parse(File.ReadAllText(planFile));
         CalibrationPlan plan;
         if (document.RootElement.TryGetProperty("PriorRoot", out _))
@@ -19,21 +22,39 @@ internal static class ReplayCalibrationTimingChecks
         else
         {
             plan = document.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>();
-            if (startup) ReplayCalibrationStartup.ValidateResources(plan); else ReplayCalibrationRun.ValidateResources(plan);
+            if (startup)
+            {
+                ReplayCalibrationStartup.ValidateResources(plan);
+            }
+            else
+            {
+                ReplayCalibrationRun.ValidateResources(plan);
+            }
         }
         root = Path.GetFullPath(root);
         if (Directory.Exists(root) || plan.RetainedRoots.Any(r => root.StartsWith(Path.GetFullPath(r) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+        {
             throw new IOException("Use a fresh independent sampler control root.");
+        }
         Directory.CreateDirectory(root);
         int retainedFiles = plan.RetainedRoots.Sum(r => Directory.GetFiles(r, "*", SearchOption.AllDirectories).Length);
         int retainedDirectories = plan.RetainedRoots.Sum(r => 1 + Directory.GetDirectories(r, "*", SearchOption.AllDirectories).Length);
         int fixtureFiles = plan.FileLimit - retainedFiles - 8, fixtureDirectories = plan.DirectoryLimit - retainedDirectories - 1;
-        if (fixtureFiles < 350 || fixtureDirectories < 1) throw new IOException("Retained history leaves no declared metadata fixture envelope.");
+        if (fixtureFiles < 350 || fixtureDirectories < 1)
+        {
+            throw new IOException("Retained history leaves no declared metadata fixture envelope.");
+        }
         var directories = Enumerable.Range(0, fixtureDirectories).Select(n => Path.Combine(root, "d-" + n)).ToArray();
-        foreach (string directory in directories) Directory.CreateDirectory(directory);
+        foreach (string directory in directories)
+        {
+            Directory.CreateDirectory(directory);
+        }
         var tiny = new byte[512];
-        for (int n = 0; n < fixtureFiles; n++) File.WriteAllBytes(Path.Combine(directories[n % directories.Length],
+        for (int n = 0; n < fixtureFiles; n++)
+        {
+            File.WriteAllBytes(Path.Combine(directories[n % directories.Length],
             n < 350 ? "chunk-" + n.ToString("D9") + ".ts" : "fixture-" + n.ToString("D5") + ".bin"), tiny);
+        }
         var changed = Directory.GetFiles(root, "chunk-*.ts", SearchOption.AllDirectories);
         using var sampler = new ReplayCalibrationRun.Sampler(plan with { Root = root }, active: false);
         sampler.BeginActive();
@@ -52,7 +73,11 @@ internal static class ReplayCalibrationTimingChecks
         try
         {
             while (Volatile.Read(ref sampler.Observations) < 25)
-            { sampler.Check(); if (timer.Elapsed.TotalSeconds > 15) throw new IOException("Prospective sampler control deadline."); Thread.Sleep(25); }
+            { sampler.Check(); if (timer.Elapsed.TotalSeconds > 15)
+            {
+                throw new IOException("Prospective sampler control deadline.");
+            }
+            Thread.Sleep(25); }
             writer.GetAwaiter().GetResult(); sampler.EndActive(); sampler.StopAndCheck();
         }
         catch (Exception error) { failure = error; }
@@ -66,11 +91,17 @@ internal static class ReplayCalibrationTimingChecks
     }
     internal static int PauseRun(string root, string[] retainedRoots)
     {
-        if (Directory.Exists(root)) throw new IOException("Pause control needs a fresh root.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Pause control needs a fresh root.");
+        }
         Directory.CreateDirectory(root);
         int retained = retainedRoots.Sum(r => Directory.GetFiles(r, "*", SearchOption.AllDirectories).Length);
         string fixture = Path.Combine(root, "small-files"); Directory.CreateDirectory(fixture);
-        for (int i = 0; i < 4096 - retained - 2; i++) File.WriteAllBytes(Path.Combine(fixture, "fixture-" + i.ToString("D5") + ".bin"), new byte[512]);
+        for (int i = 0; i < 4096 - retained - 2; i++)
+        {
+            File.WriteAllBytes(Path.Combine(fixture, "fixture-" + i.ToString("D5") + ".bin"), new byte[512]);
+        }
         string growing = Path.Combine(root, "growing.partial.mp4"); File.WriteAllBytes(growing, []);
         var plan = new CalibrationPlan(root, "unused-no-engine", "nonmedia-pause-control", new(), [], retainedRoots, 486.9295893, 10);
         Exception failure = null;
@@ -86,7 +117,11 @@ internal static class ReplayCalibrationTimingChecks
         {
             sampler = new(plan); var deadline = Stopwatch.StartNew();
             while (Volatile.Read(ref sampler.Observations) < 20)
-            { sampler.Check(); if (deadline.Elapsed.TotalSeconds > 15) throw new IOException("Pause control deadline."); Thread.Sleep(10); }
+            { sampler.Check(); if (deadline.Elapsed.TotalSeconds > 15)
+            {
+                throw new IOException("Pause control deadline.");
+            }
+            Thread.Sleep(10); }
             sampler.StopAndCheck();
         }
         catch (Exception ex) { failure = ex; }
@@ -106,7 +141,11 @@ internal static class ReplayCalibrationTimingChecks
             try { action(); results.Add(new { name, passed = true }); }
             catch (Exception ex) { failed++; results.Add(new { name, passed = false, error = ex.ToString() }); }
         }
-        void Require(bool value, string message) { if (!value) throw new IOException(message); }
+        void Require(bool value, string message) { if (!value)
+        {
+            throw new IOException(message);
+        }
+        }
         Check("observed-418ms-scan-does-not-add100ms", () =>
         {
             int wait = ReplayCalibrationRun.SamplingWaitMilliseconds(0, 418);
@@ -118,7 +157,9 @@ internal static class ReplayCalibrationTimingChecks
         Check("inventory-reports-full-elapsed-gap", () =>
         {
             foreach (double gap in new[] { 500.0, 500.1, 501.0 })
+            {
                 Require(ReplayCalibrationRun.SamplingGap(0, gap) == gap, "Inventory must report the measured gap.");
+            }
         });
         Check("invalid-inventory-clock-rejected", () =>
         {
@@ -135,7 +176,10 @@ internal static class ReplayCalibrationTimingChecks
 
     internal static int SamplerRun(string root, string[] retainedRoots)
     {
-        if (Directory.Exists(root)) throw new IOException("Timing tracer requires a fresh root.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Timing tracer requires a fresh root.");
+        }
         Directory.CreateDirectory(root);
         var plan = new CalibrationPlan(root, "unused-no-engine", "nonmedia-sampler-tracer", new(), [], retainedRoots, 122.7460017, 7);
         using var sampler = new ReplayCalibrationRun.Sampler(plan);
@@ -143,7 +187,10 @@ internal static class ReplayCalibrationTimingChecks
         while (Volatile.Read(ref sampler.Observations) < 20)
         {
             sampler.Check();
-            if (deadline.Elapsed.TotalSeconds > 10) throw new IOException("Nonmedia sampler tracer deadline exceeded.");
+            if (deadline.Elapsed.TotalSeconds > 10)
+            {
+                throw new IOException("Nonmedia sampler tracer deadline exceeded.");
+            }
             Thread.Sleep(10);
         }
         sampler.StopAndCheck();

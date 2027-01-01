@@ -18,8 +18,8 @@ internal static class ReplayCalibrationRehearsal
         // ordinary cluster for every positive payload, including144-byte barcodes.
         PreallocationSize = preallocate ? bytes : bytes is > 0 and < 4096 ? 4096 : 0 });
     const int ChunkBytes = 3_000_000, Chunks = 310, Selected = 300;
-    static readonly string[] Order = ["T01", "T02", "T03", "H02", "H01", "H03"];
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    static readonly string[] s_order = ["T01", "T02", "T03", "H02", "H01", "H03"];
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
     sealed class DummyFiles(ReplayCalibrationRun.Sampler sampler, Action<long> copied) : ReplayFiles
     {
         internal override bool TryHardLink(string copy, string original) => false; // Exercise real fallback, not a second hard-link name.
@@ -57,12 +57,20 @@ internal static class ReplayCalibrationRehearsal
         public void Dispose() { }
     }
     static void MaintainIfGrowing(ReplayCache cache, ReplaySessionId id, IReplaySessionSource source)
-    { if (!source.Stopped) cache.Maintain(id); }
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    { if (!source.Stopped)
+    {
+        cache.Maintain(id);
+    }
+    }
+    static void Require(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     static string Hash(string file) { using var stream = File.OpenRead(file); return Convert.ToHexString(SHA256.HashData(stream)); }
     static void Write(string file, object value)
     {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(value, Json);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(value, s_json);
         Require(bytes.Length <= 131072, "Rehearsal receipt exceeds128KiB.");
         using var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
         output.Write(bytes); output.Flush(true);
@@ -71,14 +79,22 @@ internal static class ReplayCalibrationRehearsal
     {
         Require(Path.GetFullPath(path).StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "Dummy operation escaped its owned absolute root.");
         for (string at = path; at != null; at = Path.GetDirectoryName(at))
-            if (File.Exists(at) || Directory.Exists(at)) Require((File.GetAttributes(at) & FileAttributes.ReparsePoint) == 0, "Dummy operation traverses a reparse point.");
+        {
+            if (File.Exists(at) || Directory.Exists(at))
+            {
+                Require((File.GetAttributes(at) & FileAttributes.ReparsePoint) == 0, "Dummy operation traverses a reparse point.");
+            }
+        }
     }
     internal static int Run(string planFile, string expectedHash)
     {
         Require(new FileInfo(planFile).Length <= 65536 && Hash(planFile) == expectedHash, "Rehearsal plan identity changed.");
         var plan = JsonSerializer.Deserialize<CalibrationPlan>(File.ReadAllText(planFile));
         ReplayCalibrationRun.ValidateResources(plan);
-        foreach (var file in plan.Files) Require(Hash(file.Key) == file.Value, "Rehearsal runtime/input identity changed: " + file.Key);
+        foreach (var file in plan.Files)
+        {
+            Require(Hash(file.Key) == file.Value, "Rehearsal runtime/input identity changed: " + file.Key);
+        }
         Require(plan.Files.ContainsKey(typeof(ReplayCalibrationRehearsal).Assembly.Location), "Rehearsal does not bind its own assembly.");
         Require(plan.Files.ContainsKey(Path.GetFullPath(Environment.ProcessPath)), "Rehearsal does not bind its actual dotnet host.");
         if (plan.RehearsalEvidenceRoot != null)
@@ -112,21 +128,29 @@ internal static class ReplayCalibrationRehearsal
         {
             var rawPlan = plan with { Root = raw, RetainedRoots = [.. plan.RetainedRoots, compact] };
             sampler = new(rawPlan, active: false);
-            for (int n = 0; n < 5; n++) Dummy(Path.Combine(raw, $"dummy-global-record-{n}.bin"), 131072);
+            for (int n = 0; n < 5; n++)
+            {
+                Dummy(Path.Combine(raw, $"dummy-global-record-{n}.bin"), 131072);
+            }
             string controls = Path.Combine(raw, "controls"); Directory.CreateDirectory(controls);
-            for (int n = 0; n < 4; n++) Dummy(Path.Combine(controls, $"engine-control-{n}.json"), 2_097_152);
+            for (int n = 0; n < 4; n++)
+            {
+                Dummy(Path.Combine(controls, $"engine-control-{n}.json"), 2_097_152);
+            }
             bool rejectedCapacity = false;
             try { sampler.BeginOffline("deliberate-shortage", plan.BudgetBytes, 5); }
             catch (IOException ex) when (ex.Message.Contains("cannot fit", StringComparison.Ordinal)) { rejectedCapacity = true; }
             Require(rejectedCapacity, "Full-budget shortage control was incorrectly admitted.");
-            foreach (string label in Order)
+            foreach (string label in s_order)
             {
                 Deadline();
                 string cell = Path.Combine(raw, label), session = Path.Combine(cell, "buffer", "session-dummy");
                 Directory.CreateDirectory(session);
                 foreach (string name in new[] { "fixture-ready.json", "settings.json", "capture-arguments.json", "export-arguments-1.json",
                     "selection.jsonl", "sample.json", "capture-exit.json", "last-export-exit.json", "fixture-exit.json" })
+                {
                     Dummy(Path.Combine(cell, name), 131072);
+                }
                 foreach (string name in new[] { "main-export", "last-export" })
                 { Dummy(Path.Combine(cell, name + ".stdout.txt"), 0); Dummy(Path.Combine(cell, name + ".stderr.txt"), 2_097_152); }
                 sampler.Check(3_100_000_000);
@@ -147,26 +171,40 @@ internal static class ReplayCalibrationRehearsal
                     {
                         string log = Path.Combine(cell, "replay-diagnostics.log");
                         if (text.Length <= 65536 && (!File.Exists(log) || new FileInfo(log).Length + text.Length * 4 < 2_097_152))
+                        {
                             File.AppendAllText(log, text + Environment.NewLine);
+                        }
                     });
                 try
                 {
-                    if (concurrent) tail = Task.Run(() =>
+                    if (concurrent)
+                    {
+                        tail = Task.Run(() =>
                     {
                         for (int n = Selected; n < Chunks && !tailCancel.IsCancellationRequested; n++)
                         {
                             Dummy(Path.Combine(session, $"chunk-{n:D9}.ts"), ChunkBytes);
                             File.AppendAllText(Path.Combine(session, "segments.csv"), $"chunk-{n:D9}.ts,{n},{n + 1}\n");
-                            if (Volatile.Read(ref outputActive) != 0 && Interlocked.Read(ref outputWritten) > 0) Interlocked.Increment(ref overlappingWrites);
+                            if (Volatile.Read(ref outputActive) != 0 && Interlocked.Read(ref outputWritten) > 0)
+                                {
+                                    Interlocked.Increment(ref overlappingWrites);
+                                }
                             Thread.Sleep(100);
                         }
                     });
-                    else sampler.MarkCaptureStop(label);
+                    }
+                    else
+                    {
+                        sampler.MarkCaptureStop(label);
+                    }
                     Export("main", Selected, 0);
                     if (label == "T02") { Export("short-1", 1, 0); Export("short-2", 2, 3); }
                     Volatile.Write(ref outputActive, 0);
                     tail?.GetAwaiter().GetResult();
-                    if (concurrent) sampler.MarkCaptureStop(label);
+                    if (concurrent)
+                    {
+                        sampler.MarkCaptureStop(label);
+                    }
                 }
                 finally
                 {
@@ -184,7 +222,10 @@ internal static class ReplayCalibrationRehearsal
                     string file = Path.Combine(cell, inspected.Name + ".mp4");
                     string beforeHash = Hash(file), afterHash = Hash(file);
                     Require(beforeHash == afterHash && new FileInfo(file).Length == inspected.Bytes, "Full dummy inspection changed bytes.");
-                    foreach (string suffix in new[] { ".decode-arguments.json", ".decode.json", ".source-pictures.json" }) Dummy(file + suffix, 131072);
+                    foreach (string suffix in new[] { ".decode-arguments.json", ".decode.json", ".source-pictures.json" })
+                    {
+                        Dummy(file + suffix, 131072);
+                    }
                     Dummy(file + ".decode.stdout.txt", 0); Dummy(file + ".decode.stderr.txt", 2_097_152);
                     Dummy(file + ".barcodes.raw", 144); Dummy(file + ".pictures.raw", 20736);
                     sampler.EndOffline();
@@ -224,7 +265,10 @@ internal static class ReplayCalibrationRehearsal
                         }
                         finally { Volatile.Write(ref outputActive, 0); }
                     });
-                    if (!concurrent || name != "main") source.StopCapture();
+                    if (!concurrent || name != "main")
+                    {
+                        source.StopCapture();
+                    }
                     var id = cache.RegisterSession(source);
                     var accepted = cache.TrySave(id, 0, cell); Require(accepted.Accepted, accepted.Rejection);
                     var elapsed = Stopwatch.StartNew();
@@ -236,7 +280,10 @@ internal static class ReplayCalibrationRehearsal
                     outputs.Add((name, (long)count * ChunkBytes));
                     if (name != "main")
                     {
-                        foreach (string suffix in new[] { "-export-arguments.json", "-control.json" }) Dummy(Path.Combine(cell, name + suffix), 131072);
+                        foreach (string suffix in new[] { "-export-arguments.json", "-control.json" })
+                        {
+                            Dummy(Path.Combine(cell, name + suffix), 131072);
+                        }
                         Dummy(Path.Combine(cell, name + "-export.stdout.txt"), 0); Dummy(Path.Combine(cell, name + "-export.stderr.txt"), 2_097_152);
                     }
                 }
@@ -389,7 +436,10 @@ internal static class ReplayCalibrationRehearsal
         sampler.EndOffline();
         var repeatedBlock = new byte[1_048_576]; RandomNumberGenerator.Fill(repeatedBlock);
         using (var repeated = File.Create(Path.Combine(raw, "repeated-dummy.bin")))
-            for (int n = 0; n < 3; n++) repeated.Write(repeatedBlock);
+            for (int n = 0; n < 3; n++)
+            {
+                repeated.Write(repeatedBlock);
+            }
         sampler.BeginOffline("compressed-full-readback-control", 32_000_000, 10);
         string compressedDestination = Path.Combine(compact, "compressed"); Directory.CreateDirectory(compressedDestination);
         string compressed = Compact(raw, compressedDestination, sampler, () => { }, compress: true);
@@ -397,7 +447,10 @@ internal static class ReplayCalibrationRehearsal
             "Compressed dummy archive did not preserve and fully read back the repeated production-sized block fixture.");
         sampler.EndOffline();
         string replay = Path.Combine(root, "replay"), session = Path.Combine(replay, "buffer", "session-dummy"); Directory.CreateDirectory(session);
-        for (int n = 0; n < 2; n++) File.WriteAllBytes(Path.Combine(session, $"chunk-{n:D9}.ts"), new byte[4096]);
+        for (int n = 0; n < 2; n++)
+        {
+            File.WriteAllBytes(Path.Combine(session, $"chunk-{n:D9}.ts"), new byte[4096]);
+        }
         File.WriteAllText(Path.Combine(session, "segments.csv"), "chunk-000000000.ts,0,1\nchunk-000000001.ts,1,2\n");
         long copied = 0;
         using (var cache = new ReplayCache(new DummyFiles(sampler, bytes => copied += bytes), cacheDirectory: Path.Combine(replay, "buffer")))
@@ -413,7 +466,10 @@ internal static class ReplayCalibrationRehearsal
             sampler.EndActive();
         }
         string shortSession = Path.Combine(replay, "buffer", "session-short-budget"); Directory.CreateDirectory(shortSession);
-        for (int n = 0; n < 8; n++) File.WriteAllBytes(Path.Combine(shortSession, $"chunk-{n:D9}.ts"), new byte[1_048_576]);
+        for (int n = 0; n < 8; n++)
+        {
+            File.WriteAllBytes(Path.Combine(shortSession, $"chunk-{n:D9}.ts"), new byte[1_048_576]);
+        }
         File.WriteAllText(Path.Combine(shortSession, "segments.csv"), string.Concat(Enumerable.Range(0, 8).Select(n => $"chunk-{n:D9}.ts,{n},{n + 1}\n")));
         using (var cache = new ReplayCache(new DummyFiles(sampler, _ => { }), cacheDirectory: Path.Combine(replay, "buffer")))
         {
@@ -433,19 +489,30 @@ internal static class ReplayCalibrationRehearsal
     }
     sealed class ReadPins : IDisposable
     {
-        readonly List<Microsoft.Win32.SafeHandles.SafeFileHandle> handles = [];
+        readonly List<Microsoft.Win32.SafeHandles.SafeFileHandle> _handles = [];
         internal ReadPins(IEnumerable<string> paths)
         {
-            try { foreach (string path in paths) handles.Add(File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)); }
+            try { foreach (string path in paths)
+            {
+                _handles.Add(File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
+            }
+            }
             catch { Dispose(); throw; }
         }
-        public void Dispose() { foreach (var handle in handles) handle.Dispose(); }
+        public void Dispose() { foreach (var handle in _handles)
+        {
+            handle.Dispose();
+        }
+        }
     }
     internal static string Compact(string raw, string compact, ReplayCalibrationRun.Sampler sampler, Action deadline, bool compress = false)
     {
         var paths = Directory.GetFiles(raw, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
         Require(paths.Length <= 4096, "Dummy compaction membership exceeds4096files.");
-        foreach (string path in paths) BoundPath(raw, path);
+        foreach (string path in paths)
+        {
+            BoundPath(raw, path);
+        }
         using var originalPins = new ReadPins(paths);
         var members = new List<Member>();
         foreach (string file in paths)
@@ -488,14 +555,20 @@ internal static class ReplayCalibrationRehearsal
             Require(expected.Count == 0, "Dummy archive is incomplete.");
         }
         using (var writer = new StreamWriter(new FileStream(manifest, FileMode.CreateNew, FileAccess.Write, FileShare.Read)))
-            foreach (var member in members) writer.WriteLine(JsonSerializer.Serialize(member));
+            foreach (var member in members)
+            {
+                writer.WriteLine(JsonSerializer.Serialize(member));
+            }
         lock (sampler.Gate)
         {
             sampler.ReleaseInventoryHandles();
             Require(Directory.GetFiles(raw, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).SequenceEqual(paths), "Dummy membership changed before retirement.");
             foreach (var member in members)
             { BoundPath(raw, member.Path); Require(ReplayStorage.Observe(member.Path) == member.Extent, "Dummy identity changed before retirement."); }
-            foreach (var member in members) File.Delete(member.Path);
+            foreach (var member in members)
+            {
+                File.Delete(member.Path);
+            }
             foreach (string directory in Directory.GetDirectories(raw, "*", SearchOption.AllDirectories).OrderByDescending(p => p.Length))
             { BoundPath(raw, directory); Directory.Delete(directory, false); }
         }

@@ -83,7 +83,10 @@ internal static partial class ReplayCalibrationRun
         RequireExactExporterAdmission(continuation.Plan);
         ValidateContinuation(continuation);
         var plan = continuation.Plan;
-        foreach (var input in plan.Files) Require(HashFile(input.Key) == input.Value, "Bound continuation input changed: " + input.Key);
+        foreach (var input in plan.Files)
+        {
+            Require(HashFile(input.Key) == input.Value, "Bound continuation input changed: " + input.Key);
+        }
         MediaDependency.RootDirectory = plan.EngineRoot;
         string engine = MediaDependency.ResolveExecutable();
         Require(plan.Files.GetValueOrDefault(Path.GetFullPath(engine)) == MediaDependency.ExecutableSha256.ToUpperInvariant(), "Managed engine not bound.");

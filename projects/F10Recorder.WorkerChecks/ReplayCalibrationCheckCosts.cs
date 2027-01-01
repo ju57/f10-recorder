@@ -9,7 +9,11 @@ namespace F10Recorder;
 internal static class ReplayCalibrationCheckCosts
 {
     static void Require(bool condition, string message)
-    { if (!condition) throw new IOException(message); }
+    { if (!condition)
+    {
+        throw new IOException(message);
+    }
+    }
     static string Hash(string file)
     { using var input = File.OpenRead(file); return Convert.ToHexString(SHA256.HashData(input)); }
     internal static int Run(string planFile, string expectedHash)
@@ -22,7 +26,9 @@ internal static class ReplayCalibrationCheckCosts
             "Wrong metadata-only scope.");
         Require(DateTime.UtcNow.AddSeconds(30) < plan.GetProperty("expiresUtc").GetDateTime(), "Complete metadata window no longer fits.");
         foreach (var binding in plan.GetProperty("files").EnumerateObject())
+        {
             Require(Hash(binding.Name) == binding.Value.GetString(), "Bound metadata input changed: " + binding.Name);
+        }
         string modelFile = plan.GetProperty("modelFile").GetString(), destination = plan.GetProperty("destination").GetString();
         Require(new FileInfo(modelFile).Length is > 0 and <= 131072 && Directory.Exists(destination), "Bound model/destination absent.");
         var model = JsonSerializer.Deserialize<ReplayReferenceModel>(File.ReadAllBytes(modelFile));
@@ -43,6 +49,7 @@ internal static class ReplayCalibrationCheckCosts
             // ABBA, repeated four times; only the supplied host argument differs.
             // Native destination and model checks remain real in both variants.
             for (int group = 0; group < 4; group++)
+            {
                 foreach (bool supplied in new[] { false, true, true, false })
                 {
                     Require(clock.Elapsed.TotalSeconds < 15, "Metadata attribution deadline.");
@@ -52,6 +59,7 @@ internal static class ReplayCalibrationCheckCosts
                     rows.Add(new { group, suppliedFreshHostSnapshot = supplied, applicable, milliseconds });
                     Require(applicable && clock.Elapsed.TotalSeconds < 15, "Applicability failed or exceeded metadata deadline.");
                 }
+            }
             at = Stopwatch.GetTimestamp();
             Require(ReplayCalibrationCatalog.HostIdentity == host, "Host changed during comparison.");
             double finalHostMilliseconds = Stopwatch.GetElapsedTime(at).TotalMilliseconds;

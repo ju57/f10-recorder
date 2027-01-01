@@ -9,7 +9,11 @@ internal static class CalibrationFixturePublicationChecks
     {
         using var owner = PilotStorageObservation.Create(root);
         var checks = new List<string>();
-        void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+        void Require(bool value, string reason) { if (!value)
+        {
+            throw new IOException(reason);
+        }
+        }
         string Cell(string name) { string cell = Path.Combine(root, name); Directory.CreateDirectory(cell); return cell; }
         string legacy = Cell("legacy"); bool sharingFailure = false;
         using (var writer = new FileStream(Path.Combine(legacy, CalibrationFixturePublication.ReadyName), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
