@@ -18,197 +18,197 @@ internal sealed class PlaybackSelector : StackPanel
         public override string ToString() => Label;
     }
 
-    readonly ComboBox picker = new()
+    readonly ComboBox _picker = new()
     {
         Name = "PlaybackEndpoint",
         MinHeight = 40,
         HorizontalAlignment = HorizontalAlignment.Stretch,
         PlaceholderText = "No playback device"
     };
-    readonly TextBlock status = Ui.Label("", 12, Ui.Muted);
-    readonly UniformGrid meter = new() { Name = "PlaybackMeter", Rows = 1, Columns = 20, Height = 8 };
-    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    static readonly IBrush Signal = new SolidColorBrush(Color.Parse("#76B900"));
-    PlaybackDevice[] devices = [];
-    string id = "", label = "";
-    bool busy, enabled, loaded, refreshing;
-    long nextRefresh;
-    int version;
-    float? peak;
+    readonly TextBlock _status = Ui.Label("", 12, Ui.Muted);
+    readonly UniformGrid _meter = new() { Name = "PlaybackMeter", Rows = 1, Columns = 20, Height = 8 };
+    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    static readonly IBrush s_signal = new SolidColorBrush(Color.Parse("#76B900"));
+    PlaybackDevice[] _devices = [];
+    string _id = "", _label = "";
+    bool _busy, _enabled, _loaded, _refreshing;
+    long _nextRefresh;
+    int _version;
+    float? _peak;
 
     internal PlaybackSelector()
     {
-        status.Name = "PlaybackDevicePolicy";
+        _status.Name = "PlaybackDevicePolicy";
         Spacing = 8;
-        AutomationProperties.SetName(picker, "Playback device");
-        AutomationProperties.SetName(meter, "Playback level");
-        for (int i = 0; i < meter.Columns; i++)
+        AutomationProperties.SetName(_picker, "Playback device");
+        AutomationProperties.SetName(_meter, "Playback level");
+        for (int i = 0; i < _meter.Columns; i++)
         {
-            meter.Children.Add(new Border { CornerRadius = new CornerRadius(2), Margin = new Thickness(1, 0) });
+            _meter.Children.Add(new Border { CornerRadius = new CornerRadius(2), Margin = new Thickness(1, 0) });
         }
-        Children.Add(picker);
-        Children.Add(meter);
-        Children.Add(status);
-        picker.SelectionChanged += (_, _) =>
+        Children.Add(_picker);
+        Children.Add(_meter);
+        Children.Add(_status);
+        _picker.SelectionChanged += (_, _) =>
         {
-            if (refreshing || picker.SelectedItem is not Choice choice)
+            if (_refreshing || _picker.SelectedItem is not Choice choice)
             {
                 return;
             }
-            id = choice.Device.Id;
-            label = choice.Device.Name;
-            ToolTip.SetTip(picker, choice.Label);
+            _id = choice.Device.Id;
+            _label = choice.Device.Name;
+            ToolTip.SetTip(_picker, choice.Label);
             ClearPeak();
         };
-        timer.Tick += async (_, _) => await SampleAsync();
+        _timer.Tick += async (_, _) => await SampleAsync();
         AttachedToVisualTree += (_, _) =>
         {
-            nextRefresh = 0;
-            timer.Start();
+            _nextRefresh = 0;
+            _timer.Start();
         };
         DetachedFromVisualTree += (_, _) =>
         {
-            timer.Stop();
+            _timer.Stop();
             ClearPeak();
         };
     }
 
     internal void Load(Settings settings)
     {
-        id = settings.PlaybackEndpointId;
-        label = settings.PlaybackEndpointName;
-        enabled = settings.SystemAudio;
+        _id = settings.PlaybackEndpointId;
+        _label = settings.PlaybackEndpointName;
+        _enabled = settings.SystemAudio;
         Rebuild();
     }
 
     internal void Store(Settings settings)
     {
-        settings.PlaybackEndpointId = id;
-        settings.PlaybackEndpointName = label;
+        settings.PlaybackEndpointId = _id;
+        settings.PlaybackEndpointName = _label;
     }
 
     internal void Enable(bool value)
     {
-        if (enabled == value)
+        if (_enabled == value)
         {
             return;
         }
-        enabled = value;
+        _enabled = value;
         Rebuild();
     }
 
     internal void Refresh(PlaybackDevice[] current)
     {
-        if (loaded && current.SequenceEqual(devices))
+        if (_loaded && current.SequenceEqual(_devices))
         {
             return;
         }
-        devices = current;
-        loaded = true;
+        _devices = current;
+        _loaded = true;
         Rebuild();
     }
 
     void Rebuild()
     {
-        var selected = devices.FirstOrDefault(d => d.Id == id);
-        if (id.Length == 0 && enabled)
+        var selected = _devices.FirstOrDefault(d => d.Id == _id);
+        if (_id.Length == 0 && _enabled)
         {
-            selected = devices.FirstOrDefault(d => d.IsDefault);
+            selected = _devices.FirstOrDefault(d => d.IsDefault);
         }
         if (selected != null)
         {
-            id = selected.Id;
-            label = selected.Name;
+            _id = selected.Id;
+            _label = selected.Name;
         }
-        var choices = devices.Select(d => new Choice(d,
-            devices.Count(x => x.Name == d.Name) == 1 ? d.Name :
+        var choices = _devices.Select(d => new Choice(d,
+            _devices.Count(x => x.Name == d.Name) == 1 ? d.Name :
                 d.Name + " · " + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(d.Id)))[..6])).ToList();
-        if (selected == null && id.Length != 0)
+        if (selected == null && _id.Length != 0)
         {
             choices.Insert(
                 0,
                 new(
-                    new(id, label, false),
-                    (label.Length == 0 ? "Saved device" : label) + (loaded ? " · unavailable" : "")));
+                    new(_id, _label, false),
+                    (_label.Length == 0 ? "Saved device" : _label) + (_loaded ? " · unavailable" : "")));
         }
-        refreshing = true;
+        _refreshing = true;
         try
         {
-            picker.ItemsSource = choices;
-            picker.SelectedItem = choices.FirstOrDefault(d => d.Device.Id == id);
-            picker.IsEnabled = enabled && devices.Length != 0;
-            ToolTip.SetTip(picker, picker.SelectedItem?.ToString());
+            _picker.ItemsSource = choices;
+            _picker.SelectedItem = choices.FirstOrDefault(d => d.Device.Id == _id);
+            _picker.IsEnabled = _enabled && _devices.Length != 0;
+            ToolTip.SetTip(_picker, _picker.SelectedItem?.ToString());
         }
         finally
         {
-            refreshing = false;
+            _refreshing = false;
         }
         ClearPeak();
     }
 
     void ClearPeak()
     {
-        version++;
+        _version++;
         ShowPeak(null);
     }
 
     internal void ShowPeak(float? value)
     {
-        bool available = devices.Any(d => d.Id == id);
-        peak = enabled && available ? value : null;
-        int bars = (int)Math.Ceiling((peak ?? 0) * meter.Columns);
-        for (int i = 0; i < meter.Children.Count; i++)
+        bool available = _devices.Any(d => d.Id == _id);
+        _peak = _enabled && available ? value : null;
+        int bars = (int)Math.Ceiling((_peak ?? 0) * _meter.Columns);
+        for (int i = 0; i < _meter.Children.Count; i++)
         {
-            ((Border)meter.Children[i]).Background = i < bars ? Signal : Ui.Border;
+            ((Border)_meter.Children[i]).Background = i < bars ? s_signal : Ui.Border;
         }
-        AutomationProperties.SetHelpText(meter, peak.HasValue ? $"{peak:P0}" : "Inactive");
-        status.Foreground = enabled && loaded && !available ? Ui.Warning : Ui.Muted;
-        status.Text = !enabled ? "Not used · system audio is off" : !loaded ? "Checking devices…" :
-            !available ? "No signal · recording uses silence" : peak == null ? "Meter unavailable" : "Playback level";
+        AutomationProperties.SetHelpText(_meter, _peak.HasValue ? $"{_peak:P0}" : "Inactive");
+        _status.Foreground = _enabled && _loaded && !available ? Ui.Warning : Ui.Muted;
+        _status.Text = !_enabled ? "Not used · system audio is off" : !_loaded ? "Checking devices…" :
+            !available ? "No signal · recording uses silence" : _peak == null ? "Meter unavailable" : "Playback level";
     }
 
     async Task SampleAsync()
     {
-        if (busy || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not Window { IsVisible: true } || picker.IsDropDownOpen)
+        if (_busy || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not Window { IsVisible: true } || _picker.IsDropDownOpen)
         {
             return;
         }
-        busy = true;
-        int token = version;
+        _busy = true;
+        int token = _version;
         try
         {
-            if (Environment.TickCount64 >= nextRefresh)
+            if (Environment.TickCount64 >= _nextRefresh)
             {
-                nextRefresh = Environment.TickCount64 + 2000;
+                _nextRefresh = Environment.TickCount64 + 2000;
                 var current = await Task.Run(LoopbackAudio.PlaybackDevices);
-                if (token != version)
+                if (token != _version)
                 {
                     return;
                 }
                 Refresh(current);
-                token = version;
+                token = _version;
             }
-            if (!enabled || !devices.Any(d => d.Id == id))
+            if (!_enabled || !_devices.Any(d => d.Id == _id))
             {
                 return;
             }
-            string selected = id;
+            string selected = _id;
             var value = await Task.Run(() => LoopbackAudio.PlaybackPeak(selected));
-            if (token == version)
+            if (token == _version)
             {
                 ShowPeak(value);
             }
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or UnauthorizedAccessException)
         {
-            if (token == version)
+            if (token == _version)
             {
                 ShowPeak(null);
             }
         }
         finally
         {
-            busy = false;
+            _busy = false;
         }
     }
 }

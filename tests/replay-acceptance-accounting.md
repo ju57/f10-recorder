@@ -219,7 +219,7 @@ installed engine. It requires all three shortcuts before UI launch and passes
 `--paused`. The UI joins a single-process job before App startup; job accounting
 rejects fallback-child attempts, including ones too short for CIM polling.
 Ready receipts are published atomically and checked against held birth identities.
-The exact sticky `SettingsPanel.loaded` Boolean must remain false at startup,
+The exact sticky `SettingsPanel._loaded` Boolean must remain false at startup,
 every100ms and closure, with hidden panels; a two-second control wait exercises
 deferred attachment work. A passing run establishes no settings-entry/probe path
 occurred in that run. Any violation fails and ends that pair.

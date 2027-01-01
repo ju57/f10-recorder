@@ -35,13 +35,13 @@ public sealed class App : Application
     internal IWindowsRecorder Recorder;
     internal SettingsWindow SettingsWindow;
     internal NoticeWindow Notice;
-    StorageNoticeStack noticeStack;
-    TrayIcon tray;
+    StorageNoticeStack _noticeStack;
+    TrayIcon _tray;
     DesktopStatusWriter _statusWriter;
-    DispatcherTimer timer;
-    IClassicDesktopStyleApplicationLifetime desktop;
-    NativeMenuItem statusItem, pauseItem;
-    bool exiting, quitting;
+    DispatcherTimer _timer;
+    IClassicDesktopStyleApplicationLifetime _desktop;
+    NativeMenuItem _statusItem, _pauseItem;
+    bool _exiting, _quitting;
 
     public override void Initialize()
     {
@@ -53,8 +53,8 @@ public sealed class App : Application
     }
     public override void OnFrameworkInitializationCompleted()
     {
-        desktop = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime;
-        desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        _desktop = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime;
+        _desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DataDirectory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
         string directory = DataDirectory;
         var beforeWrite = RecorderFactory == null ? null : BeforeBackgroundStatusWrite;
@@ -65,7 +65,7 @@ public sealed class App : Application
         });
         Action<Action> dispatch = action => Dispatcher.UIThread.Post(() =>
             {
-                if (!exiting)
+                if (!_exiting)
                 {
                     action();
                 }
@@ -74,10 +74,10 @@ public sealed class App : Application
         Recorder = RecorderFactory?.Invoke(DataDirectory, dispatch, Arguments.Contains("--paused"), ControlTitle) ?? new WorkerRecorder(DataDirectory, dispatch, Arguments.Contains("--paused"), ControlTitle);
         CaptureVisibility.Configure(Recorder.Config, Recorder.CaptureModeKnown);
         SettingsWindow = new SettingsWindow(Recorder);
-        noticeStack = new StorageNoticeStack();
-        Notice = noticeStack.Transient;
-        SettingsWindow.Panel.Notices.Attach(noticeStack);
-        SettingsWindow.Overlay.Notices.Attach(noticeStack);
+        _noticeStack = new StorageNoticeStack();
+        Notice = _noticeStack.Transient;
+        SettingsWindow.Panel.Notices.Attach(_noticeStack);
+        SettingsWindow.Overlay.Notices.Attach(_noticeStack);
         Recorder.Changed += Update;
         Recorder.OpenSettingsRequested += OpenSettings;
         Recorder.OverlayRequested += ToggleOverlay;
@@ -87,20 +87,20 @@ public sealed class App : Application
             worker.DevelopmentQuitRequested += Quit;
         }
         Recorder.Notification += PresentNotice;
-        noticeStack.AttachRecorder(Recorder);
+        _noticeStack.AttachRecorder(Recorder);
         Recorder.PreparingScreenshot += () =>
         {
             SettingsWindow.DismissOverlayForScreenshot();
-            noticeStack.HideForScreenshot();
+            _noticeStack.HideForScreenshot();
         };
         SettingsWindow.VisibilityChanged += () =>
         {
-            noticeStack.Reposition(SettingsWindow);
+            _noticeStack.Reposition(SettingsWindow);
             Update();
         };
         var menu = new NativeMenu();
-        statusItem = new NativeMenuItem(Recorder.Paused ? "Paused" : "Starting replay buffer…") { IsEnabled = false };
-        menu.Items.Add(statusItem);
+        _statusItem = new NativeMenuItem(Recorder.Paused ? "Paused" : "Starting replay buffer…") { IsEnabled = false };
+        menu.Items.Add(_statusItem);
         void Item(string name, Action action)
         {
             var item = new NativeMenuItem(name);
@@ -113,9 +113,9 @@ public sealed class App : Application
         Item("Open clips", () => OpenFolder(Recorder.Config.OutputDirectory));
         Item("Settings…", OpenSettings);
         Item("Open overlay", ToggleOverlay);
-        pauseItem = new NativeMenuItem("Pause recording");
-        pauseItem.Click += (_, _) => Recorder.Pause(!Recorder.Paused);
-        menu.Items.Add(pauseItem);
+        _pauseItem = new NativeMenuItem("Pause recording");
+        _pauseItem.Click += (_, _) => Recorder.Pause(!Recorder.Paused);
+        menu.Items.Add(_pauseItem);
         Item("Restart buffer", Recorder.Restart);
         Item("Repair recording engine", async () =>
             {
@@ -135,7 +135,7 @@ public sealed class App : Application
             });
         menu.Items.Add(new NativeMenuItemSeparator());
         Item("Quit", Quit);
-        tray = new TrayIcon
+        _tray = new TrayIcon
         {
             Icon = Ui.TrayIcon(false),
             Menu = menu,
@@ -143,17 +143,17 @@ public sealed class App : Application
             IsVisible = true,
             Command = new ActionCommand(OpenSettings)
         };
-        TrayIcon.SetIcons(this, new TrayIcons { tray });
-        timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        timer.Tick += (_, _) =>
+        TrayIcon.SetIcons(this, new TrayIcons { _tray });
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _timer.Tick += (_, _) =>
         {
             Recorder.SampleForeground();
             WriteStatus();
         };
-        timer.Start();
-        desktop.Exit += (_, _) =>
+        _timer.Start();
+        _desktop.Exit += (_, _) =>
         {
-            if (!exiting)
+            if (!_exiting)
             {
                 DisposeRecorder();
             }
@@ -190,22 +190,22 @@ public sealed class App : Application
     }
     void PresentNotice(RecorderNotice notice)
     {
-        noticeStack.PresentFromRecorder(Recorder, notice, SettingsWindow);
+        _noticeStack.PresentFromRecorder(Recorder, notice, SettingsWindow);
         Update();
     }
     internal void Update()
     {
         CaptureVisibility.Configure(Recorder.Config, Recorder.CaptureModeKnown);
         var metrics = Recorder.Metrics;
-        noticeStack.ObserveSource(Recorder, SettingsWindow);
-        noticeStack.Observe(metrics?.ReplayStorageSafetyHeld == true, Recorder.ScreenshotInProgress, SettingsWindow,
+        _noticeStack.ObserveSource(Recorder, SettingsWindow);
+        _noticeStack.Observe(metrics?.ReplayStorageSafetyHeld == true, Recorder.ScreenshotInProgress, SettingsWindow,
             metrics?.ReplayStorageSafetyReason, metrics?.ReplayStorageSafetyHoldId);
         var status = Ui.DescribeReplay(Recorder);
         SettingsWindow.UpdateState();
-        statusItem.Header = status.Heading;
-        pauseItem.Header = Recorder.Paused ? "Resume recording" : "Pause recording";
-        tray.ToolTipText = "F10 Recorder · " + status.Heading;
-        tray.Icon = Ui.TrayIcon(status.Healthy && Recorder.SaveRegistered);
+        _statusItem.Header = status.Heading;
+        _pauseItem.Header = Recorder.Paused ? "Resume recording" : "Pause recording";
+        _tray.ToolTipText = "F10 Recorder · " + status.Heading;
+        _tray.Icon = Ui.TrayIcon(status.Healthy && Recorder.SaveRegistered);
         WriteStatus();
     }
     internal Task CompleteStatusAsync() => _statusWriter?.CompleteAsync() ?? Task.CompletedTask;
@@ -213,13 +213,13 @@ public sealed class App : Application
     void WriteStatus()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (exiting)
+        if (_exiting)
         {
             return;
         }
         // Freeze mutable capture metrics and native window state before handing off to the writer.
         var metrics = Recorder.Metrics;
-        var notice = noticeStack.FirstVisible;
+        var notice = _noticeStack.FirstVisible;
         string json = new JavaScriptSerializer().Serialize(new
         {
             Ui = "Avalonia",
@@ -272,11 +272,11 @@ public sealed class App : Application
 
     private async void Quit(DevelopmentExit exit)
     {
-        if (exiting || quitting || Recorder.Applying)
+        if (_exiting || _quitting || Recorder.Applying)
         {
             return;
         }
-        quitting = true;
+        _quitting = true;
         try
         {
             if (exit != null)
@@ -290,31 +290,31 @@ public sealed class App : Application
         }
         catch (Exception ex)
         {
-            quitting = false;
+            _quitting = false;
             Log.Write(ex.ToString());
             PresentNotice(new("Recorder could not stop", ex.Message, NotificationKind.Warning, 6000));
             return;
         }
-        if (exiting)
+        if (_exiting)
         {
             return;
         }
-        timer.Stop();
+        _timer.Stop();
         // Keep quit responsive on a stalled disk. Program retains the lease for any late write.
         await Task.WhenAny(CompleteStatusAsync(), Task.Delay(TimeSpan.FromSeconds(1)));
-        if (!exiting)
+        if (!_exiting)
         {
             DisposeRecorder();
-            desktop.Shutdown();
+            _desktop.Shutdown();
         }
     }
     void DisposeRecorder()
     {
-        exiting = true;
-        timer?.Stop();
+        _exiting = true;
+        _timer?.Stop();
         _ = CompleteStatusAsync();
-        tray?.Dispose();
-        noticeStack?.Dispose();
+        _tray?.Dispose();
+        _noticeStack?.Dispose();
         SettingsWindow?.PrepareExit();
         Recorder?.Dispose();
     }

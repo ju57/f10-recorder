@@ -63,15 +63,15 @@ internal static class Ui
         styles.Add(
             new Style(s => s.OfType<Button>().Class("primary").Class(":pointerover")).Set(TemplatedControl.BackgroundProperty, Brush("#6CD69F")));
     }
-    static WindowIcon readyIcon, warningIcon;
+    static WindowIcon s_readyIcon, s_warningIcon;
     public static WindowIcon TrayIcon(bool ready)
     {
-        if (readyIcon == null)
+        if (s_readyIcon == null)
         {
-            readyIcon = new WindowIcon(AssetLoader.Open(new Uri("avares://F10Recorder.Desktop/Assets/ready.png")));
-            warningIcon = new WindowIcon(AssetLoader.Open(new Uri("avares://F10Recorder.Desktop/Assets/warning.png")));
+            s_readyIcon = new WindowIcon(AssetLoader.Open(new Uri("avares://F10Recorder.Desktop/Assets/ready.png")));
+            s_warningIcon = new WindowIcon(AssetLoader.Open(new Uri("avares://F10Recorder.Desktop/Assets/warning.png")));
         }
-        return ready ? readyIcon : warningIcon;
+        return ready ? s_readyIcon : s_warningIcon;
     }
 }
 
