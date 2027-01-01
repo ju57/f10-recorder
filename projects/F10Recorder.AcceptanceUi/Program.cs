@@ -13,7 +13,13 @@ namespace F10Recorder;
 // separate process. Only authority/owned lifecycle are supplied by the test.
 internal static partial class AcceptanceUi
 {
-    static void Need(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Need(bool value, string reason)
+    {
+        if (!value)
+        {
+            throw new IOException(reason);
+        }
+    }
     static void Write(string root, string name, object value)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(value, new JsonSerializerOptions(WorkerProtocol.Json) { WriteIndented = true });
@@ -43,30 +49,50 @@ internal static partial class AcceptanceUi
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryInformationJobObject(IntPtr job, int kind, out Accounting information, uint size, out uint returned);
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-        IntPtr handle;
+        IntPtr _handle;
         internal SingleProcessJob()
         {
             Need(IntPtr.Size == 8 && Marshal.SizeOf<BasicLimit>() == 64 && Marshal.SizeOf<Accounting>() == 48, "Expected x64 job ABI.");
-            handle = CreateJobObject(IntPtr.Zero, null); if (handle == IntPtr.Zero) throw new Win32Exception();
+            _handle = CreateJobObject(IntPtr.Zero, null);
+            if (_handle == IntPtr.Zero)
+            {
+                throw new Win32Exception();
+            }
             try
             {
                 var limit = new BasicLimit { Flags = 0x8, Active = 1 };
-                if (!SetInformationJobObject(handle, 2, ref limit, (uint)Marshal.SizeOf<BasicLimit>())) throw new Win32Exception();
+                if (!SetInformationJobObject(_handle, 2, ref limit, (uint)Marshal.SizeOf<BasicLimit>()))
+                {
+                    throw new Win32Exception();
+                }
                 using var self = Process.GetCurrentProcess();
-                if (!AssignProcessToJobObject(handle, self.Handle)) throw new Win32Exception();
+                if (!AssignProcessToJobObject(_handle, self.Handle))
+                {
+                    throw new Win32Exception();
+                }
                 Check();
             }
             catch { Dispose(); throw; }
         }
         internal object Check()
         {
-            if (!QueryInformationJobObject(handle, 1, out var information, 48, out uint returned)) throw new Win32Exception();
+            if (!QueryInformationJobObject(_handle, 1, out var information, 48, out uint returned))
+            {
+                throw new Win32Exception();
+            }
             Need(returned == 48 && information.TotalProcesses == 1 && information.ActiveProcesses == 1 && information.TerminatedProcesses == 0,
                 "UI must remain the only process ever admitted to its job; fallback attempts fail this check.");
             return new { totalProcesses = information.TotalProcesses, activeProcesses = information.ActiveProcesses,
                 terminatedProcesses = information.TerminatedProcesses, activeProcessLimit = 1, breakawayAllowed = false };
         }
-        public void Dispose() { if (handle != IntPtr.Zero) { CloseHandle(handle); handle = IntPtr.Zero; } }
+        public void Dispose()
+        {
+            if (_handle != IntPtr.Zero)
+            {
+                CloseHandle(_handle);
+                _handle = IntPtr.Zero;
+            }
+        }
     }
     [STAThread]
     static int Main(string[] args)
@@ -77,7 +103,10 @@ internal static partial class AcceptanceUi
             return DesktopSave(args);
         }
 #endif
-        if (args.Length != 6) return 2;
+        if (args.Length != 6)
+        {
+            return 2;
+        }
         using var job = new SingleProcessJob();
         string data = Path.GetFullPath(args[0]), authority = Path.GetFullPath(args[1]), evidence = Path.GetFullPath(args[2]);
         string artifacts = Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar;
@@ -126,7 +155,10 @@ internal static partial class AcceptanceUi
             timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             timer.Tick += (_, _) =>
             {
-                if (requestedStop) return;
+                if (requestedStop)
+                {
+                    return;
+                }
                 try { job.Check(); CheckHiddenPanel(app); }
                 catch (Exception error) { failure = error; requestedStop = true; app.Quit(); return; }
                 if (clock.Elapsed.TotalSeconds >= 880 || worker.HasExited)
@@ -134,7 +166,10 @@ internal static partial class AcceptanceUi
                     failure = new IOException(worker.HasExited ? "Expected worker exited before owned UI stop." : "UI deadline.");
                     requestedStop = true; ((IClassicDesktopStyleApplicationLifetime)app.ApplicationLifetime).Shutdown(1); return;
                 }
-                if (!File.Exists(Path.Combine(evidence, "STOP.UI"))) return;
+                if (!File.Exists(Path.Combine(evidence, "STOP.UI")))
+                {
+                    return;
+                }
                 requestedStop = true;
                 // The controller first pauses/joins capture. Normal App.Quit
                 // then owns its actual worker StopAsync and UI shutdown path.
@@ -148,7 +183,10 @@ internal static partial class AcceptanceUi
         {
             timer?.Stop(); App.Started = null;
             bool? settingsEnterObserved = active == null ? null : (bool)entered.GetValue(active.SettingsWindow.Panel);
-            if (active != null) try { CheckHiddenPanel(active); } catch (Exception error) { failure ??= error; }
+            if (active != null)
+            {
+                try { CheckHiddenPanel(active); } catch (Exception error) { failure ??= error; }
+            }
             try { using var self = Process.GetCurrentProcess(); Write(evidence, "ui-closure.json", new { pid = Environment.ProcessId, birthUtc = self.StartTime.ToUniversalTime(),
                 workerPid, workerBirthTicks, instance, error = failure?.ToString(), started, requestedStop, uiExitCode, seconds = clock.Elapsed.TotalSeconds,
                 settingsEnterObserved, enterChecks, stickyField = "F10Recorder.SettingsPanel.loaded:System.Boolean",

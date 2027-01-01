@@ -10,21 +10,23 @@ public sealed partial class LoopbackAudio
     const string Selected = "opaque-A";
     const long Epoch = 70_000_000;
     const int Invalidated = unchecked((int)0x88890004);
-    static Endpoint endpoint;
+    static Endpoint s_endpoint;
 
     static IMMDeviceEnumerator CreateEnumerator() =>
-        pipeline != null && Thread.CurrentThread == endpoint.Owner.worker ? endpoint : (IMMDeviceEnumerator)mic ?? endpoint;
-    static bool MicrophoneAllowed() => mic.Allowed;
+        s_pipeline != null && Thread.CurrentThread == s_endpoint.Owner.worker ? s_endpoint : (IMMDeviceEnumerator)s_mic ?? s_endpoint;
+    static bool MicrophoneAllowed() => s_mic.Allowed;
     static bool QueryPerformanceCounter(out long value)
     {
-        if (mic != null) { value = mic.Now; return true; }
-        value = endpoint.Qpc;
-        if (Thread.CurrentThread != endpoint.Owner.worker)
-            Interlocked.Increment(ref endpoint.WriterReads);
+        if (s_mic != null) { value = s_mic.Now; return true; }
+        value = s_endpoint.Qpc;
+        if (Thread.CurrentThread != s_endpoint.Owner.worker)
+        {
+            Interlocked.Increment(ref s_endpoint.WriterReads);
+        }
         return true;
     }
-    static void WaitForAudio(int milliseconds) => endpoint.Advance(milliseconds);
-    static void WaitForMicrophone() => pipeline.WaitForStep();
+    static void WaitForAudio(int milliseconds) => s_endpoint.Advance(milliseconds);
+    static void WaitForMicrophone() => s_pipeline.WaitForStep();
 
     enum Scenario
     {
@@ -35,7 +37,10 @@ public sealed partial class LoopbackAudio
 
     static int Main(string[] args)
     {
-        if (args is not [var path] || Directory.Exists(path)) return 2;
+        if (args is not [var path] || Directory.Exists(path))
+        {
+            return 2;
+        }
         Log.DirectoryPath = Directory.CreateDirectory(path).FullName;
         CheckTeardown();
         CheckRecovery(Scenario.Missing);
@@ -65,21 +70,21 @@ public sealed partial class LoopbackAudio
 
     static void CheckFormatAtStartup()
     {
-        endpoint = new Endpoint(Scenario.Loss, Invalidated) { ReturnAt = 0, ReturnRate = 44100, ReturnChannels = 1 };
-        endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
+        s_endpoint = new Endpoint(Scenario.Loss, Invalidated) { ReturnAt = 0, ReturnRate = 44100, ReturnChannels = 1 };
+        s_endpoint.SaveClock = new ReplaySaveClock(s_endpoint.Clock);
         using var probe = new LoopbackAudio(Selected, requireDevice: true);
         Require(probe.MatchesStream(44100, 1, 4, "f32le"), "The native format probe hid a changed mix.");
         using var audio = new LoopbackAudio(Selected, recording: true);
-        endpoint.Owner = audio;
+        s_endpoint.Owner = audio;
         Require(!audio.ContinuousPlayback, "Converted playback counted as a native qualification.");
         Require(audio.MatchesStream(48000, 2, 8, "f32le"), "Changed startup format would block the microphone.");
         Require(audio.EndpointId == probe.EndpointId &&
             audio.LaunchFormat == (probe.SampleRate, probe.Channels, probe.FfmpegFormat),
             "A converted cold start borrowed the native 48 kHz storage scope.");
         using var stream = new MemoryStream();
-        audio.Start(stream, endpoint.Clock);
-        Require(audio.worker.Join(4000) && audio.Failure == null && endpoint.Conversions == 1 &&
-            endpoint.Starts.SequenceEqual([0]) && endpoint.Stops == 1, "Cold adapter failed.");
+        audio.Start(stream, s_endpoint.Clock);
+        Require(audio.worker.Join(4000) && audio.Failure == null && s_endpoint.Conversions == 1 &&
+            s_endpoint.Starts.SequenceEqual([0]) && s_endpoint.Stops == 1, "Cold adapter failed.");
         using var expected = new MemoryStream();
         var writer = new TimestampedAudio(expected, 48000, 2, "f32le");
         var pcm = new byte[480 * 8];
@@ -94,15 +99,15 @@ public sealed partial class LoopbackAudio
 
     static void CheckReturnBeforeStart()
     {
-        endpoint = new Endpoint(Scenario.ReturnBeforeStart, Invalidated) { ReturnAt = 0 };
-        endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
+        s_endpoint = new Endpoint(Scenario.ReturnBeforeStart, Invalidated) { ReturnAt = 0 };
+        s_endpoint.SaveClock = new ReplaySaveClock(s_endpoint.Clock);
         using var audio = new LoopbackAudio(Selected, recording: true);
-        endpoint.Owner = audio;
+        s_endpoint.Owner = audio;
         Require(audio.Unavailable, "Absent device appeared available at cold start.");
         using var stream = new MemoryStream();
-        audio.Start(stream, endpoint.Clock);
+        audio.Start(stream, s_endpoint.Clock);
         Require(audio.worker.Join(4000) && audio.Failure == null && !audio.Unavailable &&
-            endpoint.Starts.SequenceEqual([0]) && endpoint.States[0] == State.Active && !audio.ContinuousPlayback,
+            s_endpoint.Starts.SequenceEqual([0]) && s_endpoint.States[0] == State.Active && !audio.ContinuousPlayback,
             "An immediate return between probing and starting retained a stale warning.");
     }
 
@@ -110,22 +115,22 @@ public sealed partial class LoopbackAudio
     {
         foreach (var (rate, channels) in new[] { (44100, 2), (48000, 1), (96000, 2) })
         {
-            endpoint = new Endpoint(Scenario.Loss, Invalidated)
+            s_endpoint = new Endpoint(Scenario.Loss, Invalidated)
             {
                 ReturnRate = rate,
                 ReturnChannels = (short)channels
             };
-            endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
+            s_endpoint.SaveClock = new ReplaySaveClock(s_endpoint.Clock);
             using var audio = new LoopbackAudio(Selected);
-            endpoint.Owner = audio;
+            s_endpoint.Owner = audio;
             Require(audio.LaunchFormat == (48000, 2, "f32le"), "Wrong measured startup format.");
             using var stream = new MemoryStream();
-            audio.Start(stream, endpoint.Clock);
+            audio.Start(stream, s_endpoint.Clock);
             Require(audio.worker.Join(4000) && audio.ProducerAbsent, "Format recovery did not exit.");
             Require(audio.LaunchFormat == (48000, 2, "f32le"), "A retry changed the launch scope.");
             Require(audio.Failure == null, audio.Failure?.ToString());
-            Require(endpoint.Conversions == 1 && endpoint.Starts.SequenceEqual([0, 4000]) && endpoint.Stops == 2 &&
-                endpoint.States.SequenceEqual([State.Active, State.Missing, State.Missing, State.Incompatible,
+            Require(s_endpoint.Conversions == 1 && s_endpoint.Starts.SequenceEqual([0, 4000]) && s_endpoint.Stops == 2 &&
+                s_endpoint.States.SequenceEqual([State.Active, State.Missing, State.Missing, State.Incompatible,
                     State.Active, State.Active]) && !audio.ContinuousPlayback && !audio.Unavailable &&
                 audio.MatchesStream(48000, 2, 8, "f32le"),
                 $"No same-stream return from {rate} Hz, {channels} channels.");
@@ -135,44 +140,44 @@ public sealed partial class LoopbackAudio
 
     static void CheckRecovery(Scenario scenario, int loss = Invalidated)
     {
-        endpoint = new Endpoint(scenario, loss);
-        endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
+        s_endpoint = new Endpoint(scenario, loss);
+        s_endpoint.SaveClock = new ReplaySaveClock(s_endpoint.Clock);
         using var audio = new LoopbackAudio(Selected);
-        endpoint.Owner = audio;
+        s_endpoint.Owner = audio;
         Require(audio.ContinuousPlayback == !audio.Unavailable && audio.Unavailable == (scenario is Scenario.Missing or Scenario.Stop)
             && audio.MatchesStream(48000, 2, 8, "f32le"), "Unexpected startup availability or stream format.");
         using var stream = new MemoryStream();
-        audio.Start(stream, endpoint.Clock);
+        audio.Start(stream, s_endpoint.Clock);
         Require(audio.worker.Join(4000) && audio.ProducerAbsent, "Loopback did not stop.");
         byte[] bytes = stream.ToArray();
         string name = $"{scenario}-{loss:X8}";
         File.WriteAllText(Path.Combine(Log.DirectoryPath, name + ".json"), JsonSerializer.Serialize(new {
-            endpoint.Lookups, endpoint.Starts, endpoint.Stops, states = endpoint.States.Select(x => x.ToString()),
+            s_endpoint.Lookups, s_endpoint.Starts, s_endpoint.Stops, states = s_endpoint.States.Select(x => x.ToString()),
             bytes = bytes.Length, error = audio.Failure?.Message
         }));
-        Require(audio.EndpointId == Selected && endpoint.Stops == endpoint.Starts.Count, "Wrong ID or leaked client.");
+        Require(audio.EndpointId == Selected && s_endpoint.Stops == s_endpoint.Starts.Count, "Wrong ID or leaked client.");
         if (scenario == Scenario.Fatal)
         {
-            Require(audio.Failure?.HResult == loss && endpoint.Starts.Count == 1, "Unrecognized failure was retried.");
+            Require(audio.Failure?.HResult == loss && s_endpoint.Starts.Count == 1, "Unrecognized failure was retried.");
             return;
         }
         if (scenario is Scenario.BadTimestamp or Scenario.FutureTimestamp)
         {
             Require(audio.Failure is IOException && audio.Failure.Message.Contains("invalid timestamp")
-                && endpoint.Starts.Count == 2, "Uncertain acquisition on return must fail.");
+                && s_endpoint.Starts.Count == 2, "Uncertain acquisition on return must fail.");
             return;
         }
         Require(audio.Failure == null, audio.Failure?.ToString());
         if (scenario == Scenario.Stop)
         {
-            Require(endpoint.Starts.Count == 0 && endpoint.Lookups.Count == 2, "Retried after cancellation.");
+            Require(s_endpoint.Starts.Count == 0 && s_endpoint.Lookups.Count == 2, "Retried after cancellation.");
             return;
         }
 
         bool missing = scenario == Scenario.Missing;
-        Require(endpoint.Lookups.SequenceEqual(missing ? new[] { 0, 0, 1000, 2000, 3000 } : new[] { 0, 0, 2000, 3000, 4000 }),
+        Require(s_endpoint.Lookups.SequenceEqual(missing ? new[] { 0, 0, 1000, 2000, 3000 } : new[] { 0, 0, 2000, 3000, 4000 }),
             "Unexpected retry schedule.");
-        Require(endpoint.Starts.SequenceEqual(missing ? new[] { 3000 } : new[] { 0, 4000 }), "Unexpected stream activation.");
+        Require(s_endpoint.Starts.SequenceEqual(missing ? new[] { 3000 } : new[] { 0, 4000 }), "Unexpected stream activation.");
         Require(!audio.ContinuousPlayback, "Reconnection hid the playback interruption from qualification.");
         State[] expected = scenario switch
         {
@@ -181,7 +186,7 @@ public sealed partial class LoopbackAudio
             Scenario.LostAtService => [State.Active, State.Missing, State.Missing, State.Missing, State.Active, State.Active],
             _ => [State.Active, State.Missing, State.Missing, State.Incompatible, State.Active, State.Active]
         };
-        Require(endpoint.States.SequenceEqual(expected), $"Incorrect availability during {name}.");
+        Require(s_endpoint.States.SequenceEqual(expected), $"Incorrect availability during {name}.");
         CheckTransport(bytes, missing ? 3000 : 4000);
     }
 
@@ -207,6 +212,9 @@ public sealed partial class LoopbackAudio
 
     static void Require(bool ok, string reason)
     {
-        if (!ok) throw new InvalidDataException(reason);
+        if (!ok)
+        {
+            throw new InvalidDataException(reason);
+        }
     }
 }
