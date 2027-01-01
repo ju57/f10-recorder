@@ -46,7 +46,7 @@ internal static class ReplayValidationHandoffProbe
         Directory.CreateDirectory(root);
         using var process = Process.GetCurrentProcess(); var clock = Stopwatch.StartNew();
         var rows = new List<object>(); Exception failure = null; long peakRam = 0; int peakHandles = 0;
-        var observationField = typeof(ReplayStorageObservationGate).GetField("observedAt", BindingFlags.Instance | BindingFlags.NonPublic);
+        var observationField = typeof(ReplayStorageObservationGate).GetField("_observedAt", BindingFlags.Instance | BindingFlags.NonPublic);
         Need(observationField?.FieldType == typeof(long), "Exact product gate timestamp layout required for read-only attribution.");
         void Bound()
         {

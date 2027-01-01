@@ -16,7 +16,10 @@ public sealed partial class LoopbackAudio
         bool failWrite = false;
         input.Start(RecordingProfile.Load(Path.Combine(path, "fresh")), choice =>
         {
-            if (failWrite) throw new IOException("Controlled preference failure.");
+            if (failWrite)
+            {
+                throw new IOException("Controlled preference failure.");
+            }
             saved.Add(choice.Mode);
         });
         int registrations = 0, releases = 0;

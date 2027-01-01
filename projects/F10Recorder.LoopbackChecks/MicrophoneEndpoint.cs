@@ -4,7 +4,7 @@ namespace F10Recorder;
 
 public sealed partial class LoopbackAudio
 {
-    static VirtualInput mic;
+    static VirtualInput s_mic;
     const int AccessDenied = unchecked((int)0x80070005);
     const long Frequency = 3_000_000;
     const long Origin = 9_000_000;
@@ -23,8 +23,8 @@ public sealed partial class LoopbackAudio
         internal uint Active = 1;
         internal Action DuringStart, DuringRelease;
         internal readonly Queue<(int TimeMs, ulong Position, int Frames, float Value, uint Flags)> Packets = new();
-        IntPtr memory;
-        Thread owner;
+        IntPtr _memory;
+        Thread _owner;
 
         public int EnumAudioEndpoints(int f, uint mask, out IMMDeviceCollection list)
         {
@@ -57,8 +57,8 @@ public sealed partial class LoopbackAudio
         }
         public int Activate(ref Guid iid, uint context, IntPtr activation, out object result)
         {
-            owner ??= Thread.CurrentThread;
-            Require(iid == typeof(IAudioClient).GUID && Thread.CurrentThread == owner, "wrong activation");
+            _owner ??= Thread.CurrentThread;
+            Require(iid == typeof(IAudioClient).GUID && Thread.CurrentThread == _owner, "wrong activation");
             Activations++;
             result = this;
             return Fail switch
@@ -89,7 +89,7 @@ public sealed partial class LoopbackAudio
             DuringStart?.Invoke();
             return Fail == "start" ? AccessDenied : 0;
         }
-        public int Stop() { Require(Thread.CurrentThread == owner && memory == default, "bad shutdown"); Stops++; return 0; }
+        public int Stop() { Require(Thread.CurrentThread == _owner && _memory == default, "bad shutdown"); Stops++; return 0; }
         public int GetNextPacketSize(out uint frames)
         {
             frames = Packets.TryPeek(out var next) ? (uint)next.Frames : 0;
@@ -97,7 +97,7 @@ public sealed partial class LoopbackAudio
         }
         public int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong position, out ulong reference)
         {
-            Require(memory == default && Thread.CurrentThread == owner, "overlapping buffer or wrong thread");
+            Require(_memory == default && Thread.CurrentThread == _owner, "overlapping buffer or wrong thread");
             Reads++;
             var p = Packets.Dequeue();
             frames = (uint)p.Frames;
@@ -105,12 +105,18 @@ public sealed partial class LoopbackAudio
             position = p.Position;
             reference = (ulong)(30_000_000 + p.TimeMs * 10000L);
             data = default;
-            if (Fail == "read") return AccessDenied;
-            if (Fail == "empty") return 0x08890001;
+            if (Fail == "read")
+            {
+                return AccessDenied;
+            }
+            if (Fail == "empty")
+            {
+                return 0x08890001;
+            }
             if ((flags & Silent) == 0 && Fail != "null")
             {
-                data = memory = Marshal.AllocCoTaskMem(p.Frames * 4);
-                if (pipeline?.RecoveryStep != null)
+                data = _memory = Marshal.AllocCoTaskMem(p.Frames * 4);
+                if (s_pipeline?.RecoveryStep != null)
                 {
                     for (int i = 0; i < p.Frames; i += 480)
                     {
@@ -122,7 +128,7 @@ public sealed partial class LoopbackAudio
                 }
                 else
                 {
-                    var samples = pipeline != null ? Pipeline.Tones(p.TimeMs, 997) :
+                    var samples = s_pipeline != null ? Pipeline.Tones(p.TimeMs, 997) :
                         Enumerable.Repeat(p.Value, p.Frames).ToArray();
                     Marshal.Copy(samples, 0, data, p.Frames);
                 }
@@ -132,8 +138,8 @@ public sealed partial class LoopbackAudio
         public int ReleaseBuffer(uint frames)
         {
             Releases++;
-            Marshal.FreeCoTaskMem(memory);
-            memory = default;
+            Marshal.FreeCoTaskMem(_memory);
+            _memory = default;
             DuringRelease?.Invoke();
             return Fail == "release" ? AccessDenied : Fail == UnplugAtRelease ? Invalidated : 0;
         }

@@ -15,7 +15,7 @@ internal sealed class ReplayCapacityObservation<T>
     internal sealed record Completed(T Value, long Started, long Finished);
     readonly Func<T> _observe;
     readonly Func<long> _timestamp;
-    Task<Completed> pending;
+    Task<Completed> _pending;
     long _lastStarted, _lastFinished;
     internal long LastStarted => Volatile.Read(ref _lastStarted);
     internal long LastFinished => Volatile.Read(ref _lastFinished);
@@ -28,14 +28,14 @@ internal sealed class ReplayCapacityObservation<T>
     // owner's stop lock, and no cancellation pretends to establish query absence.
     internal bool Start()
     {
-        if (pending != null)
+        if (_pending != null)
         {
             return false;
         }
         long started = _timestamp();
         Volatile.Write(ref _lastStarted, started);
         Volatile.Write(ref _lastFinished, 0);
-        pending = Task.Run(() =>
+        _pending = Task.Run(() =>
         {
             T value;
             try
@@ -55,20 +55,20 @@ internal sealed class ReplayCapacityObservation<T>
         });
         return true;
     }
-    internal bool Running => Volatile.Read(ref pending) is { IsCompleted: false };
+    internal bool Running => Volatile.Read(ref _pending) is { IsCompleted: false };
     internal bool WaitForClosure(int milliseconds)
     {
         if (milliseconds < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(milliseconds));
         }
-        if (pending == null)
+        if (_pending == null)
         {
             return true;
         }
         try
         {
-            return pending.Wait(milliseconds);
+            return _pending.Wait(milliseconds);
         }
         catch (AggregateException)
         {
@@ -78,12 +78,12 @@ internal sealed class ReplayCapacityObservation<T>
     internal bool TryComplete(out Completed completed)
     {
         completed = null;
-        if (pending == null || !pending.IsCompleted)
+        if (_pending == null || !_pending.IsCompleted)
         {
             return false;
         }
-        var finished = pending;
-        pending = null;
+        var finished = _pending;
+        _pending = null;
         completed = finished.GetAwaiter().GetResult();
         return true;
     }
