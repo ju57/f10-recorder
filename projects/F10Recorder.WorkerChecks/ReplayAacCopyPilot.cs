@@ -9,7 +9,7 @@ namespace F10Recorder;
 // never captures, installs, activates a catalog or publishes a user recording.
 internal static class ReplayAacCopyPilot
 {
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
     sealed record Plan(string Kind, string Root, string EngineRoot, string Input, string SourcePcm,
         string ReferencePcm, Dictionary<string, string> Files, Dictionary<string, string> Preserved,
         string Startup, DateTime CreatedUtc, DateTime ExpiresUtc, object Bounds, string Decision, long RetainedBytes = 0);
@@ -24,9 +24,13 @@ internal static class ReplayAacCopyPilot
         public string Error { get; set; }
         public List<object> Channels { get; } = [];
     }
-    static void Require(bool value, string why) { if (!value) throw new IOException(why); }
+    static void Require(bool value, string why) { if (!value)
+    {
+        throw new IOException(why);
+    }
+    }
     static string Hash(string file) { using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); return Convert.ToHexString(SHA256.HashData(stream)); }
-    static void Write(string file, object value) => File.WriteAllText(file, JsonSerializer.Serialize(value, Json));
+    static void Write(string file, object value) => File.WriteAllText(file, JsonSerializer.Serialize(value, s_json));
     static string Startup()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
@@ -48,20 +52,39 @@ internal static class ReplayAacCopyPilot
         foreach (string f in new[] { input, pcm, baseline, productPlan, Path.Combine(product, "outcome.json"), Path.Combine(product, "five-fractional", "receipt.json"),
             "projects/F10Recorder.WorkerChecks/ReplayAacCopyPilot.cs", "projects/F10Recorder.WorkerChecks/Program.cs", "projects/F10Recorder.Core/ReplayTransportIndex.cs",
             "projects/F10Recorder.Core/ReplayMp4Index.cs", "projects/F10Recorder.Core/ReplayMp4Integrity.cs", "projects/F10Recorder.Core/ReplayCodedPacketHash.cs",
-            "projects/F10Recorder.Windows/ReplayExactExport.cs", "projects/F10Recorder.Windows/ReplayExportProcess.cs", "projects/F10Recorder.Windows/ReplayStorage.cs" }) Bind(f);
+            "projects/F10Recorder.Windows/ReplayExactExport.cs", "projects/F10Recorder.Windows/ReplayExportProcess.cs", "projects/F10Recorder.Windows/ReplayStorage.cs" })
+        {
+            Bind(f);
+        }
         Bind("tests/replay-aac-copy-pilot.ps1");
         if (packetMux)
+        {
             foreach (string file in new[] { "projects/F10Recorder.Core/ReplayMp4PacketWriter.cs", "projects/F10Recorder.Core/ReplayTransportPacketSamples.cs",
-                "projects/F10Recorder.Core/ReplayAvcPictureLayout.cs", "projects/F10Recorder.Core/ReplayAacCopyPlan.cs", "projects/F10Recorder.Core/ReplayHybridPlan.cs" }) Bind(file);
+                "projects/F10Recorder.Core/ReplayAvcPictureLayout.cs", "projects/F10Recorder.Core/ReplayAacCopyPlan.cs", "projects/F10Recorder.Core/ReplayHybridPlan.cs" })
+            {
+                Bind(file);
+            }
+        }
         string build = Path.GetDirectoryName(typeof(ReplayAacCopyPilot).Assembly.Location);
-        foreach (string name in new[] { "F10Recorder.WorkerChecks.dll", "F10Recorder.WorkerChecks.deps.json", "F10Recorder.WorkerChecks.runtimeconfig.json", "F10Recorder.Windows.dll", "F10Recorder.Core.dll" }) Bind(Path.Combine(build, name));
+        foreach (string name in new[] { "F10Recorder.WorkerChecks.dll", "F10Recorder.WorkerChecks.deps.json", "F10Recorder.WorkerChecks.runtimeconfig.json", "F10Recorder.Windows.dll", "F10Recorder.Core.dll" })
+        {
+            Bind(Path.Combine(build, name));
+        }
         Bind(Environment.ProcessPath); MediaDependency.RootDirectory = old.GetProperty("EngineRoot").GetString(); Bind(MediaDependency.ResolveExecutable());
         string sdk = Path.GetDirectoryName(Environment.ProcessPath);
         Bind(Path.Combine(sdk, "host", "fxr", Environment.Version.ToString(3), "hostfxr.dll"));
         foreach (string framework in new[] { "Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App" })
-            foreach (string file in Directory.EnumerateFiles(Path.Combine(sdk, "shared", framework, Environment.Version.ToString(3)), "*.dll")) Bind(file);
+        {
+            foreach (string file in Directory.EnumerateFiles(Path.Combine(sdk, "shared", framework, Environment.Version.ToString(3)), "*.dll"))
+            {
+                Bind(file);
+            }
+        }
         var preserved = old.GetProperty("Preserved").EnumerateObject().ToDictionary(p => p.Name, p => Hash(p.Name), StringComparer.OrdinalIgnoreCase);
-        foreach (string f in preserved.Keys) Bind(f);
+        foreach (string f in preserved.Keys)
+        {
+            Bind(f);
+        }
         Require(new FileInfo(input).Length < 32_000_000 && new FileInfo(baseline).Length == 1_920_000 && new FileInfo(pcm).Length >= 1_920_000, "Bounded known 5s source/oracle required.");
         long retained = 0;
         if (packetMux)
@@ -86,13 +109,15 @@ internal static class ReplayAacCopyPilot
         using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         { Require(file.Length <= 131072, "AAC-copy plan byte bound."); planBytes = new byte[(int)file.Length]; file.ReadExactly(planBytes); }
         Require(Convert.ToHexString(SHA256.HashData(planBytes)).Equals(expected, StringComparison.OrdinalIgnoreCase), "Frozen AAC-copy plan changed.");
-        var plan = JsonSerializer.Deserialize<Plan>(planBytes, Json);
+        var plan = JsonSerializer.Deserialize<Plan>(planBytes, s_json);
         bool packetMux = plan.Kind == "issue83-direct-packet-mux-short-v1";
         Require((packetMux || plan.Kind == "issue83-aac-copy-short-gate-v1") && (!packetMux || plan.RetainedBytes > 0) && DateTime.UtcNow >= plan.CreatedUtc && DateTime.UtcNow.AddSeconds(75) < plan.ExpiresUtc
             && !Directory.Exists(plan.Root) && plan.Root.StartsWith(Path.GetFullPath("artifacts/issue83") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "Fresh AAC-copy admission required.");
         Require(plan.Files.Count <= 768, "AAC-copy binding count bound.");
         foreach (string role in new[] { Environment.ProcessPath, typeof(ReplayAacCopyPilot).Assembly.Location, typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location })
+        {
             Require(plan.Files.ContainsKey(Path.GetFullPath(role)), "Current AAC-copy runtime/helper unbound.");
+        }
         Directory.CreateDirectory(plan.Root); Log.DirectoryPath = plan.Root; File.WriteAllBytes(Path.Combine(plan.Root, "admitted-plan.json"), planBytes);
         using var job = new Native.ProcessJob(); var streams = new Dictionary<string, FileStream>(StringComparer.OrdinalIgnoreCase);
         var receipts = new List<object>(); var clock = Stopwatch.StartNew(); Process active = null; bool producersAbsent = true;
@@ -100,9 +125,17 @@ internal static class ReplayAacCopyPilot
         void Guard()
         {
             double now = clock.Elapsed.TotalSeconds;
-            if (lastGuard >= 0) maximumGap = Math.Max(maximumGap, (now - lastGuard) * 1000); lastGuard = now;
+            if (lastGuard >= 0)
+            {
+                maximumGap = Math.Max(maximumGap, (now - lastGuard) * 1000);
+            }
+            lastGuard = now;
             Require(now < 60 && maximumGap <= 500, "AAC-copy time/guard gap.");
-            if (now - lastScan < .1) return; lastScan = now;
+            if (now - lastScan < .1)
+            {
+                return;
+            }
+            lastScan = now;
             using var parent = Process.GetCurrentProcess(); Require(ReplayExportProcess.TryWorkingSet(parent, out long ram), "AAC-copy parent memory unavailable.");
             peakParent = Math.Max(peakParent, ram); Require(ram < 268435456, "AAC-copy parent memory bound.");
             if (active != null && !active.HasExited)
@@ -117,7 +150,10 @@ internal static class ReplayAacCopyPilot
             }
             peakBytes = Math.Max(peakBytes, bytes);
             Require(bytes < 48_000_000 && ReplayStorage.ObserveCapacity(plan.Root).AvailableBytes >= 60_000_000_000, "AAC-copy storage/free-space bound.");
-            if (packetMux) Require(plan.RetainedBytes + bytes + 16_000_000 < 22_000_000_000L, "Direct mux aggregate storage bound.");
+            if (packetMux)
+            {
+                Require(plan.RetainedBytes + bytes + 16_000_000 < 22_000_000_000L, "Direct mux aggregate storage bound.");
+            }
         }
         ReplayExportProcessReceipt RunChild(string label, IReadOnlyList<string> args)
         {
@@ -138,14 +174,21 @@ internal static class ReplayAacCopyPilot
             {
                 Guard(); bool preservationOnly = plan.Preserved.ContainsKey(file.Key);
                 var source = new FileStream(file.Key, FileMode.Open, FileAccess.Read, preservationOnly ? FileShare.ReadWrite | FileShare.Delete : FileShare.Read, 65536, FileOptions.SequentialScan);
-                if (!preservationOnly) streams.Add(file.Key, source);
+                if (!preservationOnly)
+                {
+                    streams.Add(file.Key, source);
+                }
                 try
                 {
                     total = checked(total + source.Length); Require(total < 512_000_000, "AAC-copy input byte cap."); using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256); int read;
                     while ((read = source.Read(hashBuffer)) != 0) { hash.AppendData(hashBuffer, 0, read); Guard(); }
                     Require(Convert.ToHexString(hash.GetHashAndReset()) == file.Value, "AAC-copy bound bytes changed.");
                 }
-                finally { if (preservationOnly) source.Dispose(); }
+                finally { if (preservationOnly)
+                {
+                    source.Dispose();
+                }
+                }
             }
             MediaDependency.RootDirectory = plan.EngineRoot; Require(plan.Files.ContainsKey(MediaDependency.ExecutablePath), "AAC-copy actual engine is unbound.");
             var sourceTs = streams[plan.Input]; sourceTs.Position = 0;
@@ -203,7 +246,10 @@ internal static class ReplayAacCopyPilot
         catch (Exception ex) { failure = ex.ToString(); }
         finally
         {
-            foreach (var stream in streams.Values) stream.Dispose();
+            foreach (var stream in streams.Values)
+            {
+                stream.Dispose();
+            }
             var cleanup = Stopwatch.StartNew(); var preservation = new List<object>(); string preservationError = null; bool? startupUnchanged = null;
             try
             {
@@ -241,7 +287,11 @@ internal static class ReplayAacCopyPilot
                 index.Sps.Span, index.Pps.Span, index.Pictures.Count, priming, 240000, expectedAudio, guard);
             source.Position = 0;
             ReplayTransportPacketSamples.Read(source, index, (picture, bytes) => writer.Video(bytes, picture.Idr),
-                (frame, bytes) => { if (frame.Pts >= firstAudioPts && frame.Pts <= lastAudioPts) writer.Audio(bytes); }, guard);
+                (frame, bytes) => { if (frame.Pts >= firstAudioPts && frame.Pts <= lastAudioPts)
+                {
+                    writer.Audio(bytes);
+                }
+                }, guard);
             inputComplete = true; writer.Complete();
         }
         catch (Exception error) { failure = error; writer?.Abort(); }
@@ -265,7 +315,10 @@ internal static class ReplayAacCopyPilot
             error = failure?.ToString(), closeError, observationError,
             meaning = "Managed writer owns its stream; completed state requires metadata/flush, closed requires disposal, inputComplete requires final source hash. Final native allocation is forced before output validation." };
         Write(receiptPath, report);
-        if (failure != null) throw new IOException("Managed packet mux failed; writer receipt retained.", failure);
+        if (failure != null)
+        {
+            throw new IOException("Managed packet mux failed; writer receipt retained.", failure);
+        }
         Require(closed && inputComplete && writer?.State == ReplayMp4WriterState.Completed, "Managed packet mux has no successful closed producer receipt.");
         return report;
     }
@@ -282,7 +335,11 @@ internal static class ReplayAacCopyPilot
         for (int ch = 0; ch < 2; ch++)
         {
             double signal = 0, serialError = 0, copiedError = 0;
-            for (int n = 0; n < samples; n++) { if ((n & 4095) == 0) guard(); double x = source[n * 2 + ch], a = baseline[n * 2 + ch], b = actual[n * 2 + ch]; signal += x * x; serialError += (x - a) * (x - a); copiedError += (x - b) * (x - b); }
+            for (int n = 0; n < samples; n++) { if ((n & 4095) == 0)
+            {
+                guard();
+            }
+            double x = source[n * 2 + ch], a = baseline[n * 2 + ch], b = actual[n * 2 + ch]; signal += x * x; serialError += (x - a) * (x - a); copiedError += (x - b) * (x - b); }
             bool channelPassed = signal > 0 && copiedError <= serialError * Math.Pow(10, .5 / 10);
             var windows = new List<object>();
             foreach (int first in new[] { 16, samples / 2 - 2048, samples - 4112 })

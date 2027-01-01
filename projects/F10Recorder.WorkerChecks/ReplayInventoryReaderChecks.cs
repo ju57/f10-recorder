@@ -5,7 +5,11 @@ namespace F10Recorder;
 
 internal static class ReplayInventoryReaderChecks
 {
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     internal static int Run(string root)
     {
         using var owner = PilotStorageObservation.Create(root);
@@ -83,7 +87,11 @@ internal static class ReplayInventoryReaderChecks
             using (var writer = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 4096))
             {
                 var block = new byte[65536];
-                for (int n = 0; n < 40; n++) { writer.Write(block); writer.Flush(); if (n == 0) Scan(directory, reader); }
+                for (int n = 0; n < 40; n++) { writer.Write(block); writer.Flush(); if (n == 0)
+                {
+                    Scan(directory, reader);
+                }
+                }
             }
             var held = ReplayStorage.Observe(file); reader.ReleaseHandles(); var released = ReplayStorage.Observe(file);
             Require(held.Length == released.Length && released.Length == 2_621_440, "Read-only observation changed file bytes/EOF.");
@@ -106,7 +114,10 @@ internal static class ReplayInventoryReaderChecks
         });
         Check("bounded-native-metadata-comparison", directory =>
         {
-            for (int n = 0; n < 1000; n++) File.WriteAllBytes(Path.Combine(directory, $"metadata-{n:D4}.bin"), []);
+            for (int n = 0; n < 1000; n++)
+            {
+                File.WriteAllBytes(Path.Combine(directory, $"metadata-{n:D4}.bin"), []);
+            }
             using var repeated = new ReplayInventoryReader([]); using var reused = new ReplayInventoryReader([directory]);
             Scan(directory, reused);
             var ordinary = new List<double>(); var cached = new List<double>();

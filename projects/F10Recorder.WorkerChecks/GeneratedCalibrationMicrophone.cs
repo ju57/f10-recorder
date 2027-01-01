@@ -78,7 +78,7 @@ internal static partial class ReplayCalibrationRun
                 int n = Math.Min(stereo.Length / 2, mono.Length);
                 var input = mono.AsSpan(0, n);
                 FillSignal(input, start, seed);
-                Require(control.TryAcquire(out var lease, out var id) && id == ControlledDualMic.Id,
+                Require(control.TryAcquire(out var lease, out var id) && id == s_controlledDualMic.Id,
                     "Expected the offline virtual microphone.");
                 control.Mix(stereo[..(2 * n)], start, input, start, lease);
                 for (int i = 0; i < n; i++)
@@ -96,7 +96,7 @@ internal static partial class ReplayCalibrationRun
         const int frames = 480, stride = 8;
         var stereo = NamedCalibrationTone.StereoMarkers();
         var packet = new byte[frames * stride];
-        using var input = new DualInput(root, ControlledDualHash, () => [ControlledDualMic], true, signal);
+        using var input = new DualInput(root, ControlledDualHash, () => [s_controlledDualMic], true, signal);
         Require(input.Control.Attach(true), "Virtual microphone could not attach.");
         try
         {

@@ -32,7 +32,10 @@ internal static partial class ReplayCalibrationRun
         Check(!FixedPurposeWindowValid(p, now.AddSeconds(1199), now.AddHours(2), now));
         foreach (var bad in new[] { p with { ReplayMinutes = 1 }, p with { Order = Order }, p with { ValidationChildren = 18 },
             p with { MaximumChildren = 61 }, p with { CompositeTrainingRoot = "old-training" }, p with { DeadlineSeconds = 7200 },
-            p with { EvidenceRoles = new() { ["fresh-candidate-qualification"] = "unqueried" } } }) Check(!ContextEnvelopeValid(bad));
+            p with { EvidenceRoles = new() { ["fresh-candidate-qualification"] = "unqueried" } } })
+        {
+            Check(!ContextEnvelopeValid(bad));
+        }
         Console.WriteLine($"Passed {count} pure single-C00/preparation/commitment/fixed-window checks; no files/native/media."); return 0;
     }
     static bool ContextEnvelopeValid(CalibrationPlan p) => ContextQualification(p) && p.ReplayMinutes == 5
@@ -193,8 +196,10 @@ internal static partial class ReplayCalibrationRun
         using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         { JsonSerializer.Serialize(file, receipt); file.Flush(true); }
         for (int minutes = 1; minutes <= 30; minutes++)
+        {
             Require(ReplayCalibrationCatalog.LoadFrom(privateDirectory, replayMinutes: minutes).Model?.ReplayMinutes == minutes,
                 "Issued bridge failed ordinary private catalog resolution.");
+        }
         Console.WriteLine("Issued private v9 bridge after genuine accepted confirmations; no account activation or recording."); return 0;
     }
 }

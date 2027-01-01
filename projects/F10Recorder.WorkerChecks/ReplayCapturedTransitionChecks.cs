@@ -12,7 +12,10 @@ internal static partial class ReplayCalibrationRun
         Require(p.GetProperty("kind").GetString() == "issue14-captured-transition-v1" && p.GetProperty("maximumChildren").GetInt32() == 3
             && p.GetProperty("deadlineSeconds").GetInt32() == 210 && p.GetProperty("budgetBytes").GetInt64() == 26_000_000_000,
             "Captured-transition bounds changed.");
-        foreach (var binding in p.GetProperty("files").EnumerateObject()) Require(HashFile(binding.Name) == binding.Value.GetString(), "Transition input changed: " + binding.Name);
+        foreach (var binding in p.GetProperty("files").EnumerateObject())
+        {
+            Require(HashFile(binding.Name) == binding.Value.GetString(), "Transition input changed: " + binding.Name);
+        }
         string root = Path.GetFullPath(p.GetProperty("root").GetString()), family = Path.GetDirectoryName(root);
         string captured = p.GetProperty("capturedSource").GetString();
         Require(p.GetProperty("files").TryGetProperty(Path.GetFullPath(Environment.ProcessPath), out _)
@@ -34,9 +37,16 @@ internal static partial class ReplayCalibrationRun
         int traceWrites = 0;
         using var sampler = new Sampler(plan, active: false, traceOpen: () => new BoundedCalibrationTraceChecks.WriteControlStream(
             new FileStream(Path.Combine(root, "storage.csv"), FileMode.CreateNew, FileAccess.Write, FileShare.Read),
-            () => { if (Interlocked.Increment(ref traceWrites) == 40) Thread.Sleep(650); }));
+            () => { if (Interlocked.Increment(ref traceWrites) == 40)
+            {
+                Thread.Sleep(650);
+            }
+            }));
         string cell = Path.Combine(root, "T01"), session = Path.Combine(cell, "buffer", "session-closed-capture"); Directory.CreateDirectory(session);
-        foreach (var segment in original) Require(Native.CreateHardLink(Path.Combine(session, Path.GetFileName(segment.Path)), segment.Path, IntPtr.Zero), "Closed captured input link failed.");
+        foreach (var segment in original)
+        {
+            Require(Native.CreateHardLink(Path.Combine(session, Path.GetFileName(segment.Path)), segment.Path, IntPtr.Zero), "Closed captured input link failed.");
+        }
         File.Copy(Path.Combine(captured, "segments.csv"), Path.Combine(session, "segments.csv"));
         var diagnostic = new ClosedValidationSource(session, null, engine, true, sampler, null, reencode: true, cutoff: end);
         string failure = null, traceStallPhase = null; ReplaySaveResult result = null;

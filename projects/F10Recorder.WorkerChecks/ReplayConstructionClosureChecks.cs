@@ -11,15 +11,28 @@ internal static class ReplayConstructionClosureChecks
         using (lifetime.Begin()) lifetime.ObserveRequest(request);
         return lifetime.Stopped;
     }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     internal static int Run()
     {
         foreach (string uncertainty in new[] { "source", "writer", "assembly" })
         {
             var request = Request();
-            if (uncertainty == "source") request.Closure.BeginSourceClose();
-            if (uncertainty == "writer") request.Closure.BeginPacketMux();
-            if (uncertainty == "assembly") request.Closure.BeginAssembly();
+            if (uncertainty == "source")
+            {
+                request.Closure.BeginSourceClose();
+            }
+            if (uncertainty == "writer")
+            {
+                request.Closure.BeginPacketMux();
+            }
+            if (uncertainty == "assembly")
+            {
+                request.Closure.BeginAssembly();
+            }
             Require(!Stopped(request), "Missing diagnostic timestamps erased actual " + uncertainty + " ownership uncertainty.");
         }
         var diagnosticOnly = Request();
@@ -46,7 +59,11 @@ internal static class ReplayConstructionClosureChecks
             try
             {
                 ReplaySaveExport.CloseSources([new Close(() => disposed++), new Close(() => {
-                    disposed++; if (closeFails) throw new IOException("Expected owner-close failure."); })],
+                    disposed++; if (closeFails)
+                    {
+                        throw new IOException("Expected owner-close failure.");
+                    }
+                    })],
                     request.Timing, () => throw guard, null, request.Closure);
             }
             catch (IOException error) { Require(ReferenceEquals(error.InnerException, guard), "Original guard failure was replaced."); }

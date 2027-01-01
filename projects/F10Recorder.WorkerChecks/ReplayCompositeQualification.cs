@@ -11,7 +11,10 @@ internal static partial class ReplayCalibrationRun
         using var document = JsonDocument.Parse(File.ReadAllText(path));
         var plan = document.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>(); ValidateCompositeResources(plan);
         ValidateCompositeOutsideBaseline(plan);
-        foreach (var file in plan.Files) Require(HashFile(file.Key) == file.Value, "History probe binding changed: " + file.Key);
+        foreach (var file in plan.Files)
+        {
+            Require(HashFile(file.Key) == file.Value, "History probe binding changed: " + file.Key);
+        }
         using var owned = PilotStorageObservation.Create(plan.Root); Log.DirectoryPath = plan.Root;
         var clock = Stopwatch.StartNew();
         try
@@ -55,21 +58,27 @@ internal static partial class ReplayCalibrationRun
     {
         internal const int BurstBytes = 4 * 1024 * 1024;
         internal static readonly TimeSpan Period = TimeSpan.FromMilliseconds(62.5);
-        TimeSpan nextBurst;
-        int remaining;
+        TimeSpan _nextBurst;
+        int _remaining;
         internal static RehearsalWritePacer For(CalibrationPlan plan) =>
             WindowQualification(plan) && plan.ReplayMinutes == 30 ? new() : null;
 
         internal TimeSpan Reserve(int bytes, TimeSpan now)
         {
-            if (bytes <= 0 || bytes > BurstBytes) throw new ArgumentOutOfRangeException(nameof(bytes));
-            if (remaining < bytes)
+            if (bytes <= 0 || bytes > BurstBytes)
             {
-                if (now < nextBurst) return nextBurst - now;
-                nextBurst = now + Period;
-                remaining = BurstBytes;
+                throw new ArgumentOutOfRangeException(nameof(bytes));
             }
-            remaining -= bytes;
+            if (_remaining < bytes)
+            {
+                if (now < _nextBurst)
+                {
+                    return _nextBurst - now;
+                }
+                _nextBurst = now + Period;
+                _remaining = BurstBytes;
+            }
+            _remaining -= bytes;
             return TimeSpan.Zero;
         }
     }
@@ -86,7 +95,10 @@ internal static partial class ReplayCalibrationRun
         var plan = admission.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>();
         int parentHandleBudget = CompositeParentHandleBudget(plan);
         ValidateCompositeResources(plan);
-        foreach (var file in plan.Files) Require(HashFile(file.Key) == file.Value, "Rehearsal input changed: " + file.Key);
+        foreach (var file in plan.Files)
+        {
+            Require(HashFile(file.Key) == file.Value, "Rehearsal input changed: " + file.Key);
+        }
         ValidateCompositeOutsideBaseline(plan);
         Require(plan.Files.ContainsKey(typeof(ReplayCalibrationRun).Assembly.Location)
             && plan.Files.ContainsKey(Path.GetFullPath(Environment.ProcessPath)), "Actual rehearsal helper/host must be bound.");
@@ -120,8 +132,10 @@ internal static partial class ReplayCalibrationRun
                 stages[name] = (previous.Count + 1, previous.Total + milliseconds, Math.Max(previous.Maximum, milliseconds),
                     milliseconds >= previous.Maximum ? file : previous.Path);
                 if (file.Contains(".partial.mp4", StringComparison.OrdinalIgnoreCase) && checkpoints.Count < 64)
+                {
                     checkpoints.Add(new { name, file, startQpc = at, endQpc = Stopwatch.GetTimestamp(),
                         samplerStartMilliseconds = sampleAt, samplerEndMilliseconds = sampler.ElapsedSeconds * 1000, milliseconds });
+                }
             }
         }
         var pacer = RehearsalWritePacer.For(plan);
@@ -140,7 +154,10 @@ internal static partial class ReplayCalibrationRun
             {
                 double age = Stopwatch.GetElapsedTime(lastMetricQuery).TotalMilliseconds;
                 maximumMetricQueryAgeMilliseconds = Math.Max(maximumMetricQueryAgeMilliseconds, age);
-                if (age < 100) return;
+                if (age < 100)
+                {
+                    return;
+                }
             }
             lastMetricQuery = Stopwatch.GetTimestamp(); metricQueryCount++;
             at = Stopwatch.GetTimestamp();
@@ -228,13 +245,19 @@ internal static partial class ReplayCalibrationRun
                 }
                 Check();
             }
-            for (int n = 0; n < sourceFiles; n++) Dummy(Path.Combine(session, "chunk-" + n.ToString("D9") + ".ts"), 3_000_000);
+            for (int n = 0; n < sourceFiles; n++)
+            {
+                Dummy(Path.Combine(session, "chunk-" + n.ToString("D9") + ".ts"), 3_000_000);
+            }
             sampler.MarkCaptureStop("T01");
             var observations = new List<object>();
             foreach (string variant in new[] { "packet", "legacy" })
             {
                 string partial = Path.Combine(cell, variant + ".partial.mp4"), final = Path.Combine(cell, variant + ".mp4");
-                if (variant == "packet") Dummy(ReplayOutputWorkspace.BoundaryPath(partial, 0), 1_000_000);
+                if (variant == "packet")
+                {
+                    Dummy(ReplayOutputWorkspace.BoundaryPath(partial, 0), 1_000_000);
+                }
                 Dummy(partial, outputBytes);
                 if (publicationPath)
                 {
@@ -342,24 +365,38 @@ internal static partial class ReplayCalibrationRun
             {
                 Exception failure = null; long at = Stopwatch.GetTimestamp();
                 try { owner.Reader.Dispose(); } catch (Exception error) { failure = error; }
-                if (failure != null) cleanupErrors.Add(failure.ToString());
-                if (!owner.Handle.IsClosed) cleanupErrors.Add("Output reader closure unconfirmed: " + owner.Final);
+                if (failure != null)
+                {
+                    cleanupErrors.Add(failure.ToString());
+                }
+                if (!owner.Handle.IsClosed)
+                {
+                    cleanupErrors.Add("Output reader closure unconfirmed: " + owner.Final);
+                }
                 cleanup.Add(new { owner.Final, closed = owner.Handle.IsClosed,
                     milliseconds = Stopwatch.GetElapsedTime(at).TotalMilliseconds, error = failure?.ToString() });
             }
             if (outputReadOwnership)
+            {
                 try { Write(Path.Combine(plan.Root, "qualification-read-owner-cleanup.json"), new { outputReadOwnership, cleanup }); }
                 catch (Exception error) { cleanupErrors.Add("Cleanup receipt: " + error); }
+            }
         }
         if (primaryFailure == null && cleanupErrors.Count == 0)
+        {
             try { Check(); } catch (Exception error) { primaryFailure = error; }
+        }
         if (primaryFailure != null || cleanupErrors.Count != 0)
         {
             try { Write(Path.Combine(plan.Root, "failure.json"), new { result = "failed-no-retry", error = primaryFailure?.ToString(), cleanupErrors,
                 outputReadOwnership, ownerClosures, cleanup, seconds = clock.Elapsed.TotalSeconds,
                 sampler.MaximumActiveGap, sampler.LastObservation, diagnostics = Diagnostics() }); }
             catch (Exception error) { Console.Error.WriteLine("Failure receipt: " + error); }
-            Console.Error.WriteLine(primaryFailure?.ToString()); foreach (string error in cleanupErrors) Console.Error.WriteLine(error); return 1;
+            Console.Error.WriteLine(primaryFailure?.ToString()); foreach (string error in cleanupErrors)
+            {
+                Console.Error.WriteLine(error);
+            }
+            return 1;
         }
         Write(Path.Combine(plan.Root, "rehearsal.json"), result());
         Console.WriteLine("Composite storage rehearsal passed: " + plan.Root); return 0;
@@ -369,36 +406,36 @@ internal static partial class ReplayCalibrationRun
         Func<ReplayOutputSelection, ReplayOutputDemand> qualificationDemand = null,
         Func<ReplayOutputSelection, ReplayOutputDemand> recheck = null) : IReplaySessionSource
     {
-        readonly IReplaySessionSource inner = source;
-        public ReplaySessionInfo ReplayInfo => inner.ReplayInfo;
-        public bool Stopped => inner.Stopped;
+        readonly IReplaySessionSource _inner = source;
+        public ReplaySessionInfo ReplayInfo => _inner.ReplayInfo;
+        public bool Stopped => _inner.Stopped;
         public bool PreserveEvidence => true;
-        public bool SupportsOwnedExport => inner.SupportsOwnedExport;
-        public bool SupportsStagedPreparation => inner.SupportsStagedPreparation;
+        public bool SupportsOwnedExport => _inner.SupportsOwnedExport;
+        public bool SupportsStagedPreparation => _inner.SupportsStagedPreparation;
         public ReplaySavePreparation BeginPreparation(ReplayRootedFiles files, ReplayInterval interval, Segment candidate, string partial,
             Action accepted, Action<ReplayProducerProof> changed, Action check, Action<ReplaySavePreparation> take)
-            => inner.BeginPreparation(files, interval, candidate, partial, accepted, changed, check, take);
-        public string Diagnostics => inner.Diagnostics;
-        public double InputPrerollSeconds => inner.InputPrerollSeconds;
-        public string OutputDemandIdentity => qualificationDemand == null ? inner.OutputDemandIdentity : ReplayReferenceModel.ExporterIdentity;
-        public ReplayOutputDemand OutputDemandStatus => inner.OutputDemandStatus;
-        public bool OutputProducerStopped => inner.OutputProducerStopped;
-        public ReplayProducerProof ProducerProof => inner.ProducerProof;
-        public List<Segment> ReadSegments() => inner.ReadSegments();
-        public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection) => qualificationDemand?.Invoke(selection) ?? inner.EstimateOutput(selection);
-        public ReplayOutputDemand RecheckOutputDemand(ReplayOutputSelection selection) => (recheck ?? qualificationDemand)?.Invoke(selection) ?? inner.RecheckOutputDemand(selection);
-        public double SaveCutoffAt(long timestamp) => inner.SaveCutoffAt(timestamp);
-        public void FreezeAt(long timestamp) => inner.FreezeAt(timestamp);
-        public void StopCapture() => inner.StopCapture();
-        public void CheckCaptureHealth(double end) => inner.CheckCaptureHealth(end);
-        public void Export(IReadOnlyList<string> arguments, string snapshot) => inner.Export(arguments, snapshot);
+            => _inner.BeginPreparation(files, interval, candidate, partial, accepted, changed, check, take);
+        public string Diagnostics => _inner.Diagnostics;
+        public double InputPrerollSeconds => _inner.InputPrerollSeconds;
+        public string OutputDemandIdentity => qualificationDemand == null ? _inner.OutputDemandIdentity : ReplayReferenceModel.ExporterIdentity;
+        public ReplayOutputDemand OutputDemandStatus => _inner.OutputDemandStatus;
+        public bool OutputProducerStopped => _inner.OutputProducerStopped;
+        public ReplayProducerProof ProducerProof => _inner.ProducerProof;
+        public List<Segment> ReadSegments() => _inner.ReadSegments();
+        public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection) => qualificationDemand?.Invoke(selection) ?? _inner.EstimateOutput(selection);
+        public ReplayOutputDemand RecheckOutputDemand(ReplayOutputSelection selection) => (recheck ?? qualificationDemand)?.Invoke(selection) ?? _inner.RecheckOutputDemand(selection);
+        public double SaveCutoffAt(long timestamp) => _inner.SaveCutoffAt(timestamp);
+        public void FreezeAt(long timestamp) => _inner.FreezeAt(timestamp);
+        public void StopCapture() => _inner.StopCapture();
+        public void CheckCaptureHealth(double end) => _inner.CheckCaptureHealth(end);
+        public void Export(IReadOnlyList<string> arguments, string snapshot) => _inner.Export(arguments, snapshot);
         public void Export(ReplayExportRequest request, string snapshot, Action<ReplayProducerProof> changed, Action check)
-        { protect(request); inner.Export(request, snapshot, changed, check); }
+        { protect(request); _inner.Export(request, snapshot, changed, check); }
         public ReplayValidation ValidateOutput(ReplayExportRequest request, Action<ReplayProducerProof> changed, Action check)
-        { using var scope = validationContext?.Enter(check); var result = inner.ValidateOutput(request, changed, check); inspectPublication?.Invoke(request, check); return result; }
+        { using var scope = validationContext?.Enter(check); var result = _inner.ValidateOutput(request, changed, check); inspectPublication?.Invoke(request, check); return result; }
         public ReplayValidation ValidateOutput(string path, ReplayInterval interval, Action<ReplayProducerProof> changed, Action check)
-        { using var scope = validationContext?.Enter(check); return inner.ValidateOutput(path, interval, changed, check); }
-        public void Dispose() => inner.Dispose();
+        { using var scope = validationContext?.Enter(check); return _inner.ValidateOutput(path, interval, changed, check); }
+        public void Dispose() => _inner.Dispose();
     }
     // A new experiment boundary. Historical exact-only admissions do not opt
     // into this route and cannot produce the paired composite-policy catalog.

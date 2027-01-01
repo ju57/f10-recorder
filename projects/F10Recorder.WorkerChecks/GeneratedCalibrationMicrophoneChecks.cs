@@ -70,7 +70,7 @@ internal static partial class ReplayCalibrationRun
     {
         string cell = Path.Combine(root, "clock");
         FreshPlaybackFolder(cell);
-        using var input = new DualInput(cell, ControlledDualHash, () => [ControlledDualMic], true);
+        using var input = new DualInput(cell, ControlledDualHash, () => [s_controlledDualMic], true);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var mixer = new GeneratedMixer(input.Control, seed, hash);
         Require(input.Control.Attach(true), "Clock control could not attach.");

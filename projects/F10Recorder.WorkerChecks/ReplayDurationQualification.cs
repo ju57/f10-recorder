@@ -22,7 +22,10 @@ internal static partial class ReplayCalibrationRun
     readonly record struct DurationPreparationShape(int Minutes, long Source, long Output, long Copy, long Scratch, long Trace);
     static DurationPreparationShape? DurationPreparation(string kind, int minutes)
     {
-        if (!DurationAdmissionKind(kind)) return null;
+        if (!DurationAdmissionKind(kind))
+        {
+            return null;
+        }
         Require(kind != WindowRecoveryAdmission || minutes == 30, "Only the 30-minute H03 can be recovered.");
         Require(kind != FiveMinuteStorageAdmission || minutes == 5, "Five-minute experiment duration changed.");
         Require(ReplayReferenceModel.SupportedMinutes(minutes) && (kind != DurationRetainedHistoryAdmission || minutes is 1 or 5),
@@ -102,7 +105,11 @@ internal static partial class ReplayCalibrationRun
     internal static int DurationAdmissionChecks()
     {
         int checks=0;
-        void Check(bool value){if(!value)throw new IOException("Duration admission regression.");checks++;}
+        void Check(bool value){if(!value)
+        {
+            throw new IOException("Duration admission regression.");
+        }
+        checks++;}
         bool Rejected(Action action) { try { action(); return false; } catch (IOException) { return true; } }
         Check(!DurationAdmissionKind(null) && !DurationAdmissionKind("unknown"));
         Check(DurationPreparation(null,5) == null && DurationPreparation("unknown",5) == null);
@@ -129,7 +136,9 @@ internal static partial class ReplayCalibrationRun
             h03 with { RetainedBudgetBytes = 8_000_000_000L }, h03 with { FreshCandidateAdmission = WindowAdmission },
             h03 with { CompositeTrainingRoot = @"C:\other" }, h03 with { MetadataHandleRoots = [] },
             h03 with { CompositeExplicitForegroundRelease = false }, h03 with { RetainedRoots = [] } })
+        {
             Check(!DurationEnvelopeValid(invalid));
+        }
         // The actual retained-pair reader must carry its duration into the
         // shipping index guard. These are the failed audit's realT01 counts.
         var retainedIndex = new ReplayCalibrationIndexReceipt(ReplaySaveExport.BoundedPacketConstruction,1802,4,4,529,0,
@@ -196,7 +205,9 @@ internal static partial class ReplayCalibrationRun
                 p with{SourceComponentBytes=p.SourceComponentBytes-1},p with{OutputComponentBytes=p.OutputComponentBytes-1},
                 p with{CopyFallbackReserveBytes=0},p with{CompositeTrainingRoot="old-model"},p with{CompositeExplicitForegroundRelease=false},
                 p with{DeadlineSeconds=p.DeadlineSeconds-1},p with{OfflineDeadlineSeconds=p.OfflineDeadlineSeconds-1},p with{RetainedChildren=1}})
+            {
                 Check(!DurationEnvelopeValid(bad));
+            }
             Check(InspectionFrames(cell.Minutes*60).SequenceEqual(new[]{15,cell.Minutes*1800,cell.Minutes*3600-15}));
             if (cell.Minutes is 1 or 5)
             {
@@ -231,7 +242,9 @@ internal static partial class ReplayCalibrationRun
                     retained with { RetainedBudgetBytes = 8_000_000_000L }, retained with { StopBytes = retained.StopBytes - 1 },
                     retained with { BudgetBytes = retained.BudgetBytes + 1 }, retained with { SourceComponentBytes = retained.SourceComponentBytes + 1 },
                     retained with { OutputComponentBytes = retained.OutputComponentBytes + 1 }, retained with { DeadlineSeconds = 7201 } })
+                {
                     Check(!DurationEnvelopeValid(bad));
+                }
             }
             if (cell.Minutes == 30)
             {
@@ -245,7 +258,10 @@ internal static partial class ReplayCalibrationRun
                 foreach (var bad in new[] { recovery with { ReplayMinutes = 5 }, recovery with { CompositeTrainingRoot = null },
                     recovery with { Order = Order }, recovery with { RetainedChildren = 0 }, recovery with { RetainedElapsedSeconds = 0 },
                     recovery with { RetainedOfflineSeconds = 0 }, recovery with { RetainedBudgetBytes = 8_000_000_000L },
-                    recovery with { ValidationChildren = 18 } }) Check(!DurationEnvelopeValid(bad));
+                    recovery with { ValidationChildren = 18 } })
+                {
+                    Check(!DurationEnvelopeValid(bad));
+                }
             }
         }
         Console.WriteLine($"Passed {checks} pure duration-specific admission, whole/free/scratch/trace/file bounds and source/heldout separation controls; no files/native/media.");

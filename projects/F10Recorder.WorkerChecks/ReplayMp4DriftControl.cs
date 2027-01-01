@@ -22,7 +22,10 @@ internal static class ReplayMp4DriftControl
         {
             check(); file.ReadExactly(header);
             string kind = Encoding.ASCII.GetString(header, 4, 4);
-            if (kind == "mdat") break;
+            if (kind == "mdat")
+            {
+                break;
+            }
             uint bytes = BinaryPrimitives.ReadUInt32BigEndian(header);
             Need(bytes is >= 8 and <= 4_194_304 && prefix.Length + bytes <= 4_194_304, "Bounded ordinary MP4 prefix required.");
             prefix.Write(header);
@@ -52,7 +55,10 @@ internal static class ReplayMp4DriftControl
         Put(after, stts.Data + 8, 2); Put(after, stts.Data + 12, 801);
         Put(after, stts.Data + 16, 2); Put(after, stts.Data + 20, 799);
         Put(after, stts.Data + 24, count - 4); Put(after, stts.Data + 28, duration);
-        foreach (var parent in new[] { movie, track, mdia, minf, stbl }) Put(after, parent.Start, checked((uint)(parent.Size + 16)));
+        foreach (var parent in new[] { movie, track, mdia, minf, stbl })
+        {
+            Put(after, parent.Start, checked((uint)(parent.Size + 16)));
+        }
         Put(after, free.Start + 16, checked((uint)(free.Size - 16)));
         Encoding.ASCII.GetBytes("free").CopyTo(after, free.Start + 20);
         long originalTicks = count * (long)duration;
@@ -84,5 +90,9 @@ internal static class ReplayMp4DriftControl
         return boxes;
     }
     static Box One(List<Box> boxes, string kind) => boxes.Single(b => b.Kind == kind);
-    static void Need(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Need(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
 }

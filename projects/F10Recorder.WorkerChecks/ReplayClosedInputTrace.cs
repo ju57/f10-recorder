@@ -9,22 +9,26 @@ namespace F10Recorder;
 // invented numeric output allowance, capture process or account activation.
 internal static class ReplayClosedInputTrace
 {
-    static readonly JsonSerializerOptions Json = new(WorkerProtocol.Json) { WriteIndented = true };
-    static void Need(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static readonly JsonSerializerOptions s_json = new(WorkerProtocol.Json) { WriteIndented = true };
+    static void Need(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     static string Hash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
 
     sealed class Source(ReplaySessionInfo info, List<Segment> segments, double end, string catalog, string scope, Action bound) : IReplaySessionSource
     {
-        readonly ReplayExportLifetime lifetime = new();
-        readonly Native.ProcessJob job = new(recoverable: true);
-        bool sealedLaunch = true;
+        readonly ReplayExportLifetime _lifetime = new();
+        readonly Native.ProcessJob _job = new(recoverable: true);
+        bool _sealedLaunch = true;
         internal ReplayExportRequest Request;
         internal readonly List<ReplayExportProcessReceipt> Children = [];
         public ReplaySessionInfo ReplayInfo => info;
         public bool PreserveEvidence => true;
         public bool Stopped => true;
-        public bool OutputProducerStopped => lifetime.Stopped;
-        public ReplayProducerProof ProducerProof => ReplayProducerProof.Current(job.Name, sealedLaunch);
+        public bool OutputProducerStopped => _lifetime.Stopped;
+        public ReplayProducerProof ProducerProof => ReplayProducerProof.Current(_job.Name, _sealedLaunch);
         public string Diagnostics => "Closed protected inputs from a failed ordinary save; no capture health or Saved claim.";
         public string OutputDemandIdentity => ReplayReferenceModel.ExporterIdentity;
         public List<Segment> ReadSegments() => segments.Select(s => new Segment { Path = s.Path, Start = s.Start, End = s.End }).ToList();
@@ -39,27 +43,27 @@ internal static class ReplayClosedInputTrace
         public void Export(ReplayExportRequest request, string snapshot, Action<ReplayProducerProof> changed, Action check)
         {
             Request = request;
-            using var activity = lifetime.Begin();
+            using var activity = _lifetime.Begin();
             try
             {
                 ReplaySaveExport.Run(request, (arguments, guard) => {
                     Need(Children.Count < 2, "At most two boundary/export children.");
-                    sealedLaunch = false; changed?.Invoke(ProducerProof);
-                    var child = ReplayExportProcess.Run(MediaDependency.ResolveExecutable(), arguments, snapshot, job,
-                        started: _ => { sealedLaunch = true; changed?.Invoke(ProducerProof); },
+                    _sealedLaunch = false; changed?.Invoke(ProducerProof);
+                    var child = ReplayExportProcess.Run(MediaDependency.ResolveExecutable(), arguments, snapshot, _job,
+                        started: _ => { _sealedLaunch = true; changed?.Invoke(ProducerProof); },
                         producerStopped: absent => {
-                            if (!absent) { sealedLaunch = false; changed?.Invoke(ProducerProof); }
-                            lifetime.ChildStopped(absent);
+                            if (!absent) { _sealedLaunch = false; changed?.Invoke(ProducerProof); }
+                            _lifetime.ChildStopped(absent);
                         }, timeoutMilliseconds: 20000, checkStorage: () => { guard?.Invoke(); bound(); });
                     Children.Add(child);
                     Need(child.Success && child.ProducerAbsent, "Closed-input encoder failed; keep receipt.");
                 }, check, ReplaySaveExport.DefaultConstruction);
             }
-            finally { lifetime.ObserveRequest(request); }
+            finally { _lifetime.ObserveRequest(request); }
         }
         public ReplayValidation ValidateOutput(ReplayExportRequest request, Action<ReplayProducerProof> changed, Action check)
         {
-            using var activity = lifetime.Begin();
+            using var activity = _lifetime.Begin();
             // This narrow attribution run requires the same packet construction
             // as the failed save; do not silently switch its validation contract.
             Need(request.Integrity != null && request.Recipe != ReplayExactExport.Recipe, "Unexpected fallback in packet attribution.");
@@ -71,8 +75,8 @@ internal static class ReplayClosedInputTrace
         }
         public void Dispose()
         {
-            Need(lifetime.Stopped, "Closed-input producer closure unconfirmed; retain ownership until outer termination.");
-            job.Dispose();
+            Need(_lifetime.Stopped, "Closed-input producer closure unconfirmed; retain ownership until outer termination.");
+            _job.Dispose();
         }
     }
 
@@ -82,10 +86,15 @@ internal static class ReplayClosedInputTrace
         using var plan = JsonDocument.Parse(File.ReadAllBytes(planFile)); var p = plan.RootElement;
         Need(p.GetProperty("kind").GetString() == "issue83-closed-input-trace-v1"
             && DateTime.UtcNow.AddSeconds(100) < p.GetProperty("expiresUtc").GetDateTime(), "Fresh 100second trace admission required.");
-        foreach (var f in p.GetProperty("files").EnumerateObject()) Need(Hash(f.Name) == f.Value.GetString(), "Trace binding changed: " + f.Name);
+        foreach (var f in p.GetProperty("files").EnumerateObject())
+        {
+            Need(Hash(f.Name) == f.Value.GetString(), "Trace binding changed: " + f.Name);
+        }
         foreach (string file in new[] { Environment.ProcessPath, typeof(ReplayClosedInputTrace).Assembly.Location,
             typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location })
+        {
             Need(p.GetProperty("files").TryGetProperty(file, out _), "Current trace runtime unbound.");
+        }
         string root = Path.GetFullPath(p.GetProperty("root").GetString()), catalog = p.GetProperty("catalog").GetString();
         Need(root.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             && !Directory.Exists(root) && !File.Exists(root), "Fresh isolated trace root required.");
@@ -100,7 +109,7 @@ internal static class ReplayClosedInputTrace
             && ack.GetProperty("Status").GetProperty("Metrics").GetProperty("ReplayOutputDemandRevision").GetString() == model.Revision
             && selected.GetProperty("ExporterIdentity").GetString() == ReplayReferenceModel.ExporterIdentity,
             "Original actual-worker admission must bind this exact catalog/exporter.");
-        var originals = selected.GetProperty("Inputs").Deserialize<ReplayOutputInput[]>(Json);
+        var originals = selected.GetProperty("Inputs").Deserialize<ReplayOutputInput[]>(s_json);
         Need(originals is { Length: > 0 and <= 305 } && Math.Abs(selected.GetProperty("End").GetDouble() - selected.GetProperty("Start").GetDouble() - 300) < .000001,
             "Exact prior five-minute selection required.");
         Directory.CreateDirectory(root);
@@ -125,7 +134,10 @@ internal static class ReplayClosedInputTrace
             double wait = Stopwatch.GetElapsedTime(waiting).TotalMilliseconds;
             budgetWaitMilliseconds += wait; maximumBudgetWaitMilliseconds = Math.Max(maximumBudgetWaitMilliseconds, wait);
             Need(clock.Elapsed.TotalSeconds < 80, "80second closed-input work deadline.");
-            if (lastBudget != 0 && Stopwatch.GetElapsedTime(lastBudget).TotalMilliseconds < 500) return;
+            if (lastBudget != 0 && Stopwatch.GetElapsedTime(lastBudget).TotalMilliseconds < 500)
+            {
+                return;
+            }
             lastBudget = Stopwatch.GetTimestamp(); host.Refresh(); peakRam = Math.Max(peakRam, host.WorkingSet64);
             Need(peakRam < 1_073_741_824, "Closed-input host RAM bound.");
             long bytes = ReplayStorage.Bytes(ReplayStorage.Inventory([root], new ReplayFiles(), 4096, 64));
@@ -172,9 +184,15 @@ internal static class ReplayClosedInputTrace
             if (save?.Completion.IsCompleted == false || source?.OutputProducerStopped == false)
             {
                 Console.Error.WriteLine("Incomplete accepted work; retain all owners until outer cutoff.");
-                while (true) Thread.Sleep(100);
+                while (true)
+                {
+                    Thread.Sleep(100);
+                }
             }
-            if (result == null && save?.Completion.IsCompleted == true) result = save.Completion.GetAwaiter().GetResult();
+            if (result == null && save?.Completion.IsCompleted == true)
+            {
+                result = save.Completion.GetAwaiter().GetResult();
+            }
             object report = new { result = failure == null ? "closed-input-trace-completed" : "failed", error = failure?.ToString(),
                 save = result, managedMux = source?.Request?.ManagedMux, timing = source?.Request?.Timing,
                 integrity = source?.Request?.IntegrityGateTiming, children = source?.Children, traces, maintenance, maintenanceCalls,
@@ -182,7 +200,7 @@ internal static class ReplayClosedInputTrace
                 scope = "One closed-input actual Cache/export/gate/ledger attribution with100ms maintenance. Source scope inherited from bound original accepted ordinary request and same model/exporter; exact input IDs/EOF pinned. No capture/worker/Saved/distribution/source-lineage or storage-model qualification. Original root remains protected. Observer costs included. No synthetic numeric allowance." };
             try
             {
-                var compact = new JsonSerializerOptions(Json) { WriteIndented = false };
+                var compact = new JsonSerializerOptions(s_json) { WriteIndented = false };
                 byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(report, compact);
                 if (bytes.Length > 4_194_304)
                 {
@@ -204,7 +222,10 @@ internal static class ReplayClosedInputTrace
                 try { cache?.Dispose(); source?.Dispose(); }
                 finally
                 {
-                    foreach (var held in handles) held.Dispose();
+                    foreach (var held in handles)
+                    {
+                        held.Dispose();
+                    }
                     ProfileOwnership.RootDirectory = priorAuthority; Log.DirectoryPath = priorLog;
                 }
             }

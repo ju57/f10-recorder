@@ -8,8 +8,12 @@ namespace F10Recorder;
 // mutation, publication or successful-save assertion belongs to this route.
 internal static class ReplayDecodeHandoffProbe
 {
-    static readonly JsonSerializerOptions Json = new() { IncludeFields = true, WriteIndented = true };
-    static void Need(bool condition, string message) { if (!condition) throw new IOException(message); }
+    static readonly JsonSerializerOptions s_json = new() { IncludeFields = true, WriteIndented = true };
+    static void Need(bool condition, string message) { if (!condition)
+    {
+        throw new IOException(message);
+    }
+    }
     static byte[] Read(string path, int maximum)
     {
         using var input = File.OpenRead(path);
@@ -28,10 +32,14 @@ internal static class ReplayDecodeHandoffProbe
             && p.GetProperty("maximumSeconds").GetInt32() == 45
             && DateTime.UtcNow.AddSeconds(60) < p.GetProperty("expiresUtc").GetDateTime(), "Fresh finite probe scope required.");
         foreach (var binding in p.GetProperty("files").EnumerateObject())
+        {
             Need(Hash(binding.Name) == binding.Value.GetString(), "Probe binding changed: " + binding.Name);
+        }
         foreach (string role in new[] { Environment.ProcessPath, typeof(ReplayDecodeHandoffProbe).Assembly.Location,
             typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location })
+        {
             Need(p.GetProperty("files").TryGetProperty(role, out _), "Actual probe binary unbound.");
+        }
         string root = Path.GetFullPath(p.GetProperty("root").GetString());
         string inputsRoot = Path.GetFullPath(p.GetProperty("inputsRoot").GetString());
         string prefix = Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar;
@@ -48,7 +56,9 @@ internal static class ReplayDecodeHandoffProbe
             Need(path.StartsWith(inputsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 && path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase), "Only retained task outputs may be opened.");
             for (string ancestor = path; ancestor != null; ancestor = Path.GetDirectoryName(ancestor))
+            {
                 Need((File.GetAttributes(ancestor) & FileAttributes.ReparsePoint) == 0, "Probe rejects reparse ancestry.");
+            }
         }
         Directory.CreateDirectory(root);
         var clock = Stopwatch.StartNew(); using var process = Process.GetCurrentProcess();
@@ -65,6 +75,7 @@ internal static class ReplayDecodeHandoffProbe
             // First pass is retained-file-first within this process, not an OS
             // cold-cache or immediate-producer-close trial. Every later pass is kept.
             for (int iteration = 0; iteration < 10; iteration++)
+            {
                 foreach (var input in inputs)
                 {
                     Bound(); string path = Path.GetFullPath(input.GetProperty("path").GetString());
@@ -78,8 +89,14 @@ internal static class ReplayDecodeHandoffProbe
                         publication = new(path, timings); publicationMs = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
                         identity = publication.CheckedIdentity;
                         Need(identity.Length == input.GetProperty("bytes").GetInt64(), "Retained output EOF differs from admission.");
-                        if (identities.TryGetValue(path, out var first)) Need(identity == first, "Retained output identity/extent changed between iterations.");
-                        else identities.Add(path, identity);
+                        if (identities.TryGetValue(path, out var first))
+                        {
+                            Need(identity == first, "Retained output identity/extent changed between iterations.");
+                        }
+                        else
+                        {
+                            identities.Add(path, identity);
+                        }
                         at = Stopwatch.GetTimestamp(); decoder = new(path, publication); publication = null;
                         pinMs = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
                         at = Stopwatch.GetTimestamp(); decoder.VerifyUnchanged(); verifyMs = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
@@ -98,15 +115,19 @@ internal static class ReplayDecodeHandoffProbe
                     afterMs = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
                     rows.Add(new { iteration, path, started, finished = Stopwatch.GetTimestamp(),
                         publicationMs, timings, pinMs, verifyMs, closeMs, afterMs, identity, after, error = error?.ToString() });
-                    if (error != null) throw new IOException("Decode handoff probe failed; retain diagnostics.", error);
+                    if (error != null)
+                    {
+                        throw new IOException("Decode handoff probe failed; retain diagnostics.", error);
+                    }
                     Bound();
                 }
+            }
         }
         catch (Exception error) { failure = error; Console.Error.WriteLine(error.Message); }
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new { result = failure == null ? "file-open-attribution-collected" : "failed",
             error = failure?.ToString(), rows, seconds = clock.Elapsed.TotalSeconds, peakRam, peakHandles,
             capture = false, mediaChildren = 0, payloadBytesRead = 0, catalog = false, publication = false,
-            scope = "Actual unchanged publication/decode lease primitives on three retained outputs, ten ordered passes; IDs/EOF/allocations checked within and between passes. No media decoding or validation, no Cache admission/model, no ordinary-worker/Saved latency or first-close/OS-cold claim. Fast retained-file repeats cannot rule out original producer-close stalls." }, Json);
+            scope = "Actual unchanged publication/decode lease primitives on three retained outputs, ten ordered passes; IDs/EOF/allocations checked within and between passes. No media decoding or validation, no Cache admission/model, no ordinary-worker/Saved latency or first-close/OS-cold claim. Fast retained-file repeats cannot rule out original producer-close stalls." }, s_json);
         Need(bytes.Length <= 262144, "Probe report256KiB bound.");
         Bound();
         File.WriteAllBytes(Path.Combine(root, "result.json"), bytes);

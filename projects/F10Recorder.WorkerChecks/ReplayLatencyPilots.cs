@@ -10,11 +10,15 @@ namespace F10Recorder;
 internal static class ReplayLatencyPilots
 {
     const long Cap = 16_000_000_000, Stop = 15_000_000_000, Floor = 60_000_000_000;
-    static readonly JsonSerializerOptions Json = new(WorkerProtocol.Json) { WriteIndented = true };
+    static readonly JsonSerializerOptions s_json = new(WorkerProtocol.Json) { WriteIndented = true };
     sealed record Trial(string Label, string Kind, string[] Arguments, string Output);
-    static void Require(bool ok, string reason) { if (!ok) throw new IOException(reason); }
+    static void Require(bool ok, string reason) { if (!ok)
+    {
+        throw new IOException(reason);
+    }
+    }
     static string Hash(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(f)); }
-    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Json));
+    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, s_json));
     static string[] Decoder(string[] original, string mode, bool complex)
     {
         var args = original.ToList(); int input = args.IndexOf("-i"); Require(input >= 0, "Input required.");
@@ -47,7 +51,10 @@ internal static class ReplayLatencyPilots
             new("D4-decoder4-filter1", "decode", Decoder(originalDecode, "4", true), null) };
         foreach (string mode in new[] { "1", "cuda" })
         {
-            if (mode == "cuda") trials.Add(new("DG-cuda-filter1", "decode", Decoder(originalDecode, "cuda", true), null));
+            if (mode == "cuda")
+            {
+                trials.Add(new("DG-cuda-filter1", "decode", Decoder(originalDecode, "cuda", true), null));
+            }
             string label = mode == "1" ? "E1-decoder1-filter1" : "EG-cuda-filter1";
             string output = Path.Combine(root, label + ".mp4"); var arguments = Decoder(originalExport, mode, false); arguments[^1] = output;
             trials.Add(new(label, "encode", arguments, output));
@@ -69,7 +76,10 @@ internal static class ReplayLatencyPilots
             trials.Clear(); trials.Add(new("D4-decoder4-filter1", "decode", Decoder(originalDecode, "4", true), null));
             foreach (string mode in new[] { "original", "4", "cuda" })
             {
-                if (mode == "cuda") trials.Add(new("DG-cuda-filter1", "decode", Decoder(originalDecode, "cuda", true), null));
+                if (mode == "cuda")
+                {
+                    trials.Add(new("DG-cuda-filter1", "decode", Decoder(originalDecode, "cuda", true), null));
+                }
                 string label = mode == "original" ? "E0-original" : mode == "4" ? "E4-decoder4-filter1" : "EG-cuda-filter1";
                 string output = Path.Combine(root, label + ".mp4");
                 string[] arguments = mode == "original" ? originalExport.ToArray() : Decoder(originalExport, mode, false); arguments[^1] = output;
@@ -82,14 +92,19 @@ internal static class ReplayLatencyPilots
         foreach (string file in new[] { Environment.ProcessPath, typeof(ReplayLatencyPilots).Assembly.Location, typeof(CaptureSession).Assembly.Location,
             typeof(Settings).Assembly.Location, Path.Combine(build, "F10Recorder.WorkerChecks.runtimeconfig.json"), Path.Combine(build, "F10Recorder.WorkerChecks.deps.json"),
             engine, movie, Path.Combine(baseline, "closure.json"), Path.Combine(baseline, "first-use.json"), Path.Combine(baseline, "admitted-plan.json"), Path.GetFullPath("projects/F10Recorder.WorkerChecks/ReplayLatencyPilots.cs"),
-            Path.GetFullPath("tests/replay-latency-pilots.ps1") }) files[Path.GetFullPath(file)] = Hash(file);
+            Path.GetFullPath("tests/replay-latency-pilots.ps1") })
+        {
+            files[Path.GetFullPath(file)] = Hash(file);
+        }
         string manifest = planFile + ".inputs.json"; Require(!File.Exists(manifest), "Fresh input manifest required.");
         var sourceFiles = Directory.GetFiles(snapshot); Require(sourceFiles.Length <= 307, "Snapshot file ceiling.");
         Write(manifest, sourceFiles.Select(f => new { path = Path.GetFullPath(f), bytes = new FileInfo(f).Length, sha256 = Hash(f) }).ToArray());
         files[Path.GetFullPath(manifest)] = Hash(manifest);
         if (previousRoot != null)
+        {
             foreach (string name in new[] { "admitted-plan.json", "failure.json", "D0-original.json", "D1-decoder1-filter1.json" })
             { string file = Path.GetFullPath(Path.Combine(previousRoot, name)); files[file] = Hash(file); }
+        }
         long retained = checked(Directory.GetFiles(baseline, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length)
             + admitted.RootElement.GetProperty("retainedBytes").GetInt64()
             + (previousRoot == null ? 0 : Directory.GetFiles(previousRoot, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length)));
@@ -118,7 +133,10 @@ internal static class ReplayLatencyPilots
         using var document = JsonDocument.Parse(File.ReadAllText(planFile)); var p = document.RootElement;
         Require(p.GetProperty("kind").GetString() == "issue83-finite-pilot-v1" && p.GetProperty("maximumChildren").GetInt32() == 9
             && p.GetProperty("deadlineSeconds").GetInt32() == 600, "Pilot boundary changed.");
-        foreach (var file in p.GetProperty("files").EnumerateObject()) Require(Hash(file.Name) == file.Value.GetString(), "Bound pilot input changed: " + file.Name);
+        foreach (var file in p.GetProperty("files").EnumerateObject())
+        {
+            Require(Hash(file.Name) == file.Value.GetString(), "Bound pilot input changed: " + file.Name);
+        }
         void VerifySource()
         {
             string manifest = p.GetProperty("manifest").GetString(); Require(new FileInfo(manifest).Length <= 262144, "Source manifest cap.");
@@ -135,8 +153,8 @@ internal static class ReplayLatencyPilots
         Require(!Directory.Exists(root) && DateTime.UtcNow - p.GetProperty("createdUtc").GetDateTime() < TimeSpan.FromHours(4), "Fresh/current pilot required.");
         Directory.CreateDirectory(root); File.Copy(planFile, Path.Combine(root, "admitted-plan.json"));
         MediaDependency.RootDirectory = p.GetProperty("engineRoot").GetString();
-        var interval = JsonSerializer.Deserialize<ReplayInterval>(p.GetProperty("interval"), Json);
-        var trials = JsonSerializer.Deserialize<Trial[]>(p.GetProperty("trials"), Json);
+        var interval = JsonSerializer.Deserialize<ReplayInterval>(p.GetProperty("interval"), s_json);
+        var trials = JsonSerializer.Deserialize<Trial[]>(p.GetProperty("trials"), s_json);
         Require(trials.Length == 8 && trials.Count(t => t.Kind == "encode") is 2 or 3, "Fixed eight-stage comparison required.");
         var results = new List<object>(); int children = 1;
         double lastScan = -1; long retained = p.GetProperty("retainedLogicalBytes").GetInt64();
@@ -145,7 +163,10 @@ internal static class ReplayLatencyPilots
         void Guard()
         {
             Require(total.Elapsed.TotalSeconds < 580, "Pilot deadline;20s closure reserve.");
-            if (probe != null) try { probe.Refresh(); peakRam = Math.Max(peakRam, probe.WorkingSet64); } catch (InvalidOperationException) { }
+            if (probe != null)
+            {
+                try { probe.Refresh(); peakRam = Math.Max(peakRam, probe.WorkingSet64); } catch (InvalidOperationException) { }
+            }
             if (total.Elapsed.TotalSeconds - lastScan >= .2)
             {
                 lastScan = total.Elapsed.TotalSeconds;
@@ -175,14 +196,19 @@ internal static class ReplayLatencyPilots
                 }
                 ReplayValidation validation = null; string validationError = null;
                 if (trial.Kind == "decode")
+                {
                     try { validation = ReplayExactExport.ReadValidation(current, interval, 60); }
                     catch (IOException e) { validationError = e.Message; }
+                }
                 var result = new { trial.Label, trial.Kind, process = current, costs, validation, validationError,
                     outputBytes = trial.Output != null && File.Exists(trial.Output) ? new FileInfo(trial.Output).Length : (long?)null };
                 results.Add(result); Write(Path.Combine(root, trial.Label + ".json"), result);
                 Require(current.Success && validationError == null, "Pilot stage failed; preserve evidence and do not run remaining trials: " + trial.Label);
             }
-            VerifySource(); foreach (var f in p.GetProperty("files").EnumerateObject()) Require(Hash(f.Name) == f.Value.GetString(), "Protected input changed.");
+            VerifySource(); foreach (var f in p.GetProperty("files").EnumerateObject())
+            {
+                Require(Hash(f.Name) == f.Value.GetString(), "Protected input changed.");
+            }
             Write(Path.Combine(root, "result.json"), new { result = "finite-pilots-complete", results, children, elapsedSeconds = total.Elapsed.TotalSeconds,
                 publication = false, capture = false, gpuCosts = "Unmeasured; no per-process GPU attribution in this pilot.",
                 interpretation = "Ordered n=1 stage comparisons only; no whole-save or percentile acceptance." }); return 0;

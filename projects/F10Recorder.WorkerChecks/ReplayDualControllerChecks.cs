@@ -5,19 +5,21 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    static readonly MicrophoneDevice ControlledDualMic = new("controlled-mic", "Offline input", MicrophoneAccess.Available);
-    static string ControlledDualHash => ReplayReferenceModel.Hash(ControlledDualMic.Id);
+    static readonly MicrophoneDevice s_controlledDualMic = new("controlled-mic", "Offline input", MicrophoneAccess.Available);
+    static string ControlledDualHash => ReplayReferenceModel.Hash(s_controlledDualMic.Id);
 
     // Drive the real microphone state machine and its meter with virtual
     // normalized packets. No native input, tone output or clock waits.
     static void DualPackets(WorkerMicrophone control, int start, int blocks, int frequency, int gap = 0)
     {
         float[] mono = new float[480], output = new float[960];
-        Require(control.TryAcquire(out var lease, out var id) && id == ControlledDualMic.Id, "Virtual mic missing.");
+        Require(control.TryAcquire(out var lease, out var id) && id == s_controlledDualMic.Id, "Virtual mic missing.");
         for (int n = 0; n < blocks; n++)
         {
             for (int i = 0; i < mono.Length; i++)
+            {
                 mono[i] = (float)(0.04 * Math.Sin(2 * Math.PI * frequency * (start + i) / 48000));
+            }
             Array.Clear(output);
             control.Mix(output, start, mono, start, lease);
             start += mono.Length + gap;
@@ -46,7 +48,9 @@ internal static partial class ReplayCalibrationRun
                 for (int frame = 0; frame < 66 * GeneratedRate; frame += 480)
                 {
                     if (frame % GeneratedRate == 0)
+                    {
                         CheckT01Stop(Path.GetDirectoryName(root));
+                    }
                     transport.Advance(120 + frame + 480);
                 }
                 Require(input.Cursor == 120 + 66 * GeneratedRate && input.Observed == 66 * GeneratedRate,
@@ -78,13 +82,19 @@ internal static partial class ReplayCalibrationRun
         {
             string root = Path.Combine(scratch, name);
             FreshPlaybackFolder(root);
-            using var input = new DualInput(root, ControlledDualHash, () => [ControlledDualMic], true);
+            using var input = new DualInput(root, ControlledDualHash, () => [s_controlledDualMic], true);
             Require(input.Control.Attach(true), "Test microphone attachment failed.");
             try
             {
                 exercise(input);
             }
-            finally { if (input.Control.Attached) input.Control.Detach(); }
+            finally
+            {
+                if (input.Control.Attached)
+                {
+                    input.Control.Detach();
+                }
+            }
         }
         CheckDualContract(plan, p, plan.Endpoint, false, DualConsent);
         Reject("obsolete-consent", () => CheckDualContract(plan, p, plan.Endpoint, false,
@@ -93,9 +103,13 @@ internal static partial class ReplayCalibrationRun
         {
             var changed = plan.Signals.ToArray();
             if (replacement == null)
+            {
                 Array.Clear(changed, index, 1);
+            }
             else
+            {
                 changed[index] = replacement;
+            }
             CheckDualContract(plan with
             {
                 Signals = changed
@@ -114,8 +128,8 @@ internal static partial class ReplayCalibrationRun
         Reject("old-chirp", () => CheckDualContract(plan, p with { Fixture = NamedCalibrationTone.Recipe }, plan.Endpoint, false, DualConsent));
         Reject("other-render", () => CheckDualContract(plan, p, plan.Endpoint with { Id = "other" }, false, DualConsent));
         Reject("missing-input", () => SelectMic([], ControlledDualHash));
-        Reject("same-name-other-input", () => SelectMic([ControlledDualMic with { Id = "other" }], ControlledDualHash));
-        Reject("denied", () => SelectMic([ControlledDualMic with { Access = MicrophoneAccess.Denied }], ControlledDualHash));
+        Reject("same-name-other-input", () => SelectMic([s_controlledDualMic with { Id = "other" }], ControlledDualHash));
+        Reject("denied", () => SelectMic([s_controlledDualMic with { Access = MicrophoneAccess.Denied }], ControlledDualHash));
         string handoff = Path.Combine(scratch, "handoff");
         FreshPlaybackFolder(handoff);
         CheckT01Handoff(handoff, audio: true, microphone: true, hybridCase: "H02");
@@ -175,7 +189,7 @@ internal static partial class ReplayCalibrationRun
         Scenario("revoked", input =>
         {
             var control = input.Control;
-            control.Lost(control.State.Revision, ControlledDualMic.Id, MicrophoneAccess.Denied, "controlled");
+            control.Lost(control.State.Revision, s_controlledDualMic.Id, MicrophoneAccess.Denied, "controlled");
             Reject("permission-revoked", () => input.Check());
         });
         Scenario("shutdown", input =>
@@ -191,7 +205,9 @@ internal static partial class ReplayCalibrationRun
         var fixture = ReplayCalibrationCatalogChecks.SeparateFixtureReceipt(scratch, p.Key, p.DisplayOutput);
         int result = RunPlaybackBatch(simulated, plan, sha, null, wall, fixture, plan.Endpoint);
         if (result != 0)
+        {
             return result;
+        }
         string folder = Path.Combine(simulated.Root, "private-readback");
         Require(ReplayCalibrationCatalog.LoadPlaybackFrom(folder, p.Key, simulated.Host).Model?.Scope == plan.Endpoint.Scope
             && ReplayCalibrationCatalog.LoadPlaybackFrom(folder, p.Key, p.Host).Model == null && !Path.Exists(p.Root),

@@ -14,11 +14,11 @@ internal static partial class ReplayCalibrationRun
         internal ReplayValidation Validation;
         internal string Partial;
         internal bool OfflineEntered;
-        bool stopped = true;
+        bool _stopped = true;
         public ReplaySessionInfo ReplayInfo => new(session, Path.Combine(session, "segments.csv"), 300, 20, 60, "h264_nvenc", ".ts", reencode, true);
         public bool PreserveEvidence => true;
         public bool Stopped => true;
-        public bool OutputProducerStopped => stopped;
+        public bool OutputProducerStopped => _stopped;
         public string Diagnostics => "Closed-file validation diagnostic; no acquisition or encoder.";
         public string OutputDemandIdentity => "closed-validation-sourcebound-v1";
         public double SaveCutoffAt(long _) => cutoff;
@@ -32,17 +32,20 @@ internal static partial class ReplayCalibrationRun
         public void Export(IReadOnlyList<string> args, string _) => throw new IOException("Guarded export required.");
         public void Export(IReadOnlyList<string> args, string _, Action<ReplayProducerProof> changed, Action check)
         {
-            Partial = args[^1]; stopped = false;
+            Partial = args[^1]; _stopped = false;
             try
             {
                 if (reencode)
                 {
                     using var job = new Native.ProcessJob();
-                    EncoderReceipt = ReplayExportProcess.Run(engine, args, session, job, producerStopped: absent => stopped = absent,
+                    EncoderReceipt = ReplayExportProcess.Run(engine, args, session, job, producerStopped: absent => _stopped = absent,
                         timeoutMilliseconds: 90000, checkStorage: check);
                     Require(EncoderReceipt.Success, "Actual diagnostic encoder failed: " + EncoderReceipt.Error);
                 }
-                else if (reuse != null) Require(Native.CreateHardLink(Partial, reuse, IntPtr.Zero), "Owned diagnostic copy could not be linked.");
+                else if (reuse != null)
+                {
+                    Require(Native.CreateHardLink(Partial, reuse, IntPtr.Zero), "Owned diagnostic copy could not be linked.");
+                }
                 else
                 {
                     using var input = File.OpenRead(media);
@@ -51,21 +54,24 @@ internal static partial class ReplayCalibrationRun
                     while ((n = input.Read(block)) != 0) { output.Write(block, 0, n); if (cadence.ElapsedMilliseconds >= 100) { output.Flush(); check(); cadence.Restart(); } }
                 }
             }
-            finally { stopped = !reencode || EncoderReceipt?.ProducerAbsent == true; }
+            finally { _stopped = !reencode || EncoderReceipt?.ProducerAbsent == true; }
             check();
         }
         public ReplayValidation ValidateOutput(string file, ReplayInterval interval, Action<ReplayProducerProof> changed, Action check)
         {
-            Require(stopped, "Read-only classification requires the owned copy writer to be closed.");
-            if (reencode) Require(EncoderReceipt is { Success: true, ActualExitObserved: true, ProducerAbsent: true },
+            Require(_stopped, "Read-only classification requires the owned copy writer to be closed.");
+            if (reencode)
+            {
+                Require(EncoderReceipt is { Success: true, ActualExitObserved: true, ProducerAbsent: true },
                 "Read-only classification requires the actual encoder's successful closed receipt.");
+            }
             if (offline)
             {
                 sampler.EndActive(); sampler.BeginOffline("closed-runtime-validation", 32_000_000, 60); OfflineEntered = true;
             }
             using var job = new Native.ProcessJob();
             Receipt = ReplayExportProcess.Run(engine, ReplayExactExport.DecodeArguments(file, true, 60), session, job,
-                producerStopped: absent => stopped = absent, timeoutMilliseconds: 45000, checkStorage: check);
+                producerStopped: absent => _stopped = absent, timeoutMilliseconds: 45000, checkStorage: check);
             Validation = ReplayExactExport.ReadValidation(Receipt, interval, 60);
             throw new IOException(Terminal); // Preserve the partial; this is not publication acceptance.
         }
@@ -77,7 +83,10 @@ internal static partial class ReplayCalibrationRun
         Require(p.GetProperty("kind").GetString() == "issue14-closed-validation-v1" && p.GetProperty("maximumChildren").GetInt32() == 3
             && p.GetProperty("deadlineSeconds").GetInt32() == 210 && p.GetProperty("budgetBytes").GetInt64() == 26_000_000_000,
             "Closed-validation diagnostic boundary changed.");
-        foreach (var binding in p.GetProperty("files").EnumerateObject()) Require(HashFile(binding.Name) == binding.Value.GetString(), "Closed-validation input changed.");
+        foreach (var binding in p.GetProperty("files").EnumerateObject())
+        {
+            Require(HashFile(binding.Name) == binding.Value.GetString(), "Closed-validation input changed.");
+        }
         Require(p.GetProperty("files").TryGetProperty(Path.GetFullPath(Environment.ProcessPath), out _)
             && p.GetProperty("files").TryGetProperty(typeof(ReplayCalibrationRun).Assembly.Location, out _), "Diagnostic host/consumer unbound.");
         string root = Path.GetFullPath(p.GetProperty("root").GetString()), family = Path.GetDirectoryName(root);
@@ -114,7 +123,14 @@ internal static partial class ReplayCalibrationRun
                     && diagnostic.Validation is { Kind: "FullDecode", Frames: >= 17999 and <= 18001 } && diagnostic.Receipt.Success,
                     "Closed-file diagnostic did not complete through the actual product validation/storage guard.");
                 cache.CloseAsync().GetAwaiter().GetResult();
-                if (diagnostic.OfflineEntered) sampler.EndOffline(); else sampler.EndActive();
+                if (diagnostic.OfflineEntered)
+                {
+                    sampler.EndOffline();
+                }
+                else
+                {
+                    sampler.EndActive();
+                }
             }
             catch (Exception error) { failure = error.ToString(); }
             finally
@@ -122,8 +138,14 @@ internal static partial class ReplayCalibrationRun
                 try { cache.CloseAsync().GetAwaiter().GetResult(); } catch (Exception error) { failure = (failure ?? "") + "\nCleanup: " + error; }
                 try { sampler.StopAndCheck(); } catch (Exception error) { failure = (failure ?? "") + "\nCleanup: " + error; }
             }
-            if (diagnostic.Partial != null && File.Exists(diagnostic.Partial)) reused ??= diagnostic.Partial;
-            if (offline && failure == null) proposed = true;
+            if (diagnostic.Partial != null && File.Exists(diagnostic.Partial))
+            {
+                reused ??= diagnostic.Partial;
+            }
+            if (offline && failure == null)
+            {
+                proposed = true;
+            }
             object receipt = diagnostic.Receipt == null ? null : SaveProcess(current, "validator", diagnostic.Receipt);
             var evidence = new { mode, result = failure == null ? "passed" : "failed", failure, diagnostic.Validation,
                 process = receipt, lastStorageCheckWorkMilliseconds = diagnostic.Receipt?.LastStorageCheckWorkMilliseconds,

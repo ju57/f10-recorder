@@ -34,7 +34,10 @@ internal static partial class ReplayCalibrationRun
     {
         Require(plan.CompositeQualification, "Outside baseline belongs to explicit composite qualification only.");
         if(OwnedHistoryQualification(plan)){ValidateOwnedHistoryOutside(plan);return;}
-        if (CapacityQualification(plan)) ValidateCapacityDocument(plan);
+        if (CapacityQualification(plan))
+        {
+            ValidateCapacityDocument(plan);
+        }
         string file = EvidenceRole(plan, "outside-storage-baseline");
         Require(HashFile(file) == plan.Files[file], "Outside native accounting statement changed.");
         using var summary = JsonDocument.Parse(File.ReadAllText(file)); var s = summary.RootElement;
@@ -80,10 +83,19 @@ internal static partial class ReplayCalibrationRun
                 Require(Path.IsPathFullyQualified(path) && paths.Add(path) && !string.IsNullOrWhiteSpace(id) && allocation >= 0
                     && !plan.RetainedRoots.Any(root => path.Equals(root, StringComparison.OrdinalIgnoreCase)
                         || path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)), "Invalid or excluded outside accrued row.");
-                if (ids.TryGetValue(id, out long prior)) Require(prior == allocation, "Inconsistent outside native alias charge.");
-                else ids.Add(id, allocation);
+                if (ids.TryGetValue(id, out long prior))
+                {
+                    Require(prior == allocation, "Inconsistent outside native alias charge.");
+                }
+                else
+                {
+                    ids.Add(id, allocation);
+                }
             }
-            long actualAccrued = 0; foreach (long allocation in ids.Values) actualAccrued = checked(actualAccrued + allocation);
+            long actualAccrued = 0; foreach (long allocation in ids.Values)
+            {
+                actualAccrued = checked(actualAccrued + allocation);
+            }
             Require(e.GetProperty("revision").GetString() == "outside-partition-v2"
                 && e.GetProperty("result").GetString() == "complete-forward-native-changed-set" && e.GetProperty("withinAllowance").GetBoolean()
                 && e.GetProperty("forecastSha256").GetString() == HashFile(forecastFile) && outstanding == forecastBytes
@@ -120,10 +132,12 @@ internal static partial class ReplayCalibrationRun
         Require(expected.Count is >= 20 and <= 1024, "Prior metadata envelope changed.");
         string priorPlanDirectory = Path.GetDirectoryName(expected.Keys.Single(p => Path.GetFileName(p) == "controller.json"));
         foreach (var file in expected)
+        {
             Require((Path.GetFullPath(file.Key).StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || Path.GetDirectoryName(file.Key).Equals(priorPlanDirectory, StringComparison.OrdinalIgnoreCase))
                 && File.Exists(file.Key) && new FileInfo(file.Key).Length <= 4_194_304 && HashFile(file.Key) == file.Value,
                 "Prior paired evidence changed: " + file.Key);
+        }
         using var controller = JsonDocument.Parse(File.ReadAllText(Path.Combine(priorPlanDirectory, "controller.json")));
         Require(controller.RootElement.GetProperty("absent").GetBoolean() && controller.RootElement.GetProperty("exitCode").GetInt32() == 1
             && CompositeElapsedMatches(plan.RetainedElapsedSeconds, controller.RootElement.GetProperty("seconds").GetDouble()),
@@ -134,7 +148,10 @@ internal static partial class ReplayCalibrationRun
             && preservation.RootElement.GetProperty("startupUnchanged").GetBoolean()
             && preservation.RootElement.GetProperty("allListedIdsAbsent").GetBoolean(), "Prior state restoration/owned-process closure is incomplete.");
         void Bound(string file) => Require(expected.ContainsKey(Path.GetFullPath(file)), "Required prior evidence is not prospectively bound: " + file);
-        foreach (string name in new[] { "admitted-plan.json", "failure.json", "storage.csv", "child-admissions.jsonl" }) Bound(Path.Combine(root, name));
+        foreach (string name in new[] { "admitted-plan.json", "failure.json", "storage.csv", "child-admissions.jsonl" })
+        {
+            Bound(Path.Combine(root, name));
+        }
         using var failed = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "failure.json")));
         Require(failed.RootElement.GetProperty("model").ValueKind == JsonValueKind.Null
             && failed.RootElement.GetProperty("samples").EnumerateArray().Select(s => s.GetProperty("Label").GetString()).SequenceEqual(Order.Take(2))
@@ -362,7 +379,10 @@ internal static partial class ReplayCalibrationRun
         Require(mode == "metadata-only" && HashFile(planFile) == expectedPlanHash && !Directory.Exists(root), "Fresh exact metadata-only audit required.");
         using var document = JsonDocument.Parse(File.ReadAllText(planFile));
         var plan = document.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>(); ValidateResources(plan);
-        foreach (var file in plan.Files) Require(HashFile(file.Key) == file.Value, "Audit binding changed.");
+        foreach (var file in plan.Files)
+        {
+            Require(HashFile(file.Key) == file.Value, "Audit binding changed.");
+        }
         MediaDependency.RootDirectory = plan.EngineRoot;
         using var owned = PilotStorageObservation.Create(root);
         using var retainedOwnership = DurationTrainingContinuation(plan)

@@ -269,7 +269,13 @@ internal static partial class ReplayCalibrationRun
                         });
                     }
                 }
-                finally { if (index == 0) release.Set(); }
+                finally
+                {
+                    if (index == 0)
+                    {
+                        release.Set();
+                    }
+                }
                 var done = WaitForLayoutSave(call, status, ack, token);
                 Require(source.Pipeline != null && File.Exists(done.Message) && !files.Contains(done.Message)
                     && Path.GetExtension(done.Message) == ".mp4" && !done.Message.EndsWith(".partial.mp4")
