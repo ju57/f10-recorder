@@ -86,14 +86,14 @@ class RecordingBoundaryChecks(unittest.TestCase):
                       "beforeLaunch: _ => throw new IOException(", rejected)
 
     def test_selected_window_lifetime_and_limits(self):
-        source = (WORKER / "WindowMeasurement.cs").read_text()
+        source = " ".join((WORKER / "WindowMeasurement.cs").read_text().split())
         for launch in ("Process.Start(start)", "new WindowTones(", "new CaptureSession("):
             self.assertLess(source.index("footprint.Begin("), source.index(launch))
-        self.assertIn("while (!stopping.Wait(30)) Check();", source)
-        self.assertIn("while (!save.Completion.Wait(30)) Check();", source)
+        self.assertIn("while (!stopping.Wait(30)) { Check(); }", source)
+        self.assertIn("while (!save.Completion.Wait(30)) { Check(); }", source)
         steps = [
             "cache.StopWindowAcquisitionAsync(id, lost)",
-            "while (!stopping.Wait(30)) Check();",
+            "while (!stopping.Wait(30)) { Check(); }",
             "Require(session.CaptureProducerAbsent && session.HasExited && !target.Read().Available",
             "Require(playbackBeforeStop && session.ContinuousPlayback",
             "cache.ConfirmStoppedHistory(id)",
@@ -102,7 +102,7 @@ class RecordingBoundaryChecks(unittest.TestCase):
         for earlier, later in zip(steps, steps[1:]):
             self.assertLess(source.index(earlier), source.index(later))
         self.assertIn("session.CaptureExitCode == 0", source)
-        self.assertIn("finish.Wait(TimeSpan.FromSeconds(", source)
+        self.assertIn("_finish.Wait(TimeSpan.FromSeconds(", source)
 
     def test_inventory(self):
         tests = ROOT / "tests"

@@ -38,7 +38,10 @@ internal static partial class ReplayCalibrationRun
         var p = document.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>();
         ValidateExact14(p);
         VerifyIssue14Family(p);
-        foreach (var file in p.Files) Require(HashFile(file.Key) == file.Value, "Rehearsal input changed: " + file.Key);
+        foreach (var file in p.Files)
+        {
+            Require(HashFile(file.Key) == file.Value, "Rehearsal input changed: " + file.Key);
+        }
         Require(!Directory.Exists(p.Root), "Fresh rehearsal root required.");
         using var owned = PilotStorageObservation.Create(p.Root);
         var timer = Stopwatch.StartNew();
@@ -48,7 +51,10 @@ internal static partial class ReplayCalibrationRun
         catch (IOException ex) when (ex.Message.Contains("cannot fit", StringComparison.Ordinal)) { shortage = true; }
         Require(shortage, "Capacity shortage was admitted.");
         string masterSession = p.RehearsalReuseRoot == null ? null : Path.Combine(p.RehearsalReuseRoot, "T01", "buffer", "session-dummy"), masterOutput = null;
-        if (masterSession != null) Require(Enumerable.Range(0, 310).All(n => new FileInfo(Path.Combine(masterSession, $"chunk-{n:D9}.ts")).Length == 3_000_000), "Retained dummy geometry changed.");
+        if (masterSession != null)
+        {
+            Require(Enumerable.Range(0, 310).All(n => new FileInfo(Path.Combine(masterSession, $"chunk-{n:D9}.ts")).Length == 3_000_000), "Retained dummy geometry changed.");
+        }
         var results = new List<object>();
         byte[] block = new byte[1_048_576]; RandomNumberGenerator.Fill(block);
         foreach (string label in s_order)
@@ -59,16 +65,28 @@ internal static partial class ReplayCalibrationRun
             for (int n = 0; n < 310; n++)
             {
                 string name = $"chunk-{n:D9}.ts", target = Path.Combine(session, name);
-                if (masterSession == null) Payload(target, 3_000_000);
-                else Require(Native.CreateHardLink(target, Path.Combine(masterSession, name), IntPtr.Zero), "Rehearsal source hardlink failed.");
+                if (masterSession == null)
+                {
+                    Payload(target, 3_000_000);
+                }
+                else
+                {
+                    Require(Native.CreateHardLink(target, Path.Combine(masterSession, name), IntPtr.Zero), "Rehearsal source hardlink failed.");
+                }
             }
             File.WriteAllLines(Path.Combine(session, "segments.csv"), Enumerable.Range(0, 310).Select(n => $"chunk-{n:D9}.ts,{n},{n + 1}"));
             using var cache = new ReplayCache(new RetainFiles(sampler, true), cacheDirectory: Path.Combine(cell, "buffer"));
             var source = new Issue14Dummy(session, (args, check) =>
             {
                 check();
-                if (masterOutput == null) Payload(args[^1], 800_000_000, check);
-                else Require(Native.CreateHardLink(args[^1], masterOutput, IntPtr.Zero), "Rehearsal output hardlink failed.");
+                if (masterOutput == null)
+                {
+                    Payload(args[^1], 800_000_000, check);
+                }
+                else
+                {
+                    Require(Native.CreateHardLink(args[^1], masterOutput, IntPtr.Zero), "Rehearsal output hardlink failed.");
+                }
                 check();
             });
             var id = cache.RegisterSession(source);

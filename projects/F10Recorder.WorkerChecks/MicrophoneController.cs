@@ -66,7 +66,9 @@ internal static partial class ReplayCalibrationRun
             return 0;
         }
         if (args is ["--microphone-controller-check", var controls])
+        {
             return CheckMicController(Path.GetFullPath(controls), change);
+        }
         if (args is ["--microphone-controller-inputs", var folder])
         {
             string root = Path.GetFullPath(folder);
@@ -77,7 +79,10 @@ internal static partial class ReplayCalibrationRun
             return 0;
         }
         var request = MicRequest.Parse(args);
-        if (request == null) return 2;
+        if (request == null)
+        {
+            return 2;
+        }
         var mic = SelectMic(LoopbackAudio.MicrophoneDevices(), request.Input);
         return PlaybackSwitchCommand(["--playback-switch-recovery-owner", request.Plan, request.PlanHash,
             request.Receipt, request.Root], (plan, sha, digest, root, data, settings, startup, read, token) =>
@@ -112,12 +117,21 @@ internal static partial class ReplayCalibrationRun
         void Safety()
         {
             token.ThrowIfCancellationRequested();
-            if (File.Exists(Path.Combine(root, "stop.request"))) throw new OperationCanceledException("Stop requested.");
+            if (File.Exists(Path.Combine(root, "stop.request")))
+            {
+                throw new OperationCanceledException("Stop requested.");
+            }
             Require(Volatile.Read(ref attempts) <= 1, "Second capture attempt.");
             long now = Stopwatch.GetTimestamp();
-            if (now < nextPoll) return;
+            if (now < nextPoll)
+            {
+                return;
+            }
             nextPoll = now + Stopwatch.Frequency / 2;
-            if (live) CalibrationDesktop.RequireLocalDesktop();
+            if (live)
+            {
+                CalibrationDesktop.RequireLocalDesktop();
+            }
             long bytes = 0;
             foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
             {
@@ -131,7 +145,10 @@ internal static partial class ReplayCalibrationRun
         }
         ReplayCalibrationAvailability Candidate(int minutes)
         {
-            if (minutes != 1) return new(null, "Wrong private duration.");
+            if (minutes != 1)
+            {
+                return new(null, "Wrong private duration.");
+            }
             Interlocked.Increment(ref reads);
             var current = read(key);
             return current.Model?.Playback?.FileHash == request.Receipt && current.Model.Revision == model.Revision
@@ -144,7 +161,10 @@ internal static partial class ReplayCalibrationRun
             var warmup = new List<object>();
             RehearsePanel(Path.Combine(root, "virtual-ui"), change, warmup, null);
             trace.Add(new { virtualPanelWarmup = warmup });
-            if (live) binding.Consume(request.Preflight, request.PreflightHash);
+            if (live)
+            {
+                binding.Consume(request.Preflight, request.PreflightHash);
+            }
             using var cover = live ? new PlaybackCover(root, trace, token, warmup: true) : null;
             ReplayCalibrationCatalog.CandidateForChecks = Candidate;
             long launched = Stopwatch.GetTimestamp();
@@ -167,7 +187,10 @@ internal static partial class ReplayCalibrationRun
                 trace.Add(new { status.Instance, status.Microphone.Choice.Mode, status.Microphone.Peak,
                     status.Metrics.CaptureProcessId, status.SaveRegistered, status.OverlayRegistered,
                     status.ScreenshotRegistered, shortcut = status.MicrophoneShortcut.ToString() });
-                if (!live) return;
+                if (!live)
+                {
+                    return;
+                }
                 while (!status.Ready || status.Metrics.BufferedSeconds < 1)
                 {
                     Safety();
@@ -242,8 +265,11 @@ internal static partial class ReplayCalibrationRun
                     && !Directory.EnumerateFiles(ReplayCacheLocations.Current(settings, data), "*", SearchOption.AllDirectories).Any(),
                     "Unexpected media or microphone change.");
             }
-            else Require(saved != null && CheckPublishedFile(settings.OutputDirectory, saved.File) == (saved.Bytes, saved.Sha256),
+            else
+            {
+                Require(saved != null && CheckPublishedFile(settings.OutputDirectory, saved.File) == (saved.Bytes, saved.Sha256),
                 "Publication changed on shutdown.");
+            }
             Safety();
         }
         catch (Exception ex) { failure = ex.ToString(); throw; }
@@ -253,7 +279,10 @@ internal static partial class ReplayCalibrationRun
             CaptureSession.StartingForChecks = _ => throw new IOException("Microphone trial closed.");
             Write(Path.Combine(root, "controller.json"), new { binding, live, trace, attempts, reads, saved, failure });
         }
-        if (!live) Write(Path.Combine(root, "mic-preflight.json"), binding);
+        if (!live)
+        {
+            Write(Path.Combine(root, "mic-preflight.json"), binding);
+        }
         return 0;
     }
 }

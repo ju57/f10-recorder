@@ -295,7 +295,7 @@ internal static partial class ReplayCalibrationRun
             sampler.EndOffline();
             return PlaybackOutput.Bind(QualificationSource(sample, inspection, folder, sampler), inspection.Playback.Probe,
                 inspection.Playback.Separate);
-        }, nativeChildren, context.DualMicrophone);
+        }, s_nativeChildren, context.DualMicrophone);
         Require(held.Count == 0, "Both original playback owners must have transferred to inspection.");
     }
 
@@ -332,7 +332,7 @@ internal static partial class ReplayCalibrationRun
         var controller = T01Controller(p) with { AutomaticVideo = automatic };
         CalibrationDesktop.RequireLocalDesktop();
         using var root = PilotStorageObservation.Create(p.Root);
-        var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit);
+        var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot: s_nativeChildRoot, nativeChildren: s_nativeChildren, nativeChildLimit: s_nativeChildLimit);
         var held = new Dictionary<string, ReplayPublicationLease>(StringComparer.OrdinalIgnoreCase);
         var processes = new List<object>();
         try
@@ -342,31 +342,31 @@ internal static partial class ReplayCalibrationRun
             using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
             using var probe = MediaDependency.OpenVerifiedExecutable(Path.Combine(Path.GetDirectoryName(MediaDependency.ExecutablePath), "ffprobe.exe"));
             BindT01Creator(controller, contract, sha, rehearsal: false);
-            (nativeChildRoot, nativeChildren, nativeChildLimit) = (p.Root, 0, p.Limits.Children);
+            (s_nativeChildRoot, s_nativeChildren, s_nativeChildLimit) = (p.Root, 0, p.Limits.Children);
             AdmitNativeChild("collector");
             Write(Path.Combine(p.Root, "attempt.json"), new { sha, p.Helper, p.Key, p.Limits, started = DateTime.UtcNow });
             using var sampler = new Sampler(controller, active: false);
-            var context = BeginT01(p, sampler, nativeChildren);
+            var context = BeginT01(p, sampler, s_nativeChildren);
             CollectPlaybackPair(controller, "T01", context, sampler, processes, held);
             Require(held.Count == 0 && context.Sequence.Current == null && context.Sequence.HeldOut == null,
                 "T01 must end with both publication owners consumed and no training freeze.");
             sampler.SealClosedCase("T01");
             sampler.StopAndCheck();
             sampler.Dispose();
-            Write(Path.Combine(p.Root, "result.json"), new { result = "diagnostic-only", sha, processes, nativeChildren,
+            Write(Path.Combine(p.Root, "result.json"), new { result = "diagnostic-only", sha, processes, nativeChildren = s_nativeChildren,
                 sampler.PeakUsed, sampler.MaximumActiveGap, sampler.MaximumCapacityGap, sampler.ElapsedSeconds, sampler.OfflineSeconds });
             Console.WriteLine("One T01 pair independently inspected. Diagnostic only.");
             return 0;
         }
         catch (Exception error)
         {
-            WriteFailure(p.Root, error, new { result = "failed-no-retry", sha, error = error.ToString(), processes, nativeChildren });
+            WriteFailure(p.Root, error, new { result = "failed-no-retry", sha, error = error.ToString(), processes, nativeChildren = s_nativeChildren });
             Console.Error.WriteLine(error);
             return 1;
         }
         finally
         {
-            (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit) = previous;
+            (MediaDependency.RootDirectory, Log.DirectoryPath, s_nativeChildRoot, s_nativeChildren, s_nativeChildLimit) = previous;
             foreach (var lease in held.Values)
             {
                 lease.Dispose();

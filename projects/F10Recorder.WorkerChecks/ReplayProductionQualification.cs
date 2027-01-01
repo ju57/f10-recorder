@@ -294,7 +294,7 @@ internal static partial class ReplayCalibrationRun
         int rejected = 0;
         foreach (var bad in new[] { p with { MaximumChildren = 211 }, p with { RetainedChildren = p.RetainedChildren + 1 }, p with { ValidationChildren = p.ValidationChildren - 1 },
             p with { BudgetBytes = 60_000_000_001 }, p with { StopBytes = 58_000_000_001 }, p with { FloorBytes = 59_999_999_999 },
-            p with { Order = Heldout14 }, p with { AutomaticFixtureHandoff = false }, p with { ReadonlyValidationPhases = true },
+            p with { Order = s_heldout14 }, p with { AutomaticFixtureHandoff = false }, p with { ReadonlyValidationPhases = true },
             p with { ExactContinuationRoot = histories[0] }, p with { RetainedElapsedSeconds = 23400 - ProductionReserve(p) }, p with { RetainedOfflineSeconds = 0 },
             p with { ProductionTrainingRoot = resume ? null : histories[0] } })
         { bool failed = false; try { ValidateResources(bad); } catch (IOException) { failed = true; } Require(failed, "Changed production boundary passed."); rejected++; }

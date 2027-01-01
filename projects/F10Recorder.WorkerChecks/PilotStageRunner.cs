@@ -55,20 +55,32 @@ internal class PilotStageIo
     internal virtual Process StartApprovedProcess(ProcessStartInfo info) => Process.Start(info) ?? throw new IOException("Stage process did not start.");
     internal virtual PilotStageCleanup StopAndObserveOwnedProcess(Process process, bool stop)
     {
-        if (stop && !process.HasExited) process.Kill();
+        if (stop && !process.HasExited)
+        {
+            process.Kill();
+        }
         bool exited = process.WaitForExit(3000);
         return new(exited ? true : null, exited, "native-process-handle");
     }
     internal virtual PilotStagePublication PublishEvidence(string root, byte[] bytes)
     {
-        if (bytes.Length > 65536) throw new IOException("Stage receipt exceeds64KiB.");
+        if (bytes.Length > 65536)
+        {
+            throw new IOException("Stage receipt exceeds64KiB.");
+        }
         string pending = Path.Combine(root, "receipt.pending.json"), final = Path.Combine(root, "receipt.json");
         using (var file = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { file.Write(bytes); file.Flush(true); }
         File.Move(pending, final, false);
         using var published = new FileStream(final, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (published.Length > 65536) throw new IOException("Published receipt exceeds64KiB.");
+        if (published.Length > 65536)
+        {
+            throw new IOException("Published receipt exceeds64KiB.");
+        }
         byte[] read = new byte[published.Length]; published.ReadExactly(read);
-        if (!read.SequenceEqual(bytes)) throw new IOException("Stage receipt readback differs.");
+        if (!read.SequenceEqual(bytes))
+        {
+            throw new IOException("Stage receipt readback differs.");
+        }
         return new(final, Convert.ToHexString(SHA256.HashData(read)));
     }
 }
@@ -77,16 +89,25 @@ internal static class PilotStageRunner
 {
     internal static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         WriteIndented = true, MaxDepth = 16, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
-    static readonly string[] BuildNames = ["F10Recorder.WorkerChecks.dll", "F10Recorder.WorkerChecks.deps.json", "F10Recorder.WorkerChecks.runtimeconfig.json", "F10Recorder.Windows.dll", "F10Recorder.Core.dll"];
+    static readonly string[] s_buildNames = ["F10Recorder.WorkerChecks.dll", "F10Recorder.WorkerChecks.deps.json", "F10Recorder.WorkerChecks.runtimeconfig.json", "F10Recorder.Windows.dll", "F10Recorder.Core.dll"];
     internal static string Serialize(object value)
     {
         string json = JsonSerializer.Serialize(value, Json);
-        if (Encoding.UTF8.GetByteCount(json) > 131072) throw new IOException("Stage/control JSON exceeds128KiB.");
+        if (Encoding.UTF8.GetByteCount(json) > 131072)
+        {
+            throw new IOException("Stage/control JSON exceeds128KiB.");
+        }
         return json;
     }
     internal static string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value));
     static string FileHash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
-    static void Require(bool condition, string reason) { if (!condition) throw new IOException(reason); }
+    static void Require(bool condition, string reason)
+    {
+        if (!condition)
+        {
+            throw new IOException(reason);
+        }
+    }
     static bool Sha(string value) => value?.Length == 64 && value.All(Uri.IsHexDigit);
     static string[] Arguments(PilotStagePlan plan) => [plan.AssemblyPath, "--pilot-stage-fixture", Path.Combine(plan.Root, "fixture.json")];
     internal static string Digest(PilotStagePlan plan) => Hash(Encoding.UTF8.GetBytes(Serialize(plan with { BuildSha256 = plan.BuildSha256 == null ? null : new(plan.BuildSha256, StringComparer.Ordinal) })));
@@ -97,7 +118,10 @@ internal static class PilotStageRunner
     {
         string host = Environment.ProcessPath, assembly = typeof(PilotStageRunner).Assembly.Location;
         var builds = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (string name in BuildNames) builds.Add(name, FileHash(Path.Combine(Path.GetDirectoryName(assembly), name)));
+        foreach (string name in s_buildNames)
+        {
+            builds.Add(name, FileHash(Path.Combine(Path.GetDirectoryName(assembly), name)));
+        }
         var plan = new PilotStagePlan("fixture-" + mode, mode, Path.GetFullPath(root), Path.GetFullPath(input), FileHash(input), Native.DirectoryIdentity(input),
             Native.DirectoryIdentity(Path.GetDirectoryName(root)), host, FileHash(host), assembly, builds, new string('b', 64), "302/1", 2000);
         return new(plan, Digest(plan), Arguments(plan));
@@ -105,27 +129,36 @@ internal static class PilotStageRunner
 
     sealed class IdentityLeases : IDisposable
     {
-        readonly List<IDisposable> held = [];
-        readonly HashSet<string> parents = new(StringComparer.OrdinalIgnoreCase);
+        readonly List<IDisposable> _held = [];
+        readonly HashSet<string> _parents = new(StringComparer.OrdinalIgnoreCase);
         internal FileStream Pin(string path, string expected, long maximumBytes = long.MaxValue)
         {
             Require(Path.IsPathFullyQualified(path) && path == Path.GetFullPath(path) && Sha(expected), "Missing or noncanonical file identity.");
             for (string parent = Path.GetDirectoryName(path); parent != null; parent = Path.GetDirectoryName(parent))
             {
-                if (!parents.Add(parent)) continue;
+                if (!_parents.Add(parent))
+                {
+                    continue;
+                }
                 Require((File.GetAttributes(parent) & FileAttributes.ReparsePoint) == 0, "Identity ancestry is a reparse point.");
-                var anchor = Native.AnchorDirectory(parent); held.Add(anchor);
+                var anchor = Native.AnchorDirectory(parent); _held.Add(anchor);
                 Require(string.Equals(Native.FinalDirectoryPath(anchor).TrimEnd('\\'), parent.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase), "Identity ancestry is an unsupported alias.");
             }
             Require((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0, "Identity is not an ordinary file.");
-            var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); held.Add(file);
+            var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); _held.Add(file);
             Require(file.Length <= maximumBytes, "Identity file exceeds its admitted byte bound.");
             Require(string.Equals(Native.FinalDirectoryPath(file.SafeFileHandle), path, StringComparison.OrdinalIgnoreCase), "Identity file is an unsupported alias.");
             Require(Convert.ToHexString(SHA256.HashData(file)).Equals(expected, StringComparison.OrdinalIgnoreCase), "Expected file SHA256 differs.");
             file.Position = 0;
             return file;
         }
-        public void Dispose() { for (int i = held.Count - 1; i >= 0; i--) held[i].Dispose(); }
+        public void Dispose()
+        {
+            for (int i = _held.Count - 1; i >= 0; i--)
+            {
+                _held[i].Dispose();
+            }
+        }
     }
 
     static void WriteNew(string path, byte[] bytes)
@@ -140,7 +173,7 @@ internal static class PilotStageRunner
         Require(plan.StageId?.Length is > 0 and <= 64 && plan.StageId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'), "Stage identity required.");
         Require(Sha(request.PlanSha256) && Digest(plan) == request.PlanSha256 && request.Arguments != null && request.Arguments.SequenceEqual(Arguments(plan), StringComparer.Ordinal), "Plan or exact argument binding differs.");
         Require(plan.HostPath == Environment.ProcessPath && Path.GetFileName(plan.HostPath).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase), "Only the current reviewed dotnet host is allowed.");
-        Require(plan.AssemblyPath == typeof(PilotStageRunner).Assembly.Location && plan.BuildSha256 != null && plan.BuildSha256.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(BuildNames), "Only the current reviewed fixture build is allowed.");
+        Require(plan.AssemblyPath == typeof(PilotStageRunner).Assembly.Location && plan.BuildSha256 != null && plan.BuildSha256.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(s_buildNames), "Only the current reviewed fixture build is allowed.");
         Require(Path.IsPathFullyQualified(plan.Root) && plan.Root == Path.GetFullPath(plan.Root) && !Path.EndsInDirectorySeparator(plan.Root), "Stage root must be canonical.");
         Require(Sha(plan.SourceSha256) && !string.IsNullOrWhiteSpace(plan.Cutoff) && plan.Cutoff.Length <= 256 && plan.DeadlineMs is >= 1000 and <= 2000, "Missing source/cutoff/deadline binding.");
         string relative = Path.GetRelativePath(PilotStorageObservation.Artifacts, plan.InputPath);
@@ -162,7 +195,10 @@ internal static class PilotStageRunner
             Validate(request);
             var plan = request.Plan;
             leases.Pin(plan.HostPath, plan.HostSha256);
-            foreach (string name in BuildNames) leases.Pin(Path.Combine(Path.GetDirectoryName(plan.AssemblyPath), name), plan.BuildSha256[name]);
+            foreach (string name in s_buildNames)
+            {
+                leases.Pin(Path.Combine(Path.GetDirectoryName(plan.AssemblyPath), name), plan.BuildSha256[name]);
+            }
             var input = leases.Pin(plan.InputPath, plan.InputSha256, 4096);
             Require(input.Length <= 4096 && Native.DirectoryIdentity(input.SafeFileHandle) == plan.InputIdentity, "Input size/identity differs.");
             using var parentAnchor = Native.AnchorDirectory(Path.GetDirectoryName(plan.Root));
@@ -183,7 +219,10 @@ internal static class PilotStageRunner
             using (var stderr = new FileStream(Path.Combine(plan.Root, "stderr.txt"), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
             {
                 var info = new ProcessStartInfo(plan.HostPath) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.CurrentDirectory, RedirectStandardOutput = true, RedirectStandardError = true };
-                foreach (string arg in request.Arguments) info.ArgumentList.Add(arg);
+                foreach (string arg in request.Arguments)
+                {
+                    info.ArgumentList.Add(arg);
+                }
                 info.Environment.Clear();
                 info.Environment["SystemRoot"] = Environment.GetEnvironmentVariable("SystemRoot");
                 info.Environment["F10_PILOT_STAGE_NONCE"] = nonce;
@@ -207,16 +246,25 @@ internal static class PilotStageRunner
                     if (clock.ElapsedMilliseconds >= plan.DeadlineMs) { stop = "timeout"; break; }
                     for (int i = 0; i < 2; i++)
                     {
-                        if (done[i]) continue;
+                        if (done[i])
+                        {
+                            continue;
+                        }
                         reads[i] ??= streams[i].ReadAsync(buffers[i], 0, buffers[i].Length);
-                        if (!reads[i].IsCompleted) continue;
+                        if (!reads[i].IsCompleted)
+                        {
+                            continue;
+                        }
                         int count = reads[i].GetAwaiter().GetResult(); reads[i] = null;
                         if (count == 0) { done[i] = true; continue; }
                         int keep = Math.Min(count, 65536 - result.CapturedBytes);
                         logs[i].Write(buffers[i], 0, keep); result.CapturedBytes += keep;
                         if (keep != count) { result.Truncated = true; stop = "output-limit"; break; }
                     }
-                    if (stop != null) break;
+                    if (stop != null)
+                    {
+                        break;
+                    }
                     Thread.Sleep(5);
                 }
                 result.CaptureComplete = stop == null && done.All(value => value);
@@ -224,18 +272,27 @@ internal static class PilotStageRunner
                 var cleanup = io.StopAndObserveOwnedProcess(process, stop != null);
                 result.ProducerAbsent = cleanup.ProducerAbsent; result.CleanupVerified = cleanup.Verified; result.CleanupOrigin = cleanup.Origin;
                 result.ActualExitObserved = process.HasExited;
-                if (result.ActualExitObserved) result.ExitCode = process.ExitCode;
+                if (result.ActualExitObserved)
+                {
+                    result.ExitCode = process.ExitCode;
+                }
                 stdout.Flush(true); stderr.Flush(true);
                 result.Status = stop ?? "finished";
                 result.Reason = stop ?? "required-product-missing";
-                if (stop == null && result.ExitCode != 0) result.Reason = "exit-nonzero";
+                if (stop == null && result.ExitCode != 0)
+                {
+                    result.Reason = "exit-nonzero";
+                }
             }
             bool Matches(string leaf, ReadOnlySpan<byte> expected)
             {
                 try
                 {
                     using var file = new FileStream(Path.Combine(plan.Root, leaf), FileMode.Open, FileAccess.Read, FileShare.Read);
-                    if (file.Length != expected.Length) return false;
+                    if (file.Length != expected.Length)
+                    {
+                        return false;
+                    }
                     byte[] bytes = new byte[expected.Length]; file.ReadExactly(bytes); return bytes.AsSpan().SequenceEqual(expected);
                 }
                 catch (FileNotFoundException) { return false; }
@@ -245,7 +302,10 @@ internal static class PilotStageRunner
             result.PartialMatches = Matches("progress.txt", "partial\n"u8);
             valid = result.Status == "finished" && result.ExitCode == 0 && result.RequiredProductMatches && result.PartialMatches && result.CleanupVerified && result.ProducerAbsent == true && result.CaptureComplete && !result.Truncated;
             if (valid) { result.Status = "succeeded"; result.Reason = null; }
-            else if (result.Status == "finished") result.Status = "failed";
+            else if (result.Status == "finished")
+            {
+                result.Status = "failed";
+            }
             if (!result.CleanupVerified || result.ProducerAbsent != true)
             {
                 result.Status = "cleanup-unverified";
@@ -268,7 +328,10 @@ internal static class PilotStageRunner
                         result.ProducerAbsent = cleanup.ProducerAbsent; result.CleanupVerified = cleanup.Verified; result.CleanupOrigin = cleanup.Origin;
                     }
                     result.ActualExitObserved = process.HasExited;
-                    if (result.ActualExitObserved) result.ExitCode = process.ExitCode;
+                    if (result.ActualExitObserved)
+                    {
+                        result.ExitCode = process.ExitCode;
+                    }
                 }
                 catch (Exception error) when (error is Win32Exception or InvalidOperationException or IOException)
                 {
@@ -322,8 +385,14 @@ internal static class PilotStageRunner
                 Require(args[0] == "--pilot-stage-checks" && args[2] == "--only", "Unknown selected stage check route.");
                 return PilotStageRunnerChecks.Run(args[1], args[3]);
             }
-            if (args[0] == "--pilot-stage-checks") return PilotStageRunnerChecks.Run(args[1]);
-            if (args[0] == "--pilot-stage-fixture") return PilotStageFixture.Run(args[1]);
+            if (args[0] == "--pilot-stage-checks")
+            {
+                return PilotStageRunnerChecks.Run(args[1]);
+            }
+            if (args[0] == "--pilot-stage-fixture")
+            {
+                return PilotStageFixture.Run(args[1]);
+            }
             if (args[0] == "--pilot-stage-run")
             {
                 using var input = new FileStream(args[1], FileMode.Open, FileAccess.Read, FileShare.Read); Require(input.Length <= 65536, "Stage request exceeds64KiB.");

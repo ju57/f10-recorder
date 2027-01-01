@@ -231,7 +231,7 @@ internal static partial class ReplayCalibrationRun
             return new { path = Path.GetRelativePath(cell, path), bytes = new FileInfo(path).Length, sha256 = HashFile(path) };
         }).ToArray();
         Write(Path.Combine(p.Root, label + "-manifest.json"), new { sha, label, p.Helper, p.Exporter, entries,
-            nativeChildren, s_playbackAdmissions.Validations, s_playbackAdmissions.Probes, sampler.PeakUsed }, 4_000_000);
+            nativeChildren = s_nativeChildren, s_playbackAdmissions.Validations, s_playbackAdmissions.Probes, sampler.PeakUsed }, 4_000_000);
         sampler.EndOffline();
     }
 
@@ -261,7 +261,7 @@ internal static partial class ReplayCalibrationRun
         Require(host.Identity == p.Host, "Playback host changed.");
         using var root = PilotStorageObservation.Create(p.Root);
         using var owner = TrustedStorage.Acquire(p.Root);
-        var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit, s_playbackAdmissions);
+        var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot: s_nativeChildRoot, nativeChildren: s_nativeChildren, nativeChildLimit: s_nativeChildLimit, s_playbackAdmissions);
         var held = new Dictionary<string, ReplayPublicationLease>(StringComparer.OrdinalIgnoreCase);
         var processes = new List<object>();
         try
@@ -283,7 +283,7 @@ internal static partial class ReplayCalibrationRun
             }
             Write(Path.Combine(p.Root, "admitted-plan.json"), new { planHash = sha, synthetic, c = contract, controller.Order });
             Require(CreatorPlanHash(controller) == sha, "Continuation creator binding changed.");
-            (nativeChildRoot, nativeChildren, nativeChildLimit) = (p.Root, h?.Children ?? 0, p.Limits.Children);
+            (s_nativeChildRoot, s_nativeChildren, s_nativeChildLimit) = (p.Root, h?.Children ?? 0, p.Limits.Children);
             AdmitNativeChild("collector");
             s_playbackAdmissions = new(p.Limits, h);
             using var sampler = new Sampler(controller, active: false);
@@ -314,7 +314,7 @@ internal static partial class ReplayCalibrationRun
                 {
                     RequireNamedMix(endpoint.Id);
                 }
-                var context = BeginContinuationCase(p, sequence, label, sampler, nativeChildren, (h?.Elapsed ?? 0) + wall.Elapsed.TotalSeconds);
+                var context = BeginContinuationCase(p, sequence, label, sampler, s_nativeChildren, (h?.Elapsed ?? 0) + wall.Elapsed.TotalSeconds);
                 if (dual != null)
                 {
                     var source = new DualCase(dual, label, sha, synthetic);
@@ -373,7 +373,7 @@ internal static partial class ReplayCalibrationRun
             Require(elapsed < p.Limits.WholeSeconds && offline < p.Limits.OfflineSeconds && tail.Elapsed.TotalSeconds < FinalizationSeconds
                 && ReplayStorage.ObserveCapacity(p.Root).AvailableBytes >= p.Limits.OutputReserve, "Finalization exceeded the run bounds.");
             Write(Path.Combine(p.Root, "result.json"), new { result = synthetic ? "controlled-only" : "private-readback",
-                synthetic, activated = false, sha, processes, nativeChildren, s_playbackAdmissions.Validations, s_playbackAdmissions.Probes,
+                synthetic, activated = false, sha, processes, nativeChildren = s_nativeChildren, s_playbackAdmissions.Validations, s_playbackAdmissions.Probes,
                 elapsed, offline, active, capacity, sampler.PeakUsed, observation, admission, evidenceHash = HashFile(file) });
             Console.WriteLine(synthetic ? "Simulated batch passed private readback. No children, windows or capture."
                 : "Six pairs passed private readback. No activation.");
@@ -381,13 +381,13 @@ internal static partial class ReplayCalibrationRun
         }
         catch (Exception error)
         {
-            WriteFailure(p.Root, error, new { result = "failed-no-retry", sha, synthetic, error = error.ToString(), processes, nativeChildren });
+            WriteFailure(p.Root, error, new { result = "failed-no-retry", sha, synthetic, error = error.ToString(), processes, nativeChildren = s_nativeChildren });
             Console.Error.WriteLine(error);
             return 1;
         }
         finally
         {
-            (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit, s_playbackAdmissions) = previous;
+            (MediaDependency.RootDirectory, Log.DirectoryPath, s_nativeChildRoot, s_nativeChildren, s_nativeChildLimit, s_playbackAdmissions) = previous;
             foreach (var lease in held.Values)
             {
                 lease.Dispose();

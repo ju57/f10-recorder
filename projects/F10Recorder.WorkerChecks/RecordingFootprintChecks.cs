@@ -14,12 +14,19 @@ internal static class RecordingFootprintChecks
         IEnumerable<FileSystemInfo> Scan(DirectoryInfo dir)
         {
             if (dir.FullName == output.FullName)
+            {
                 return [sibling, work, new DirectoryInfo(Path.Combine(output.FullName, "already-retired"))];
-            if (dir.FullName == work.FullName) throw new DirectoryNotFoundException();
+            }
+            if (dir.FullName == work.FullName)
+            {
+                throw new DirectoryNotFoundException();
+            }
             return dir.EnumerateFileSystemInfos();
         }
         if (RecordingFootprintSession.MeasureOutput(output.FullName, Scan) != 3)
+        {
             throw new IOException("Retired snapshot obscured a retained sibling.");
+        }
         try
         {
             RecordingFootprintSession.MeasureOutput(Path.Combine(root, "missing-root"), Scan);
@@ -38,7 +45,10 @@ internal static class RecordingFootprintChecks
 
     internal static int Run(string root)
     {
-        if (Path.Exists(root)) throw new IOException("Fresh synthetic output required.");
+        if (Path.Exists(root))
+        {
+            throw new IOException("Fresh synthetic output required.");
+        }
         Directory.CreateDirectory(root);
         BoundedRecordingChecks.Run(root);
         CheckRetirementDuringScan(root);
@@ -57,7 +67,10 @@ internal static class RecordingFootprintChecks
             ReplayVolumeCapacity Read(string path) => new(changed ? "other" : scenario == "shared-low" || path.StartsWith(c) ? "C" : "D",
                 scenario == "scratch-full" && path.StartsWith(d) ? LauncherDiskGuard.ScratchHeadroom : 4096,
                 scenario == "scratch-low" && path.StartsWith(d) ? floor : free);
-            if (scenario == "output-full") profile = profile with { OutputBudget = 1000, OutputShutdown = 995 };
+            if (scenario == "output-full")
+            {
+                profile = profile with { OutputBudget = 1000, OutputShutdown = 995 };
+            }
             bool rejected = false;
             try
             {
@@ -65,10 +78,19 @@ internal static class RecordingFootprintChecks
                 Directory.CreateDirectory(profile.Output);
                 File.WriteAllText(Path.Combine(profile.Output, "synthetic.partial"), "synthetic write");
                 if (scenario == "save-wait") { free = floor; session.Poll(); }
-                if (scenario == "last-write") free = floor;
+                if (scenario == "last-write")
+                {
+                    free = floor;
+                }
                 if (scenario == "volume-changed") { changed = true; session.Poll(); }
-                if (scenario == "output-full") session.PollOutput();
-                if (scenario == "scratch-full") File.WriteAllText(Path.Combine(profile.Scratch, "tiny"), "x");
+                if (scenario == "output-full")
+                {
+                    session.PollOutput();
+                }
+                if (scenario == "scratch-full")
+                {
+                    File.WriteAllText(Path.Combine(profile.Scratch, "tiny"), "x");
+                }
                 session.Completed = scenario is "split" or "last-write" or "scratch-full";
             }
             catch (IOException e) when (e.Message.Contains("free space below minimum") ||
@@ -77,17 +99,28 @@ internal static class RecordingFootprintChecks
                 scenario == "output-full" && e.Message.Contains("stop threshold"))
             { rejected = true; }
             if (Environment.GetEnvironmentVariable("TEMP") != originalTemp || Environment.GetEnvironmentVariable("TMP") != originalTmp)
+            {
                 throw new IOException("Trial scratch environment leaked.");
-            if (rejected != (scenario is not ("split" or "unconfirmed"))) throw new IOException("Unexpected rejection for " + scenario);
+            }
+            if (rejected != (scenario is not ("split" or "unconfirmed")))
+            {
+                throw new IOException("Unexpected rejection for " + scenario);
+            }
             if (scenario is "shared-low" or "low-before" or "scratch-low")
             {
-                if (Directory.Exists(profile.Output)) throw new IOException("Producer ran after capacity rejection");
+                if (Directory.Exists(profile.Output))
+                {
+                    throw new IOException("Producer ran after capacity rejection");
+                }
             }
             else
             {
                 using var inventory = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(profile.Scratch, "retention-inventory.json")));
                 if (inventory.RootElement.GetProperty("completed").GetBoolean() != (scenario == "split") ||
-                    !File.Exists(Path.Combine(profile.Output, "synthetic.partial"))) throw new IOException("Incorrect shutdown evidence");
+                    !File.Exists(Path.Combine(profile.Output, "synthetic.partial")))
+                {
+                    throw new IOException("Incorrect shutdown evidence");
+                }
             }
         }
         Console.WriteLine("Passed ten synthetic recording-footprint scenarios.");

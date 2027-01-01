@@ -134,7 +134,7 @@ internal static partial class ReplayCalibrationRun
             Admit("offline-inspection");
             sampler.EndOffline();
             return SimulatedOutput(receipt, i, exact);
-        }, nativeChildren, context.DualMicrophone);
+        }, s_nativeChildren, context.DualMicrophone);
         Require((sequence.HeldOut != null) == (i >= 2), "Training freeze occurred at the wrong point.");
     }
 }

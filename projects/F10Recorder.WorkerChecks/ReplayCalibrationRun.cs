@@ -3030,7 +3030,7 @@ internal static partial class ReplayCalibrationRun
         }
         using var samplerOwner = sampler;
         sampler.RecordingDisk=disk;
-        if (Exact14(plan) || plan.CompositeQualification) { nativeChildRoot = plan.Root; nativeChildren = plan.RetainedChildren; nativeChildLimit = plan.MaximumChildren; AdmitNativeChild("collector"); }
+        if (Exact14(plan) || plan.CompositeQualification) { s_nativeChildRoot = plan.Root; s_nativeChildren = plan.RetainedChildren; s_nativeChildLimit = plan.MaximumChildren; AdmitNativeChild("collector"); }
         var samples = new List<Sample>(); var processes = new List<object>();
         var qualifications = new List<ReplayCalibrationSourceReceipt>();
         var legacyQualifications = new List<ReplayCalibrationSourceReceipt>();

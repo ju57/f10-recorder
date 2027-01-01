@@ -5,7 +5,13 @@ namespace F10Recorder;
 // Hidden shortcut windows only: no UI surfaces, capture, GPU probing or startup writes.
 internal static class SettingsValidationChecks
 {
-    static void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
+    static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new Exception(message);
+        }
+    }
     internal static int Run(string data)
     {
         Directory.CreateDirectory(data); RecorderHost.Initialize(data);

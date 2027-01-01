@@ -19,7 +19,9 @@ internal readonly record struct NoticeDisplay(string Mode, int Fps)
     {
         if (mode is not ("windowed" or "borderless" or "borderless-chain" or "borderless-zero" or "fullscreen") ||
             !int.TryParse(fps, out int rate) || rate is < 30 or > 240)
+        {
             throw new ArgumentException("Expected a supported notice display mode and 30–240 FPS.");
+        }
         return new(mode, rate);
     }
 }
@@ -37,14 +39,18 @@ internal static partial class PacingFixture
             return false;
         }
         if (since < 0)
+        {
             since = elapsed;
+        }
         return elapsed - since >= 100;
     }
 
     internal static int RunNoticeSource(string directory, NoticeDisplay display, bool manual)
     {
         if (Directory.Exists(directory))
+        {
             return 2;
+        }
         Directory.CreateDirectory(directory);
         using var log = new StreamWriter(new FileStream(Path.Combine(directory, "source.log"), FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
         void Note(string message) => log.WriteLine($"{Stopwatch.GetTimestamp()} {message}");
@@ -74,30 +80,44 @@ internal static partial class PacingFixture
                 form.Paint += (_, e) =>
                 {
                     if (!armed)
+                    {
                         Forms.TextRenderer.DrawText(e.Graphics, prompt, form.Font, form.ClientRectangle,
                             form.ForeColor, Forms.TextFormatFlags.HorizontalCenter | Forms.TextFormatFlags.VerticalCenter);
+                    }
                 };
                 form.MouseUp += (_, e) =>
                 {
                     if (armed || e.Button != Forms.MouseButtons.Left || !form.ClientRectangle.Contains(e.Location) ||
                         GetForegroundWindow() != form.Handle)
+                    {
                         return;
+                    }
                     armed = true;
                     form.Text = "F10 notice check · Esc to stop";
                     Note("manual setup complete");
                 };
             }
             form.FormClosing += (_, e) => { stop = true; e.Cancel = true; };
-            form.KeyDown += (_, e) => { if (e.KeyCode == Forms.Keys.Escape) aborted = stop = true; };
+            form.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode == Forms.Keys.Escape)
+                {
+                    aborted = stop = true;
+                }
+            };
             form.KeyDown += (_, e) =>
             {
                 if (e.KeyCode == Forms.Keys.O)
+                {
                     File.WriteAllText(Path.Combine(directory, "open.request"), "open");
+                }
             };
             form.MouseDown += (_, e) =>
             {
                 if (!armed)
+                {
                     return;
+                }
                 var point = form.PointToScreen(e.Location);
                 Note($"pointer-down screen={point} button={e.Button} x={point.X} y={point.Y}");
             };
@@ -106,7 +126,9 @@ internal static partial class PacingFixture
             form.Resize += (_, _) => Note($"resize {form.WindowState} {form.ClientSize}");
             form.Show();
             if (!manual)
+            {
                 form.Activate();
+            }
             // Window activation can arrive before the foreground handoff completes.
             // Pump only during setup. Never reactivate over another app or relax the
             // foreground checks during the observation.
@@ -117,13 +139,19 @@ internal static partial class PacingFixture
             {
                 Forms.Application.DoEvents();
                 if (stop)
+                {
                     throw new OperationCanceledException("Source closed during startup.");
+                }
                 long elapsed = startup.ElapsedMilliseconds;
                 bool focused = GetForegroundWindow() == hwnd;
                 if (elapsed >= (manual ? 8000 : 2000))
+                {
                     throw new IOException($"Setup timed out. Armed={armed}, foreground={focused}, minimized={IsIconic(hwnd)}.");
+                }
                 if (StableFocus(armed, focused, elapsed, ref focusedSince))
+                {
                     break;
+                }
                 Thread.Sleep(10);
             }
             var size = form.ClientSize;
@@ -131,13 +159,17 @@ internal static partial class PacingFixture
             form.LocationChanged += (_, _) => Note("source moved");
             Note($"foreground stable after {startup.ElapsedMilliseconds} ms, size={size}");
             if (size.Width < 832 || size.Height < 240)
+            {
                 throw new IOException($"Source too small for the counter: {size}.");
+            }
             using (var gpu = new GpuPacingSource(hwnd, size.Width, size.Height, display.Fps, directory, display: display))
             {
                 Note($"requested={display.Mode} fullscreen={gpu.IsFullscreen()} sync={gpu.SyncInterval} chainFlags={display.ChainFlags} flags={display.PresentFlags} refresh={gpu.RefreshRate}");
                 var wait = CreateWaitableTimer(0, null, 2, 0x1F0003);
                 if (wait == 0)
+                {
                     throw new System.ComponentModel.Win32Exception();
+                }
                 try
                 {
                     using var frames = new StreamWriter(Path.Combine(directory, "frames.csv"));
@@ -148,24 +180,32 @@ internal static partial class PacingFixture
                     {
                         Forms.Application.DoEvents();
                         if (stop)
+                        {
                             break;
+                        }
                         long remaining = next - Stopwatch.GetTimestamp();
                         if (remaining > 0)
                         {
                             long due = -Math.Max(1, remaining * 10000000 / Stopwatch.Frequency);
                             if (!SetWaitableTimer(wait, ref due, 0, 0, 0, 0, 0) || WaitForSingleObject(wait, 1000) != 0)
+                            {
                                 throw new IOException("Frame clock stalled.");
+                            }
                         }
                         long begin = Stopwatch.GetTimestamp();
                         bool foreground = GetForegroundWindow() == hwnd, minimized = IsIconic(hwnd), full = gpu.IsFullscreen();
                         if (minimized || full != display.Fullscreen || form.ClientSize != size || form.Handle != hwnd)
+                        {
                             throw new IOException($"Source changed: foreground={foreground} minimized={minimized} fullscreen={full} size={form.ClientSize}");
+                        }
                         gpu.Draw(id);
                         frames.WriteLine($"{id},{begin},{Stopwatch.GetTimestamp()},{foreground},{minimized},{full}");
                         if (id == 1)
                         {
                             if (!foreground)
+                            {
                                 throw new IOException("Source lost foreground before first frame.");
+                            }
                             string ready = Path.Combine(directory, "ready.json");
                             File.WriteAllText(ready + ".tmp", JsonSerializer.Serialize(new
                             {
@@ -187,7 +227,9 @@ internal static partial class PacingFixture
                         }
                         next += interval;
                         if (next < begin - interval)
+                        {
                             next = begin + interval;
+                        }
                     }
                 }
                 finally { CloseHandle(wait); }

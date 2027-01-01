@@ -8,10 +8,16 @@ namespace F10Recorder;
 
 internal static class NativeApiPilot
 {
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    static void Require(bool ok, string why) { if (!ok) throw new IOException(why); }
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
+    static void Require(bool ok, string why)
+    {
+        if (!ok)
+        {
+            throw new IOException(why);
+        }
+    }
     static string Hash(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(f)); }
-    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Json));
+    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, s_json));
     internal static int PrepareOpen(string planFile, string root, string runtime, string previous)
     {
         Require(!File.Exists(planFile) && !Directory.Exists(root), "Fresh OpenH264 plan/root required.");
@@ -21,7 +27,10 @@ internal static class NativeApiPilot
         var p = prior.RootElement; string libraries = Path.Combine(p.GetProperty("runtime").GetString(), "lib"), host = Path.Combine(runtime, "host"), codec = Path.Combine(runtime, "lib", "openh264-2.6.0-win64.dll");
         Require(Hash(codec) == "2076CB5675EC6C1A4C70E7A2A322552F547B6EEED649D6DFCD9E02A543B24691", "Publisher-authenticated OpenH264 bytes changed.");
         var runtimeFiles = Directory.GetFiles(host).Concat(Directory.GetFiles(libraries, "*.dll")).Append(codec).ToDictionary(Path.GetFullPath, Hash);
-        foreach (string file in runtimeFiles.Keys) TrustedStorage.ValidateFile(file);
+        foreach (string file in runtimeFiles.Keys)
+        {
+            TrustedStorage.ValidateFile(file);
+        }
         var files = new Dictionary<string, string>(runtimeFiles); string build = Path.GetDirectoryName(typeof(NativeApiPilot).Assembly.Location);
         foreach (string file in new[] { Environment.ProcessPath, typeof(NativeApiPilot).Assembly.Location, typeof(CaptureSession).Assembly.Location,
             typeof(Settings).Assembly.Location, Path.Combine(build, "F10Recorder.WorkerChecks.deps.json"), Path.Combine(build, "F10Recorder.WorkerChecks.runtimeconfig.json"),
@@ -29,7 +38,10 @@ internal static class NativeApiPilot
             Path.GetFullPath("tests/native-api-pilot.ps1"), Path.GetFullPath("artifacts/issue83/openh264/private-staging-01.json"),
             Path.GetFullPath("artifacts/issue83/openh264/staging-01/download.json"), Path.GetFullPath("artifacts/issue83/openh264/staging-01/extraction.json"),
             Path.GetFullPath("artifacts/issue83/openh264/staging-01/authenticode.json"), Path.GetFullPath("artifacts/issue83/openh264/staging-01/BINARY_LICENSE.txt"),
-            Path.Combine(previous, "admitted-plan.json"), Path.Combine(previous, "result.json"), p.GetProperty("movie").GetString() }) files[Path.GetFullPath(file)] = Hash(file);
+            Path.Combine(previous, "admitted-plan.json"), Path.Combine(previous, "result.json"), p.GetProperty("movie").GetString() })
+        {
+            files[Path.GetFullPath(file)] = Hash(file);
+        }
         long dependencies = Directory.GetFiles(Path.GetFullPath("artifacts/issue83/native-api"), "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         long openBytes = Directory.GetFiles(Path.GetFullPath("artifacts/issue83/openh264"), "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         Require(dependencies < 1_500_000_000 && openBytes < 20_000_000, "Native test dependency caps.");
@@ -55,20 +67,32 @@ internal static class NativeApiPilot
         bool scaling = complete.RootElement.GetProperty("result").GetString() == "native-api-pilot-complete";
         bool gpu = scaling && prior.RootElement.GetProperty("modes").EnumerateArray().Select(x => x.GetInt32()).SequenceEqual(new[] { 32, 48 });
         Require(scaling || complete.RootElement.GetProperty("result").GetString() == "parallel-full-pilot-complete", "Complete previous cohort required.");
-        if (scaling) Require(gpu || prior.RootElement.GetProperty("modes").EnumerateArray().Select(x => x.GetInt32()).SequenceEqual(new[] { 1, 4, 8, 16 }), "Only declared scaling/GPU follow-ups.");
+        if (scaling)
+        {
+            Require(gpu || prior.RootElement.GetProperty("modes").EnumerateArray().Select(x => x.GetInt32()).SequenceEqual(new[] { 1, 4, 8, 16 }), "Only declared scaling/GPU follow-ups.");
+        }
         string movie = prior.RootElement.GetProperty("movie").GetString(), host = Path.Combine(runtime, "host"), libraries = Path.Combine(runtime, "lib");
         var runtimeFiles = Directory.GetFiles(host).Concat(Directory.GetFiles(libraries, "*.dll")).ToDictionary(Path.GetFullPath, Hash);
-        foreach (string path in runtimeFiles.Keys) TrustedStorage.ValidateFile(path);
+        foreach (string path in runtimeFiles.Keys)
+        {
+            TrustedStorage.ValidateFile(path);
+        }
         var files = new Dictionary<string, string>(runtimeFiles);
-        if (gpu) foreach (string name in new[] { "nvcuda.dll", "nvcuvid.dll" })
+        if (gpu)
+        {
+            foreach (string name in new[] { "nvcuda.dll", "nvcuvid.dll" })
         { string path = Path.Combine(Environment.SystemDirectory, name); files[path] = Hash(path); }
+        }
         string build = Path.GetDirectoryName(typeof(NativeApiPilot).Assembly.Location);
         foreach (string f in new[] { Environment.ProcessPath, typeof(NativeApiPilot).Assembly.Location, typeof(CaptureSession).Assembly.Location,
             typeof(Settings).Assembly.Location, Path.Combine(build, "F10Recorder.WorkerChecks.deps.json"), Path.Combine(build, "F10Recorder.WorkerChecks.runtimeconfig.json"),
             movie, Path.Combine(previous, "result.json"), Path.Combine(previous, "admitted-plan.json"),
             Path.GetFullPath("tests/NativeReplayPrototype/Program.cs"), Path.GetFullPath("tests/NativeReplayPrototype/NativeReplayPrototype.csproj"),
             Path.GetFullPath("tests/NativeReplayPrototype/packages.lock.json"), Path.GetFullPath("projects/F10Recorder.WorkerChecks/NativeApiPilot.cs"),
-            Path.GetFullPath("tests/native-api-pilot.ps1"), Path.GetFullPath("artifacts/issue83/native-api/private-staging-" + (gpu ? "03" : scaling ? "02" : "01") + ".json") }) files[Path.GetFullPath(f)] = Hash(f);
+            Path.GetFullPath("tests/native-api-pilot.ps1"), Path.GetFullPath("artifacts/issue83/native-api/private-staging-" + (gpu ? "03" : scaling ? "02" : "01") + ".json") })
+        {
+            files[Path.GetFullPath(f)] = Hash(f);
+        }
         string dependencyRoot = Path.GetFullPath("artifacts/issue83/native-api");
         long dependencyBytes = Directory.GetFiles(dependencyRoot, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         Require(dependencyBytes <= 1_500_000_000, "Test dependency staging allowance.");
@@ -99,7 +123,10 @@ internal static class NativeApiPilot
         bool openBackend = p.TryGetProperty("openH264Path", out _);
         int maximumChildren = p.GetProperty("maximumChildren").GetInt32(), deadline = p.GetProperty("deadlineSeconds").GetInt32();
         Require(p.GetProperty("kind").GetString() == "native-full-decode-pilot-v1" && (maximumChildren == 5 && deadline == 360 || maximumChildren is 2 or 3 && deadline == 150 || continuous && maximumChildren == 3 && deadline == 180), "Native API admission changed.");
-        foreach (var f in p.GetProperty("files").EnumerateObject()) Require(Hash(f.Name) == f.Value.GetString(), "Bound native experiment input changed:" + f.Name);
+        foreach (var f in p.GetProperty("files").EnumerateObject())
+        {
+            Require(Hash(f.Name) == f.Value.GetString(), "Bound native experiment input changed:" + f.Name);
+        }
         using var inputs = continuous ? ReplayContinuousInputPilot.OpenInputs(p) : null;
         string root = p.GetProperty("root").GetString(), host = p.GetProperty("host").GetString();
         Require(!Directory.Exists(root) && DateTime.UtcNow - p.GetProperty("createdUtc").GetDateTime() < TimeSpan.FromHours(4), "Fresh/current native cohort required.");
@@ -129,7 +156,10 @@ internal static class NativeApiPilot
                 var elapsed = Stopwatch.StartNew();
                 using var child = new Process { StartInfo = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true,
                     WorkingDirectory = host, RedirectStandardOutput = true, RedirectStandardError = true } };
-                foreach (string a in new[] { Path.Combine(host, "NativeReplayPrototype.dll"), "--decode", Path.GetFullPath(planFile), expected, mode.ToString(), report }) child.StartInfo.ArgumentList.Add(a);
+                foreach (string a in new[] { Path.Combine(host, "NativeReplayPrototype.dll"), "--decode", Path.GetFullPath(planFile), expected, mode.ToString(), report })
+                {
+                    child.StartInfo.ArgumentList.Add(a);
+                }
                 bool launched = false; int? pid = null; DateTime? started = null;
                 Task<string> stdout = null, stderr = null; int capturedBytes = 0;
                 using var drainCancellation = new CancellationTokenSource();
@@ -138,7 +168,11 @@ internal static class NativeApiPilot
                     using var text = new MemoryStream(); var buffer = new byte[4096];
                     while (true)
                     {
-                        int count = await stream.ReadAsync(buffer, drainCancellation.Token).ConfigureAwait(false); if (count == 0) break;
+                        int count = await stream.ReadAsync(buffer, drainCancellation.Token).ConfigureAwait(false);
+                        if (count == 0)
+                        {
+                            break;
+                        }
                         Require(Interlocked.Add(ref capturedBytes, count) <= 131072, "Live native diagnostic byte cap."); text.Write(buffer, 0, count);
                     }
                     return Encoding.UTF8.GetString(text.ToArray());
@@ -173,8 +207,22 @@ internal static class NativeApiPilot
                 {
                     if (launched && !child.HasExited) { child.Kill(); Require(child.WaitForExit(5000), "Native helper owned exit unconfirmed."); }
                     drainCancellation.Cancel();
-                    try { if (stdout != null) stdout.Wait(1000); } catch (AggregateException) { }
-                    try { if (stderr != null) stderr.Wait(1000); } catch (AggregateException) { }
+                    try
+                    {
+                        if (stdout != null)
+                        {
+                            stdout.Wait(1000);
+                        }
+                    }
+                    catch (AggregateException) { }
+                    try
+                    {
+                        if (stderr != null)
+                        {
+                            stderr.Wait(1000);
+                        }
+                    }
+                    catch (AggregateException) { }
                     var io = new IoCounters(); bool ioMeasured = launched && GetProcessIoCounters(child.SafeHandle.DangerousGetHandle(), out io);
                     var receipt = new { mode, pid, started, exit = launched ? (int?)child.ExitCode : null, producerAbsent = !launched || child.HasExited, elapsedSeconds = elapsed.Elapsed.TotalSeconds,
                         cpuSeconds = launched ? (double?)child.TotalProcessorTime.TotalSeconds : null, sampledPeakRam = peakRam, ioMeasured,
@@ -183,7 +231,10 @@ internal static class NativeApiPilot
                     results.Add(receipt); Write(Path.Combine(root, "native-" + mode + ".process.json"), receipt);
                 }
             }
-            foreach (var f in p.GetProperty("files").EnumerateObject()) Require(Hash(f.Name) == f.Value.GetString(), "Native cohort protected input changed.");
+            foreach (var f in p.GetProperty("files").EnumerateObject())
+            {
+                Require(Hash(f.Name) == f.Value.GetString(), "Native cohort protected input changed.");
+            }
             inputs?.Verify();
             Write(Path.Combine(root, "result.json"), new { result = "native-api-pilot-complete", results, children, totalSeconds = total.Elapsed.TotalSeconds, publication = false, capture = false }); return 0;
         }

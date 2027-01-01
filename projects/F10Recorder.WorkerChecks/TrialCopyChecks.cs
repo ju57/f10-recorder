@@ -10,7 +10,13 @@ internal static class TrialCopyChecks
 
     internal static void Run(string root)
     {
-        static void Check(bool ok) { if (!ok) throw new IOException("Unexpected trial copy disposition."); }
+        static void Check(bool ok)
+        {
+            if (!ok)
+            {
+                throw new IOException("Unexpected trial copy disposition.");
+            }
+        }
         static void Idle() { }
         static void Reject(Action action)
         {
@@ -57,29 +63,57 @@ internal static class TrialCopyChecks
             copies.Create(source, file, 1, 2, Idle);
             Check(File.ReadAllBytes(file).SequenceEqual(new byte[] { 2, 3 }));
             Reject(() => copies.Create(source, file, 1, 2, Idle));
-            if (scenario == "shared") Check(CreateHardLinkW(file + ".alias", file, IntPtr.Zero));
-            if (scenario == "extra-stream") File.WriteAllBytes(file + ":unexpected", bytes);
-            if (scenario == "changed") File.WriteAllBytes(file, [5, 6]);
+            if (scenario == "shared")
+            {
+                Check(CreateHardLinkW(file + ".alias", file, IntPtr.Zero));
+            }
+            if (scenario == "extra-stream")
+            {
+                File.WriteAllBytes(file + ":unexpected", bytes);
+            }
+            if (scenario == "changed")
+            {
+                File.WriteAllBytes(file, [5, 6]);
+            }
             if (scenario == "replacement")
             {
                 File.Move(file, file + ".old");
                 File.WriteAllBytes(file, [2, 3]);
             }
-            if (scenario == "truncated") File.WriteAllBytes(source, [1]);
-            if (scenario == "source-changed") File.WriteAllBytes(source, [0, 0, 0, 0]);
-            if (scenario == "missing") File.Move(source, source + ".held");
+            if (scenario == "truncated")
+            {
+                File.WriteAllBytes(source, [1]);
+            }
+            if (scenario == "source-changed")
+            {
+                File.WriteAllBytes(source, [0, 0, 0, 0]);
+            }
+            if (scenario == "missing")
+            {
+                File.Move(source, source + ".held");
+            }
             using var reader = scenario == "reader" ? File.OpenRead(file) : null;
             if (scenario == "interrupted")
+            {
                 Reject(() => copies.Finish(true, () => throw new IOException("Controlled interruption")));
+            }
             else
+            {
                 copies.Finish(scenario != "failure", Idle);
+            }
             copies.Finish(true, Idle);
             Check(File.Exists(file) == (scenario != "pass") && File.Exists(unknown));
             Check(File.Exists(Path.Combine(run, "trial-copies.json")));
             Check(File.Exists(Path.Combine(run, "trial-copies-closed.json")) ==
                 (scenario != "failure" && scenario != "interrupted"));
-            if (scenario == "missing") File.Move(source + ".held", source);
-            if (scenario is "source-changed" or "truncated") File.WriteAllBytes(source, bytes);
+            if (scenario == "missing")
+            {
+                File.Move(source + ".held", source);
+            }
+            if (scenario is "source-changed" or "truncated")
+            {
+                File.WriteAllBytes(source, bytes);
+            }
         }
         // Lose the controller between dispositions. Re-entering Finish cannot
         // remove any more inputs, including a replacement at a retired name.
@@ -90,7 +124,10 @@ internal static class TrialCopyChecks
         interrupted.Create(source, b, 2, 2, Idle);
         Reject(() => interrupted.Finish(true, () =>
         {
-            if (File.Exists(Path.Combine(mixed, "copy-00.json"))) throw new IOException("Interrupted after retirement");
+            if (File.Exists(Path.Combine(mixed, "copy-00.json")))
+            {
+                throw new IOException("Interrupted after retirement");
+            }
         }));
         Check(!File.Exists(a) && File.Exists(b));
         File.WriteAllText(a, "replacement");

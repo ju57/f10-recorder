@@ -63,14 +63,19 @@ internal static partial class ReplayCalibrationRun
         // Under the collector's frozen-history leases verify all payloads before any
         // controls or capture. Preflight checks metadata and media lengths only.
         foreach (string file in Directory.EnumerateFiles(prior, "*", SearchOption.AllDirectories))
+        {
             Require(bound.ContainsKey(file), "Unexpected file in retained history.");
+        }
         foreach (var item in inventory.GetProperty("files").EnumerateArray())
         {
             string file = item.GetProperty("path").GetString();
             var info = new FileInfo(file);
             Require(!info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.Length == item.GetProperty("bytes").GetInt64(),
                 "Changed recovery file: " + file);
-            if (health == null && info.Extension is ".ts" or ".mp4") continue;
+            if (health == null && info.Extension is ".ts" or ".mp4")
+            {
+                continue;
+            }
             health?.Invoke();
             Require(HashFile(file) == bound[file], "Retained bytes changed: " + file);
         }
@@ -192,10 +197,12 @@ internal static partial class ReplayCalibrationRun
             Require(q.CaptureVolume == model.Volume && q.CapturePollGrowthBytes <= headroom.PollGrowthBytes
                 && q.CaptureStopGrowthBytes <= headroom.StopGrowthBytes, "Retained held-out growth exceeded the original headroom.");
             foreach (var s in new[] { samples[i], samples[i].LegacyOutput })
+            {
                 Require(s.Demand.Kind == ReplayOutputEvidenceKind.CalibratedEstimate && s.Demand.Revision == model.Revision
                     && model.CoversObservations(s.InputBytes, s.FinalBytes, s.FinalAllocation, s.CombinedPeakAllocation)
                     && s.WorkPeakAllocation <= ReplaySaveExport.WorkDemand(s.InputBytes, model.AllocationUnit).Total,
                     "Retained held-out evidence does not fit the frozen model.");
+            }
         }
         return new(samples.ToArray(), primary.ToArray(), legacy.ToArray(), model with { WindowProfile = profile });
     }
