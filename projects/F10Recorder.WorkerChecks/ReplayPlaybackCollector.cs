@@ -125,8 +125,10 @@ internal static partial class ReplayCalibrationRun
         {
             batch.AddPair(evidence.Packet[i], evidence.Exact[i]);
             if (i == 2)
+            {
                 Require(ReplayReferenceModel.Hash(batch.Frozen) == ReplayReferenceModel.Hash(evidence.Frozen),
                     "The reviewed training freeze differs from the original three pairs.");
+            }
         }
         return (evidence, batch);
     }
@@ -170,24 +172,24 @@ internal static partial class ReplayCalibrationRun
     internal sealed class PlaybackBatch(ReplayPlaybackKey key, int displayOutput, ReplayQualificationContext context,
         ReplayHostFacts host)
     {
-        readonly List<PlaybackOutput> packet = [], exact = [];
-        bool closed;
+        readonly List<PlaybackOutput> _packet = [], _exact = [];
+        bool _closed;
         internal ReplayReferenceModel Frozen { get; private set; }
 
         internal void AddPair(PlaybackOutput primary, PlaybackOutput fallback)
         {
-            Require(!closed && packet.Count < Order.Length, "Closed playback batch.");
-            closed = true;
+            Require(!_closed && _packet.Count < Order.Length, "Closed playback batch.");
+            _closed = true;
             Require(primary?.Sample != null && fallback?.Sample != null && primary.Inventory != null && fallback.Inventory != null,
                 "Incomplete playback output pair.");
             var p = primary.Sample;
             var e = fallback.Sample;
-            var first = packet.FirstOrDefault()?.Sample ?? p;
+            var first = _packet.FirstOrDefault()?.Sample ?? p;
             Require(displayOutput is >= 0 and <= 31 && ReplayReferenceModel.SupportedMinutes(key.Minutes)
                 && context.Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes) ==
                     CaptureSession.ReferenceRecipe(key, displayOutput).Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes),
                 "Playback capture context differs from this build.");
-            Require(p.Label == Order[packet.Count] && e.Label == p.Label && e.AcquisitionIdentity == p.AcquisitionIdentity
+            Require(p.Label == Order[_packet.Count] && e.Label == p.Label && e.AcquisitionIdentity == p.AcquisitionIdentity
                 && p.NormalValidation?.ExportRecipe == ReplaySaveExport.PacketRecipe
                 && e.NormalValidation?.ExportRecipe == ReplayExactExport.Recipe
                 && p.Capture == e.Capture && p.Source == e.Source && p.SelectionHash == e.SelectionHash
@@ -196,7 +198,7 @@ internal static partial class ReplayCalibrationRun
                 && p.CapturePollGrowthBytes == e.CapturePollGrowthBytes && p.CaptureStopGrowthBytes == e.CaptureStopGrowthBytes
                 && ReplayCalibrationCatalog.IdentifiedProcess(p.Capture) && ReplayCalibrationCatalog.IdentifiedProcess(p.Source)
                 && p.AcquisitionIdentity == ReplayReferenceModel.Hash(new { p.Scope, capture = p.Capture.EvidenceHash, source = p.Source.EvidenceHash })
-                && packet.All(o => o.Sample.SelectionHash != p.SelectionHash && o.Sample.Capture.EvidenceHash != p.Capture.EvidenceHash
+                && _packet.All(o => o.Sample.SelectionHash != p.SelectionHash && o.Sample.Capture.EvidenceHash != p.Capture.EvidenceHash
                     && (o.Sample.Capture.ProcessId, o.Sample.Capture.StartedUtcTicks) != (p.Capture.ProcessId, p.Capture.StartedUtcTicks)),
                 "Playback acquisition order or paired output changed.");
             Require(first.AllocationUnit > 0, "Invalid playback allocation unit.");
@@ -216,21 +218,28 @@ internal static partial class ReplayCalibrationRun
                 ReplayCalibrationCatalog.ValidateOutput(s, limits, ReplayCapacityPolicy.CoverageMilliseconds, !key.Audio);
                 ReplayCalibrationCatalog.ValidatePlaybackStreams(output.Inventory.Probe, key.Audio, key.TrackLayout);
                 if (key.TrackLayout == AudioTrackLayout.Separate)
+                {
                     ReplayCalibrationCatalog.RequireSeparateOutput(s, output.Inventory, output.Separate);
-                else Require(output.Separate == null, "Separate audio evidence supplied for a different layout.");
+                }
+                else
+                {
+                    Require(output.Separate == null, "Separate audio evidence supplied for a different layout.");
+                }
                 Require(output.Inventory == ReplayCalibrationCatalog.PlaybackInventory(s, output.Inventory.Probe),
                     "Playback inventory changed before collection.");
                 if (Frozen != null)
+                {
                     Require(s.CapturePollGrowthBytes <= Frozen.CaptureHeadroom.PollGrowthBytes
                         && s.CaptureStopGrowthBytes <= Frozen.CaptureHeadroom.StopGrowthBytes
                         && s.CombinedPeakAllocation.HasValue && Frozen.CoversObservations(s.InputBytes, s.FinalBytes,
                             s.FinalAllocation, s.CombinedPeakAllocation.Value), "Held-out playback exceeds the frozen model.");
+                }
             }
-            packet.Add(primary);
-            exact.Add(fallback);
-            if (packet.Count == 3)
+            _packet.Add(primary);
+            _exact.Add(fallback);
+            if (_packet.Count == 3)
             {
-                var training = packet.Concat(exact).Select(o => o.Sample).ToArray();
+                var training = _packet.Concat(_exact).Select(o => o.Sample).ToArray();
                 var unit = p.AllocationUnit;
                 var growth = new ReplayCaptureHeadroom(p.Scope, p.Volume, unit,
                     ReplayReferenceModel.CaptureAllowance(training.Max(s => s.CapturePollGrowthBytes.Value), unit),
@@ -239,20 +248,20 @@ internal static partial class ReplayCalibrationRun
                 var model = new ReplayReferenceModel(null, p.Scope, p.Volume, unit,
                     Math.Max(0, training.Max(s => checked(s.FinalBytes - s.InputBytes))),
                     Math.Max(0, training.Max(s => checked(s.PeakAllocation - ReplayReferenceModel.Round(s.FinalBytes, unit)))),
-                    packet.Zip(exact, (a, b) => ReplayCalibrationCatalog.PairHash(a.Sample, b.Sample)).ToArray(), growth, key.Minutes);
+                    _packet.Zip(_exact, (a, b) => ReplayCalibrationCatalog.PairHash(a.Sample, b.Sample)).ToArray(), growth, key.Minutes);
                 Require(training.All(s => model.CoversObservations(s.InputBytes, s.FinalBytes, s.FinalAllocation,
                     s.CombinedPeakAllocation.Value)), "Training observations exceed the fitted playback model.");
                 Frozen = model with { Revision = ReplayCalibrationCatalog.PlaybackModelRevision(model, key.Audio, host.Identity, key.TrackLayout) };
             }
-            closed = false;
+            _closed = false;
         }
 
         ReplayCalibrationReceipt Measurement(double maximumGap, string observationHash, string admissionHash)
         {
-            Require(!closed && packet.Count == Order.Length, "Incomplete playback batch.");
-            closed = true;
-            return ReplayCalibrationCatalog.CreateReceipt(Frozen, packet.Select(p => p.Sample).ToArray(),
-                maximumGap, observationHash, admissionHash, host.Identity, exact.Select(p => p.Sample).ToArray(), host, !key.Audio,
+            Require(!_closed && _packet.Count == Order.Length, "Incomplete playback batch.");
+            _closed = true;
+            return ReplayCalibrationCatalog.CreateReceipt(Frozen, _packet.Select(p => p.Sample).ToArray(),
+                maximumGap, observationHash, admissionHash, host.Identity, _exact.Select(p => p.Sample).ToArray(), host, !key.Audio,
                 separate: key.TrackLayout == AudioTrackLayout.Separate);
         }
 
@@ -261,7 +270,7 @@ internal static partial class ReplayCalibrationRun
             Require(key.TrackLayout == AudioTrackLayout.Mixed, "Separate audio cannot issue a v1 playback receipt.");
             var measurement = Measurement(maximumGap, observationHash, admissionHash);
             return ReplayCalibrationCatalog.CreatePlaybackReceipt(key, displayOutput, context, measurement,
-                packet.Concat(exact).Select(o => o.Inventory).ToArray());
+                _packet.Concat(_exact).Select(o => o.Inventory).ToArray());
         }
 
         internal ReplayPlaybackReceipt CompleteSeparate(double maximumGap, string observationHash, string admissionHash,
@@ -269,7 +278,7 @@ internal static partial class ReplayCalibrationRun
         {
             Require(key is { Audio: true, TrackLayout: AudioTrackLayout.Separate }, "Separate audio batch required.");
             var measurement = Measurement(maximumGap, observationHash, admissionHash);
-            var all = packet.Concat(exact).ToArray();
+            var all = _packet.Concat(_exact).ToArray();
             return ReplayCalibrationCatalog.CreatePlaybackReceipt(key, displayOutput, context, measurement,
                 all.Select(o => o.Inventory).ToArray(), new(inputHash, ReplayReferenceModel.Hash(Frozen),
                     all.Select(o => o.Separate).ToArray()));

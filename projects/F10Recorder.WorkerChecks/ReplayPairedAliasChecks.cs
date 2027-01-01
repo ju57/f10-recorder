@@ -25,12 +25,18 @@ internal static class ReplayPairedAliasChecks
     }
     internal static int Run(string root)
     {
-        if(Directory.Exists(root)||File.Exists(root))throw new IOException("Preserve prior alias fixture.");
+        if(Directory.Exists(root)||File.Exists(root))
+        {
+            throw new IOException("Preserve prior alias fixture.");
+        }
         Directory.CreateDirectory(root);
         string directory=Path.Combine(root,"buffer","session"),clips=Path.Combine(root,"clips");
         Directory.CreateDirectory(directory);Directory.CreateDirectory(clips);
         var segments=Enumerable.Range(0,3).Select(n=>new Segment{Path=Path.Combine(directory,$"chunk-{n:D9}.ts"),Start=n,End=n+1}).ToList();
-        foreach(var s in segments)File.WriteAllBytes(s.Path,Enumerable.Repeat((byte)0x5a,1024).ToArray());
+        foreach(var s in segments)
+        {
+            File.WriteAllBytes(s.Path,Enumerable.Repeat((byte)0x5a,1024).ToArray());
+        }
         File.WriteAllText(Path.Combine(directory,"segments.csv"),string.Join('\n',segments.Select(s=>$"{Path.GetFileName(s.Path)},{s.Start},{s.End}"))+"\n");
         using var source=new Source(directory,segments);
         using var cache=new ReplayCache(cacheDirectory:Path.Combine(root,"buffer"),cacheBudgetBytes:16_000_000,
@@ -41,24 +47,38 @@ internal static class ReplayPairedAliasChecks
         ReplaySaveResult Save(ReplayCalibrationRun.ShortSource wrapped)
         {
             var submission=cache.TrySave(cache.RegisterSession(wrapped),0,clips);
-            if(!submission.Accepted)throw new IOException(submission.Rejection);
+            if(!submission.Accepted)
+            {
+                throw new IOException(submission.Rejection);
+            }
             return submission.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
         }
         try
         {
             using var first=new ReplayCalibrationRun.ShortSource(source,2,2.75,exactFallback:true,protect:request=>{
                 if(request.NativeFiles==null||request.Inputs.Count!=3||Math.Abs(request.Interval.Seconds-2)>0.000001)
+                {
                     throw new IOException("Actual owned-native protection/full-three-input interval was not reached.");
+                }
                 string parent=Path.Combine(directory,"first-save-alias");Directory.CreateDirectory(parent);
                 string alias=Path.Combine(parent,"000002.ts");
-                if(!new ReplayFiles(ReplayFileMode.NativeInventoryForChecks).TryHardLink(alias,request.Inputs[^1].Path))throw new IOException("Same-object fixture alias failed.");
+                if(!new ReplayFiles(ReplayFileMode.NativeInventoryForChecks).TryHardLink(alias,request.Inputs[^1].Path))
+                {
+                    throw new IOException("Same-object fixture alias failed.");
+                }
                 var mixed=request.Inputs.ToArray();mixed[^1]=mixed[^1] with{Path=alias};original=request with{Inputs=mixed};
-                if(ReplayStorage.Observe(alias).Identity!=mixed[^1].Extent.Identity)throw new IOException("Fixture alias changed native object.");
+                if(ReplayStorage.Observe(alias).Identity!=mixed[^1].Extent.Identity)
+                {
+                    throw new IOException("Fixture alias changed native object.");
+                }
                 held=new ReplayPairedSelectionLease(original,"controlled-mixed-parent",null);
                 throw new IOException("controlled-primary-mixed-protected-before-codec");
             },preserveEvidence:true);
             var primary=Save(first);
-            if(held==null||original==null||primary.Error!="controlled-primary-mixed-protected-before-codec")throw new IOException("Primary actual protection boundary was not reached: "+primary.Error);
+            if(held==null||original==null||primary.Error!="controlled-primary-mixed-protected-before-codec")
+            {
+                throw new IOException("Primary actual protection boundary was not reached: "+primary.Error);
+            }
             held.PrepareForReplay(source,null);
             using var paired=new ReplayCalibrationRun.ShortSource(source,2,2.75,exactFallback:true,protect:request=>{
                 held.Verify(request,"controlled-mixed-parent",null);reachedStrictGuard=true;

@@ -16,9 +16,14 @@ internal static partial class ReplayCalibrationRun
 
     static int PlaybackSwitchCommand(string[] args, RecoveryOwner recoveryOwner, bool microphoneTake = false)
     {
-        if (recoveryOwner != null && PlaybackRequest.Parse(args, true) == null) return 2;
+        if (recoveryOwner != null && PlaybackRequest.Parse(args, true) == null)
+        {
+            return 2;
+        }
         if (args is ["--playback-switch-recovery-controls", var controlsRoot])
+        {
             return CheckRecoveryCatalog(Path.GetFullPath(controlsRoot));
+        }
         if (args is ["--playback-switch-cover-plan"])
         {
             Console.WriteLine("--playback-switch-cover-controls <fresh-folder>. Offline focus and display checks " +
@@ -43,17 +48,29 @@ internal static partial class ReplayCalibrationRun
         }
         if (args is ["--playback-switch-cover-idle-check", var idleRoot, var mode, "--display-once"]
             && mode is "original" or "probes")
+        {
             return CheckIdleCover(Path.GetFullPath(idleRoot), mode == "probes");
+        }
         if (args is ["--playback-switch-cover-event-check", var eventRoot, var tool, "--observe-display-once"])
+        {
             return ComparePlaybackEvents(Path.GetFullPath(eventRoot), Path.GetFullPath(tool));
+        }
         if (args is ["--playback-switch-cover-check", var coverRoot])
+        {
             return CheckPlaybackCover(Path.GetFullPath(coverRoot), includeGap: false);
+        }
         if (args is ["--playback-switch-cover-gap-check", var gapRoot])
+        {
             return CheckPlaybackCover(Path.GetFullPath(gapRoot), includeGap: true);
+        }
         if (args is ["--playback-switch-cover-warmup-check", var warmupRoot])
+        {
             return CheckPlaybackCover(Path.GetFullPath(warmupRoot), includeGap: false, warmup: true);
+        }
         if (args is ["--playback-switch-cover-controls", var controlRoot])
+        {
             return CheckCoverGate(Path.GetFullPath(controlRoot));
+        }
         if (args is ["--playback-switch-controller-plan"])
         {
             Console.WriteLine("--playback-switch-controller <stereo.json> <plan-SHA256> <named-receipt-SHA256> " +
@@ -76,7 +93,9 @@ internal static partial class ReplayCalibrationRun
         ControllerInputs inputs = null;
         var take = TakeRequest.Parse(args);
         if (take != null)
+        {
             args = ["--playback-switch-check", .. args[1..7]];
+        }
         if (args is ["--playback-switch-controller", _, _, _, _, _, _, var history, var digest, var simulation, var hash])
         {
             inputs = new(Path.GetFullPath(history), digest, Path.GetFullPath(simulation), hash);
@@ -111,7 +130,10 @@ internal static partial class ReplayCalibrationRun
             args = ["--playback-switch-separate-preflight", .. args[1..5]];
         }
         var request = PlaybackRequest.Parse(args, recoveryOwner != null);
-        if (request == null) return 2;
+        if (request == null)
+        {
+            return 2;
+        }
         var (file, sha, audioHash, folder, video, videoHash) = request;
         string root = Path.GetFullPath(folder);
         bool separate = args[0] == "--playback-switch-separate-preflight";
@@ -132,7 +154,9 @@ internal static partial class ReplayCalibrationRun
         CheckEndpoint(device, named);
         CheckRehearsalPath(p, root);
         if (!request.NamedOnly)
+        {
             CheckRehearsalPath(p with { Root = Path.GetDirectoryName(Path.GetFullPath(video)) }, root);
+        }
         FreshPlaybackFolder(root);
         using var owner = TrustedStorage.Acquire(root);
         string Private(string name)
@@ -173,18 +197,28 @@ internal static partial class ReplayCalibrationRun
         using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
         RecordingProfile.Load(data).Commit(settings, false, false, false);
         if (separate)
+        {
             return CheckSeparateAdmission(plan, sha, root, data, receipts, settings, startup, deadline.Token, layouts);
+        }
         if (recoveryOwner != null)
+        {
             return recoveryOwner(plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
+        }
         if (take != null)
+        {
             return RunPlaybackTake(take, plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
+        }
         if (request.NamedOnly || args[0] is "--playback-switch-prelaunch" or "--playback-switch-recovery-preflight")
+        {
             return CheckNamedPrelaunch(plan, sha, audioHash, root, data, receipts, settings, other, startup, deadline.Token,
                 request.NamedOnly || args[0] == "--playback-switch-recovery-preflight");
+        }
 
         RecorderRuntime.CaptureArgumentProbe = _ => throw new IOException("Playback switch test forbids capture.");
         if (inputs != null)
+        {
             return CheckPlaybackController(inputs, plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
+        }
 
         ReplayStorageCoordinator Guard(Func<ReplayPlaybackKey, ReplayCalibrationAvailability> read) =>
             new(new ReplayStorageStopLatch(data, authority),
@@ -196,7 +230,7 @@ internal static partial class ReplayCalibrationRun
         {
             var off = RecordingProfile.Load(data).Settings;
             off.SystemAudio = false;
-            foreach (var (from, to) in new[] { (key, off), (VideoCell, settings) })
+            foreach (var (from, to) in new[] { (key, off), (s_videoCell, settings) })
             {
                 var target = ReplayPlaybackKey.From(to);
                 guard.RequireAdmission(cache, output, to);
@@ -228,7 +262,7 @@ internal static partial class ReplayCalibrationRun
                     lock (sources) index = sources.Count;
                     Require(index < 3, "Unexpected additional source.");
                     var actual = ReplayPlaybackKey.From(RecordingProfile.Load(data).Settings);
-                    Require(actual == (index == 1 ? VideoCell : key), "Unexpected persisted source.");
+                    Require(actual == (index == 1 ? s_videoCell : key), "Unexpected persisted source.");
                     var source = new SwitchSource(Path.Combine(cache, "switch-" + index), actual,
                         Read(actual), Recipe(actual).Scope(p.Exporter, 1));
                     lock (sources) sources.Add(source);
@@ -239,7 +273,10 @@ internal static partial class ReplayCalibrationRun
             SwitchSource Current(int count, ReplayPlaybackKey expected)
             {
                 WaitSwitch(() => {
-                    if (fault.Task.IsCompleted) throw new IOException(fault.Task.Result);
+                    if (fault.Task.IsCompleted)
+                    {
+                        throw new IOException(fault.Task.Result);
+                    }
                     lock (sources) return sources.Count >= count && sources[^1].Registered.IsSet;
                 }, deadline.Token);
                 lock (sources)
@@ -252,7 +289,10 @@ internal static partial class ReplayCalibrationRun
             using var storage = Guard(request => { lookups.Enqueue(request); return Read(request); });
             var closed = new ClosedReplayCheck(storage, Next, (_, _, closing) => {
                 lock (sources) sources[^1].Registered.Set();
-                while (!closing() && !deadline.IsCancellationRequested) Thread.Sleep(10);
+                while (!closing() && !deadline.IsCancellationRequested)
+                {
+                    Thread.Sleep(10);
+                }
             });
             RunSwitchWorker(data, closed, deadline.Token, trace, call =>
             {
@@ -268,7 +308,7 @@ internal static partial class ReplayCalibrationRun
                 trace.Add(new { transition = "unmeasured-device-rejected", denied.CompletedApply, historyPreserved = true });
                 var disabled = ApplySwitch(call, false);
                 CheckSwitchState(disabled, data, settings, false, false);
-                Current(2, VideoCell);
+                Current(2, s_videoCell);
                 Require(disabled.EngineCapabilityContext != initial.EngineCapabilityContext, "Audio-off did not replace the engine.");
                 trace.Add(new { transition = "off", disabled.CompletedApply, disabled.EngineCapabilityContext,
                     disabled.Config.SystemAudio, retainedId = ReplayReferenceModel.Hash(disabled.Config.PlaybackEndpointId) });
@@ -281,7 +321,7 @@ internal static partial class ReplayCalibrationRun
             });
             Require(sources.Count == 3 && sources.All(s => s.Released), "Closed sessions did not retire.");
             var observed = lookups.ToArray();
-            int offIndex = Array.IndexOf(observed, VideoCell);
+            int offIndex = Array.IndexOf(observed, s_videoCell);
             Require(offIndex > 0 && observed[0] == key && observed[^1] == key,
                 "Missing worker-side private catalog transitions.");
             trace.Add(new { workerLookups = observed.Select(k => k.FileName).ToArray() });

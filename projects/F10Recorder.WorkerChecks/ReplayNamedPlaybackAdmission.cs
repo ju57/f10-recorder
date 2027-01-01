@@ -197,7 +197,7 @@ internal static partial class ReplayCalibrationRun
             applicable: (m, path) => ReplayCalibrationCatalog.IsApplicableToDestination(m, path, host), playbackCatalog: Read);
         guard.RequireAdmission(cache, output, settings);
         guard.RequireResume(cache, output, key);
-        guard.RequirePlaybackChange(CaptureSession.ReferenceRecipe(VideoCell, plan.DisplayOutput), settings);
+        guard.RequirePlaybackChange(CaptureSession.ReferenceRecipe(s_videoCell, plan.DisplayOutput), settings);
         controls.Passed.AddRange(["admission", "resume", "apply-from-video-only"]);
         settings.PlaybackEndpointName = "Renamed";
         guard.RequireAdmission(cache, output, settings);
@@ -235,7 +235,7 @@ internal static partial class ReplayCalibrationRun
         check("named-demand", Estimate(endpoint.Scope) == ReplayOutputEvidenceKind.CalibratedEstimate);
         check("no-other-endpoint-demand", Estimate(CaptureSession.ReferenceRecipe(other, plan.DisplayOutput)
             .Scope(plan.Exporter, 1)) == ReplayOutputEvidenceKind.Unmeasured);
-        check("no-cross-scope-demand", Estimate(CaptureSession.ReferenceRecipe(VideoCell, plan.DisplayOutput)
+        check("no-cross-scope-demand", Estimate(CaptureSession.ReferenceRecipe(s_videoCell, plan.DisplayOutput)
             .Scope(plan.Exporter, 1)) == ReplayOutputEvidenceKind.Unmeasured);
         var (stops, stopReason) = controls.ExerciseGuard(guard, settings, cache, copy, recipe, model,
             () => Estimate(endpoint.Scope) == ReplayOutputEvidenceKind.Unmeasured);

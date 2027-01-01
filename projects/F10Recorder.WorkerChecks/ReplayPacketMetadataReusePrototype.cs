@@ -9,15 +9,15 @@ using F10Recorder;
 // File-only diagnostic. No shipping exporter, catalog, storage evidence or Saved path is changed.
 internal static class ReplayPacketMetadataReusePrototype
 {
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true, IncludeFields = true };
-    static readonly List<object> observations = [];
-    static readonly List<object> attempts = [];
-    static readonly List<string> controls = [];
-    static Stopwatch whole;
-    static long maximumMemory;
-    static int opened, closed;
-    static string policy;
-    static string diagnosticsRoot;
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true, IncludeFields = true };
+    static readonly List<object> s_observations = [];
+    static readonly List<object> s_attempts = [];
+    static readonly List<string> s_controls = [];
+    static Stopwatch s_whole;
+    static long s_maximumMemory;
+    static int s_opened, s_closed;
+    static string s_policy;
+    static string s_diagnosticsRoot;
     sealed record Source(string Path, string Origin, string Session, string Sha256, ReplayFileExtent Extent);
     sealed record Key(string Session, ReplayFileExtent Extent, string Policy);
     sealed class Entry(ReplayTransportIndex index, long allowance)
@@ -29,53 +29,56 @@ internal static class ReplayPacketMetadataReusePrototype
     sealed class Borrow(Cache owner, Entry entry) : IDisposable
     {
         internal readonly ReplayTransportIndex Index = Clone(entry.Index);
-        bool disposed;
-        public void Dispose() { lock (owner.Gate) { if (disposed) return; disposed = true; entry.References--; owner.Outstanding--; } }
+        bool _disposed;
+        public void Dispose() { lock (owner.Gate) { if (_disposed) { return; } _disposed = true; entry.References--; owner.Outstanding--; } }
     }
     sealed class Cache
     {
         internal readonly object Gate = new();
-        readonly Dictionary<Key, Entry> entries = [];
+        readonly Dictionary<Key, Entry> _entries = [];
         internal int Outstanding, Hits, Misses;
         internal long Allowance;
-        bool retired;
-        internal int Count { get { lock (Gate) return entries.Count; } }
+        bool _retired;
+        internal int Count { get { lock (Gate) return _entries.Count; } }
         internal void Add(Key key, ReplayTransportIndex index)
         {
             lock (Gate)
             {
-                Require(!retired, "Retired session cannot publish metadata.");
-                if (entries.ContainsKey(key)) return;
+                Require(!_retired, "Retired session cannot publish metadata.");
+                if (_entries.ContainsKey(key))
+                {
+                    return;
+                }
                 long bytes = checked(8192 + index.Pictures.Count * 640L + index.Audio.Count * 256L
                     + index.Timing.Count * 128L + (index.AudioFrames?.Count ?? 0) * 256L + index.Sps.Length + index.Pps.Length);
-                Require(entries.Count < 301 && Allowance + bytes <= 64L * 1024 * 1024, "Metadata allowance bound.");
-                entries.Add(key, new(index, bytes)); Allowance += bytes;
+                Require(_entries.Count < 301 && Allowance + bytes <= 64L * 1024 * 1024, "Metadata allowance bound.");
+                _entries.Add(key, new(index, bytes)); Allowance += bytes;
             }
         }
         internal Borrow Find(Key key)
         {
             lock (Gate)
             {
-                Require(!retired, "Retired session cannot acquire metadata.");
-                if (!entries.TryGetValue(key, out var entry)) { Misses++; return null; }
+                Require(!_retired, "Retired session cannot acquire metadata.");
+                if (!_entries.TryGetValue(key, out var entry)) { Misses++; return null; }
                 Hits++; entry.References++; Outstanding++;
                 try { return new(this, entry); }
                 catch { entry.References--; Outstanding--; throw; }
             }
         }
-        internal void CopyMiss() { lock (Gate) { Require(!retired, "Retired session cannot acquire metadata."); Misses++; } }
-        internal void Evict(Key key) { lock (Gate) { if (entries.Remove(key, out var e)) Allowance -= e.Allowance; } }
-        internal void Retire() { lock (Gate) { retired = true; entries.Clear(); Allowance = 0; } }
+        internal void CopyMiss() { lock (Gate) { Require(!_retired, "Retired session cannot acquire metadata."); Misses++; } }
+        internal void Evict(Key key) { lock (Gate) { if (_entries.Remove(key, out var e)) { Allowance -= e.Allowance; } } }
+        internal void Retire() { lock (Gate) { _retired = true; _entries.Clear(); Allowance = 0; } }
     }
     static ReplayTransportIndex Clone(ReplayTransportIndex x) => new(x.Bytes, x.Sha256,
         Array.AsReadOnly(x.Pictures.ToArray()), Array.AsReadOnly(x.Audio.ToArray()), Array.AsReadOnly(x.Timing.ToArray()),
         x.Sps.ToArray(), x.Pps.ToArray(), x.AudioFrames == null ? null : Array.AsReadOnly(x.AudioFrames.ToArray()));
-    static Key Identity(Source s) => new(s.Session, s.Extent, policy);
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static Key Identity(Source s) => new(s.Session, s.Extent, s_policy);
+    static void Require(bool value, string message) { if (!value) { throw new IOException(message); } }
     static void Guard()
     {
         using var p = Process.GetCurrentProcess(); p.Refresh();
-        Require(whole.Elapsed.TotalSeconds < 75 && p.WorkingSet64 <= maximumMemory && p.HandleCount < 4096, "Prototype time/memory/handle bound.");
+        Require(s_whole.Elapsed.TotalSeconds < 75 && p.WorkingSet64 <= s_maximumMemory && p.HandleCount < 4096, "Prototype time/memory/handle bound.");
     }
     sealed class Counted(FileStream file) : Stream
     {
@@ -98,22 +101,22 @@ internal static class ReplayPacketMetadataReusePrototype
         internal readonly FileStream File;
         internal readonly Counted Stream;
         internal readonly bool SameObjectSnapshot;
-        bool disposed;
+        bool _disposed;
         internal Lease(Source source, bool origin)
         {
             string path = origin ? source.Origin : source.Path;
             Require((System.IO.File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0, "Regular input required.");
             File = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan | FileOptions.Asynchronous);
-            opened++;
+            s_opened++;
             try
             {
                 Require(ReplayStorage.ObserveInventory(File.SafeFileHandle, source.Extent) == source.Extent, "Held input object/extent changed.");
                 SameObjectSnapshot = origin || source.Path != source.Origin && ReplayStorage.Observe(source.Origin) == source.Extent;
                 Stream = new(File);
             }
-            catch { File.Dispose(); closed++; throw; }
+            catch { File.Dispose(); s_closed++; throw; }
         }
-        public void Dispose() { if (disposed) return; disposed = true; var handle = File.SafeFileHandle; File.Dispose(); Require(handle.IsClosed, "Reader handle closure uncertain."); closed++; }
+        public void Dispose() { if (_disposed) { return; } _disposed = true; var handle = File.SafeFileHandle; File.Dispose(); Require(handle.IsClosed, "Reader handle closure uncertain."); s_closed++; }
     }
     sealed class Acquisition(Borrow borrow, ReplayTransportIndex parsed, bool hit, double lookupMs, double parseMs, long readBytes) : IDisposable
     {
@@ -140,22 +143,35 @@ internal static class ReplayPacketMetadataReusePrototype
                 (n, context) =>
                 {
                     context.Check(); long at = Stopwatch.GetTimestamp(); Borrow borrow = null;
-                    if (leases[n].SameObjectSnapshot) borrow = cache.Find(Identity(sources[n])); else cache.CopyMiss();
+                    if (leases[n].SameObjectSnapshot)
+                    {
+                        borrow = cache.Find(Identity(sources[n]));
+                    }
+                    else
+                    {
+                        cache.CopyMiss();
+                    }
                     double lookup = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
-                    if (borrow != null) return new Acquisition(borrow, null, true, lookup, 0, 0);
+                    if (borrow != null)
+                    {
+                        return new Acquisition(borrow, null, true, lookup, 0, 0);
+                    }
                     // Actual parser miss; cancellable I/O through this worker's token.
                     using var access = new CancelRead(leases[n].Stream, context.Cancellation);
                     at = Stopwatch.GetTimestamp(); long bytesBefore = leases[n].Stream.Bytes;
                     var index = ReplayTransportReader.Read(access, leases[n].Stream.Length, 60, true, context.Check);
                     Require(index.Sha256 == sources[n].Sha256, "Miss bytes differ from admitted source.");
-                    if (leases[n].SameObjectSnapshot) cache.Add(Identity(sources[n]), index);
+                    if (leases[n].SameObjectSnapshot)
+                    {
+                        cache.Add(Identity(sources[n]), index);
+                    }
                     return new Acquisition(null, index, false, lookup, Stopwatch.GetElapsedTime(at).TotalMilliseconds, leases[n].Stream.Bytes - bytesBefore);
                 }, a => 8192 + a.Index.Pictures.Count * 640L + a.Index.Audio.Count * 256L + a.Index.Timing.Count * 128L + (a.Index.AudioFrames?.Count ?? 0) * 256L,
                 (a, pump) => { pump(); acquired[ordinal++] = Clone(a.Index); perSource.Add(a.Cost); }, Guard, work, TimeSpan.FromSeconds(30), acquisitionLife);
             Require(acquisitionLife.Started && acquisitionLife.Joined && work.Joined && ordinal == sources.Length, "Metadata acquisition did not honestly drain.");
             return (acquired, new { work, perSource }, held);
         }
-        catch { foreach (var b in held) b.Dispose(); throw; }
+        catch { foreach (var b in held) { b.Dispose(); } throw; }
     }
     sealed class CancelRead(Counted stream, CancellationToken token) : Stream
     {
@@ -170,7 +186,10 @@ internal static class ReplayPacketMetadataReusePrototype
         indices.Select(x => new { x.Bytes, x.Sha256, x.Pictures, x.Audio, x.Timing, Sps = Convert.ToHexString(x.Sps.Span), Pps = Convert.ToHexString(x.Pps.Span), x.AudioFrames }))));
     static object FreshFallback(Source[] sources, Lease[] leases)
     {
-        foreach (var l in leases) l.Stream.Position = 0;
+        foreach (var l in leases)
+        {
+            l.Stream.Position = 0;
+        }
         var timing = new ReplayTransportBatchTiming(); var lifetime = new ReplayWorkerLifetime(); bool unsupported = false;
         try
         {
@@ -208,7 +227,7 @@ internal static class ReplayPacketMetadataReusePrototype
             Require(life.Started && life.Joined && timing.Joined && ordinal == leases.Length, "Packet readers escaped.");
             return (Convert.ToHexString(digest.GetHashAndReset()), new { work = timing, extraction = workers.Select(w => w.Extraction).ToArray() }, workers.Sum(w => w.PeakWorkspaceBytes));
         }
-        finally { foreach (var worker in workers) worker.Dispose(); }
+        finally { foreach (var worker in workers) { worker.Dispose(); } }
     }
     [StructLayout(LayoutKind.Sequential)] struct Io { public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes; }
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessIoCounters(IntPtr process, out Io io);
@@ -218,7 +237,7 @@ internal static class ReplayPacketMetadataReusePrototype
         bool success = CreateHardLink(destination, source, IntPtr.Zero);
         int error = success ? 0 : Marshal.GetLastPInvokeError(); // First call after failure; save before any context query.
         string message = success ? "Success" : new Win32Exception(error).Message;
-        string log = Path.Combine(diagnosticsRoot, "hardlink-attempts.jsonl");
+        string log = Path.Combine(s_diagnosticsRoot, "hardlink-attempts.jsonl");
         File.AppendAllText(log, JsonSerializer.Serialize(new { kind = "native-return", success, error, message,
             source = Path.GetFullPath(source), destination = Path.GetFullPath(destination) }) + Environment.NewLine);
         try
@@ -234,7 +253,10 @@ internal static class ReplayPacketMetadataReusePrototype
         File.AppendAllText(log, JsonSerializer.Serialize(context) + Environment.NewLine);
         }
         catch (Exception contextError) { File.AppendAllText(log, JsonSerializer.Serialize(new { kind = "context-error", error, contextError.Message }) + Environment.NewLine); }
-        if (!success) throw new IOException($"CreateHardLink failed: Win32 {error} ({message}); source={source}; destination={destination}", new Win32Exception(error));
+        if (!success)
+        {
+            throw new IOException($"CreateHardLink failed: Win32 {error} ({message}); source={source}; destination={destination}", new Win32Exception(error));
+        }
     }
     sealed record Point(long Qpc, double CpuSeconds, long Allocated, int G0, int G1, int G2, long Managed, long Working, long Private, long LifetimePeakWorking, int Handles, Io Io);
     static Point Mark()
@@ -256,13 +278,19 @@ internal static class ReplayPacketMetadataReusePrototype
             foreach (var s in sources) { Guard(); leases.Add(new(s, true)); }
             var indices = ReplayTransportBatchIndex.Read(leases.Select(l => new ReplayTransportSource(l.Stream, l.Stream.Length)).ToArray(), 60, true, 4,
                 () => { Guard(); injected?.Invoke(); }, timing, true, TimeSpan.FromSeconds(30));
-            for (int n = 0; n < sources.Length; n++) Require(indices[n].Sha256 == sources[n].Sha256, "Build bytes differ from admitted source.");
+            for (int n = 0; n < sources.Length; n++)
+            {
+                Require(indices[n].Sha256 == sources[n].Sha256, "Build bytes differ from admitted source.");
+            }
             // Atomic at this diagnostic's builder boundary: nothing is published if parsing/cancellation failed.
-            for (int n = 0; n < sources.Length; n++) cache.Add(Identity(sources[n]), indices[n]);
+            for (int n = 0; n < sources.Length; n++)
+            {
+                cache.Add(Identity(sources[n]), indices[n]);
+            }
         }
         catch (Exception ex) { failure = ex.ToString(); throw; }
         finally { foreach (var l in leases) { bytes += l.Stream.Bytes; l.Dispose(); }
-            attempts.Add(new { kind = "build", inputs = sources.Length, failure, cost = Delta(before, Mark()), sourceReadBytes = bytes, timing, opened, closed }); }
+            s_attempts.Add(new { kind = "build", inputs = sources.Length, failure, cost = Delta(before, Mark()), sourceReadBytes = bytes, timing, opened = s_opened, closed = s_closed }); }
         return new { phase = "metadata-build", cost = Delta(before, Mark()), sourceReadBytes = bytes, timing, entries = cache.Count, cache.Allowance };
     }
     static object Request(string label, Source[] sources, Cache cache, bool hits, bool omitLast = false)
@@ -278,12 +306,15 @@ internal static class ReplayPacketMetadataReusePrototype
                 var acquired = Acquire(sources, leases.ToArray(), cache, hits); acquisition = acquired.Timing;
                 try
                 {
-                    for (int n = 0; n < sources.Length; n++) Require(acquired.Indices[n].Sha256 == sources[n].Sha256, "Acquired metadata differs from admitted source.");
+                    for (int n = 0; n < sources.Length; n++)
+                    {
+                        Require(acquired.Indices[n].Sha256 == sources[n].Sha256, "Acquired metadata differs from admitted source.");
+                    }
                     canonical = Canonical(acquired.Indices); acquireMs = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
                     at = Stopwatch.GetTimestamp(); var result = Extract(leases.ToArray(), acquired.Indices, omitLast);
                     payload = result.Digest; extraction = new { result.Timing, peakSumWorkspaceBytes = result.Capacity }; extractMs = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
                 }
-                finally { foreach (var b in acquired.Borrows) b.Dispose(); }
+                finally { foreach (var b in acquired.Borrows) { b.Dispose(); } }
             }
             catch (NotSupportedException)
             {
@@ -295,14 +326,14 @@ internal static class ReplayPacketMetadataReusePrototype
         {
             var at = Stopwatch.GetTimestamp(); foreach (var l in leases) { bytes += l.Stream.Bytes; l.Dispose(); }
             cleanupMs = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
-            Require(cache.Outstanding == 0 && opened == closed, "Request references/readers remain owned.");
-            attempts.Add(new { kind = label, failure, fallback, cost = Delta(before, Mark()), sourceReadBytes = bytes, acquisition, extraction, canonical, payload, opened, closed });
+            Require(cache.Outstanding == 0 && s_opened == s_closed, "Request references/readers remain owned.");
+            s_attempts.Add(new { kind = label, failure, fallback, cost = Delta(before, Mark()), sourceReadBytes = bytes, acquisition, extraction, canonical, payload, opened = s_opened, closed = s_closed });
         }
         return new { phase = label, fallback, cost = Delta(before, Mark()), acquisitionMs = acquireMs, extractionMs = extractMs, cleanupMs,
-            sourceReadBytes = bytes, hits = cache.Hits - hit0, misses = cache.Misses - miss0, canonical, payload, acquisition, extraction, opened, closed };
+            sourceReadBytes = bytes, hits = cache.Hits - hit0, misses = cache.Misses - miss0, canonical, payload, acquisition, extraction, opened = s_opened, closed = s_closed };
     }
     static Exception Fail(Action action)
-    { try { action(); } catch (Exception ex) { attempts.Add(new { kind = "expected-negative", type = ex.GetType().Name, ex.Message }); return ex; } throw new IOException("Expected negative control did not fail."); }
+    { try { action(); } catch (Exception ex) { s_attempts.Add(new { kind = "expected-negative", type = ex.GetType().Name, ex.Message }); return ex; } throw new IOException("Expected negative control did not fail."); }
     static Source Tiny(string path, byte[] bytes, string session = "tiny")
     { File.WriteAllBytes(path, bytes); string snapshot = path + ".snapshot"; LinkOrThrow(snapshot, path);
         return new(snapshot, path, session, Convert.ToHexString(SHA256.HashData(bytes)), ReplayStorage.Observe(path)); }
@@ -317,46 +348,52 @@ internal static class ReplayPacketMetadataReusePrototype
             using var second = cache.Find(Identity(s)); Require(!borrow.Index.Sps.Span.SequenceEqual(second.Index.Sps.Span), "Cache SPS aliases request backing.");
             Require(second.Index.Pictures is not ReplayTransportPicture[], "Request collection still exposes mutable array.");
         }
-        controls.Add("deep-owned metadata and mutation-isolated request clone");
+        s_controls.Add("deep-owned metadata and mutation-isolated request clone");
         Require(cache.Find(Identity(s) with { Session = "other-session" }) == null && cache.Find(Identity(s) with { Policy = "other-parser-clock" }) == null,
-            "Session/parser policy key crossed."); controls.Add("session and codec/clock/parser-policy mismatch cannot hit");
+            "Session/parser policy key crossed."); s_controls.Add("session and codec/clock/parser-policy mismatch cannot hit");
         byte[] changed = good.ToArray(); changed[^1] ^= 1; File.WriteAllBytes(s.Path, changed);
         Require(Fail(() => Request("changed-byte-hit", [s], cache, true)) is IOException, "Changed-byte hit accepted.");
-        controls.Add("same-object/same-size changed bytes rejected by fresh extraction hash"); cache.Retire();
+        s_controls.Add("same-object/same-size changed bytes rejected by fresh extraction hash"); cache.Retire();
         var replace = Fresh("replacement.ts", good); cache = new(); Build([replace], cache);
         File.Move(Fresh("new-object.ts", good).Path, replace.Path, true); var replaced = replace with { Extent = ReplayStorage.Observe(replace.Path) };
         Require(replaced.Extent.Identity != replace.Extent.Identity, "Replacement object did not change.");
         Request("replacement-miss", [replaced], cache, true); Require(cache.Misses == 1, "Same-size replacement incorrectly hit."); cache.Retire();
-        controls.Add("same-size native object replacement takes fresh parse miss");
+        s_controls.Add("same-size native object replacement takes fresh parse miss");
         var copied = Fresh("copy.ts", good); cache = new(); Build([copied], cache);
         File.Delete(copied.Path); File.Copy(copied.Origin, copied.Path); copied = copied with { Extent = ReplayStorage.Observe(copied.Path) };
         Request("copy-miss-1", [copied], cache, true); Request("copy-miss-2", [copied], cache, true);
         Require(cache.Hits == 0 && cache.Misses == 2 && cache.Count == 1, "Copy incorrectly became eligible for reuse."); cache.Retire();
-        controls.Add("copies freshly parse on every request and never populate a reusable snapshot entry");
+        s_controls.Add("copies freshly parse on every request and never populate a reusable snapshot entry");
         var omit = Fresh("omitted.ts", good); cache = new(); Build([omit], cache); File.WriteAllBytes(omit.Path, changed);
         Require(Fail(() => Request("omitted-corrupt", [omit], cache, true, true)) is IOException, "Omitted-input corruption accepted."); cache.Retire();
-        controls.Add("omitted-output input still fully rehashed and corruption rejected");
+        s_controls.Add("omitted-output input still fully rehashed and corruption rejected");
         var unsupported = Fresh("unsupported.ts", ReplayTransportChecks.Fixture(videoGap: true)); var okay = Fresh("fallback-peer.ts", good);
         cache = new(); Build([okay], cache);
         foreach (bool corrupt in new[] { false, true })
         {
             if (corrupt) { changed = good.ToArray(); changed[0] = 0; File.WriteAllBytes(okay.Path, changed); }
-            if (corrupt) Require(Fail(() => Request("unsupported-corrupt-peer", [unsupported, okay], cache, true)) is IOException,
+            if (corrupt)
+            {
+                Require(Fail(() => Request("unsupported-corrupt-peer", [unsupported, okay], cache, true)) is IOException,
                 "Unsupported result hid source corruption.");
-            else Require(JsonSerializer.SerializeToElement(Request("unsupported-fresh-fallback", [unsupported, okay], cache, true), Json)
+            }
+            else
+            {
+                Require(JsonSerializer.SerializeToElement(Request("unsupported-fresh-fallback", [unsupported, okay], cache, true), s_json)
                 .GetProperty("fallback").GetBoolean(), "Unsupported cache miss did not retain fresh fallback.");
+            }
         }
         cache.Retire();
-        controls.Add("fresh unsupported fallback parses all inputs; corruption wins before fallback; full bytes verified");
+        s_controls.Add("fresh unsupported fallback parses all inputs; corruption wins before fallback; full bytes verified");
         var cancel = Fresh("cancel.ts", good); cache = new(); int checks = 0;
-        Require(Fail(() => Build([cancel], cache, () => { if (++checks == 2) throw new OperationCanceledException("Injected builder cancellation."); })) is OperationCanceledException
-            && cache.Count == 0 && opened == closed, "Canceled builder published metadata or escaped a reader."); cache.Retire();
-        controls.Add("builder cancellation drains readers, closes handles and publishes no entry");
+        Require(Fail(() => Build([cancel], cache, () => { if (++checks == 2) { throw new OperationCanceledException("Injected builder cancellation."); } })) is OperationCanceledException
+            && cache.Count == 0 && s_opened == s_closed, "Canceled builder published metadata or escaped a reader."); cache.Retire();
+        s_controls.Add("builder cancellation drains readers, closes handles and publishes no entry");
         var prune = Fresh("prune.ts", good); cache = new(); Build([prune], cache); var held = cache.Find(Identity(prune));
         File.Delete(prune.Origin); File.Delete(prune.Path); cache.Evict(Identity(prune)); Require(cache.Count == 0 && cache.Outstanding == 1, "Eviction forged reference release.");
         cache.Retire(); Require(Fail(() => cache.Find(Identity(prune))) is IOException && cache.Outstanding == 1, "Retirement admitted borrow or hid live reference.");
-        held.Dispose(); held.Dispose(); Require(cache.Outstanding == 0 && cache.Allowance == 0 && opened == closed, "Metadata owner did not release.");
-        controls.Add("pruning unblocked after build; eviction/retirement deny borrows and preserve outstanding reference until release");
+        held.Dispose(); held.Dispose(); Require(cache.Outstanding == 0 && cache.Allowance == 0 && s_opened == s_closed, "Metadata owner did not release.");
+        s_controls.Add("pruning unblocked after build; eviction/retirement deny borrows and preserve outstanding reference until release");
     }
     internal static int Run(string planPath, string expectedHash)
     {
@@ -365,22 +402,25 @@ internal static class ReplayPacketMetadataReusePrototype
         using var doc = JsonDocument.Parse(planBytes); var plan = doc.RootElement;
         Require(plan.GetProperty("kind").GetString() == "packet-metadata-reuse-file-only-v1", "Wrong diagnostic route.");
         Require(Environment.Version.ToString() == plan.GetProperty("runtimeVersion").GetString(), "Resolved runtime changed.");
-        foreach (var f in plan.GetProperty("files").EnumerateObject()) Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f.Name))) == f.Value.GetString(), "Changed helper/runtime/source identity: " + f.Name);
-        string output = plan.GetProperty("output").GetString(); Require(!Directory.Exists(output), "Preserve prior observation."); Directory.CreateDirectory(output); diagnosticsRoot = output;
-        var sources = plan.GetProperty("sources").Deserialize<Source[]>(Json); Require(sources.Length == 301 && sources.Sum(s => s.Extent.Length) <= 1000000000, "Cohort bound.");
-        policy = plan.GetProperty("policy").GetString(); maximumMemory = plan.GetProperty("bounds").GetProperty("child_memory_bytes").GetInt64(); whole = Stopwatch.StartNew();
+        foreach (var f in plan.GetProperty("files").EnumerateObject())
+        {
+            Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f.Name))) == f.Value.GetString(), "Changed helper/runtime/source identity: " + f.Name);
+        }
+        string output = plan.GetProperty("output").GetString(); Require(!Directory.Exists(output), "Preserve prior observation."); Directory.CreateDirectory(output); s_diagnosticsRoot = output;
+        var sources = plan.GetProperty("sources").Deserialize<Source[]>(s_json); Require(sources.Length == 301 && sources.Sum(s => s.Extent.Length) <= 1000000000, "Cohort bound.");
+        s_policy = plan.GetProperty("policy").GetString(); s_maximumMemory = plan.GetProperty("bounds").GetProperty("child_memory_bytes").GetInt64(); s_whole = Stopwatch.StartNew();
         var cache = new Cache(); string error = null; object retirement = null; long heap0 = GC.GetTotalMemory(true), heapBuilt = 0, heapReleased = 0;
         try
         {
             Adversarial(Path.Combine(output, "tiny"));
             heap0 = GC.GetTotalMemory(true);
-            observations.Add(Build(sources[..^1], cache)); heapBuilt = GC.GetTotalMemory(true);
+            s_observations.Add(Build(sources[..^1], cache)); heapBuilt = GC.GetTotalMemory(true);
             foreach (var (label, hit) in new[] { ("control-1", false), ("hit-1-newest-miss", true), ("hit-2", true), ("control-2", false) })
             {
-                var row = Request(label, sources, cache, hit); observations.Add(row);
-                File.WriteAllText(Path.Combine(output, label + ".json"), JsonSerializer.Serialize(row, Json));
+                var row = Request(label, sources, cache, hit); s_observations.Add(row);
+                File.WriteAllText(Path.Combine(output, label + ".json"), JsonSerializer.Serialize(row, s_json));
             }
-            var rows = observations.Skip(1).Select(o => JsonSerializer.SerializeToElement(o, Json)).ToArray();
+            var rows = s_observations.Skip(1).Select(o => JsonSerializer.SerializeToElement(o, s_json)).ToArray();
             Require(rows.All(r => r.GetProperty("canonical").GetString() == rows[0].GetProperty("canonical").GetString()
                 && r.GetProperty("payload").GetString() == rows[0].GetProperty("payload").GetString()), "Source metadata or extracted payload mismatch.");
             Require(rows[1].GetProperty("hits").GetInt32() == 300 && rows[1].GetProperty("misses").GetInt32() == 1
@@ -391,11 +431,14 @@ internal static class ReplayPacketMetadataReusePrototype
         {
             var before = Mark(); int entries = cache.Count; long allowance = cache.Allowance; cache.Retire(); heapReleased = GC.GetTotalMemory(true);
             retirement = new { cost = Delta(before, Mark()), entriesBefore = entries, allowanceBefore = allowance, cache.Outstanding, cache.Allowance, entriesAfter = cache.Count };
-            if (opened != closed || cache.Outstanding != 0) error ??= "Reader/reference closure uncertain.";
+            if (s_opened != s_closed || cache.Outstanding != 0)
+            {
+                error ??= "Reader/reference closure uncertain.";
+            }
             File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(new { expectedHash, status = error == null ? "passed" : "failed", error,
-                controls, observations, attempts, retirement, opened, closed, seconds = whole.Elapsed.TotalSeconds, processThroughReport = Delta(processEntry, Mark()), heap0, heapBuilt, heapReleased,
+                controls = s_controls, observations = s_observations, attempts = s_attempts, retirement, opened = s_opened, closed = s_closed, seconds = s_whole.Elapsed.TotalSeconds, processThroughReport = Delta(processEntry, Mark()), heap0, heapBuilt, heapReleased,
                 heapMeaning = "Forced-GC process managed-heap bookends; includes pool/runtime noise, not exact cache graph size; forced collections outside requests.",
-                pipeline = "Real bounded packet preparation used in every request. Cache acquisition is not shipping IndexBatch eligibility. No final mux/publication/Saved measured." }, Json));
+                pipeline = "Real bounded packet preparation used in every request. Cache acquisition is not shipping IndexBatch eligibility. No final mux/publication/Saved measured." }, s_json));
         }
         Console.WriteLine(error == null ? "Passed finite metadata-reuse diagnostic." : error); return error == null ? 0 : 1;
     }
@@ -405,9 +448,12 @@ internal static class ReplayPacketMetadataReusePrototype
         using var doc = JsonDocument.Parse(bytes); var plan = doc.RootElement;
         Require(plan.GetProperty("kind").GetString() == "packet-metadata-hardlink-setup-v1", "Wrong setup route.");
         Require(Environment.Version.ToString() == plan.GetProperty("runtimeVersion").GetString(), "Resolved setup runtime changed.");
-        foreach (var f in plan.GetProperty("files").EnumerateObject()) Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f.Name))) == f.Value.GetString(), "Changed setup identity: " + f.Name);
+        foreach (var f in plan.GetProperty("files").EnumerateObject())
+        {
+            Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f.Name))) == f.Value.GetString(), "Changed setup identity: " + f.Name);
+        }
         string output = plan.GetProperty("output").GetString(); Require(!Directory.Exists(output), "Preserve setup attempt.");
-        Directory.CreateDirectory(output); diagnosticsRoot = output; var at = Stopwatch.GetTimestamp(); string failure = null; bool sameObject = false, removed = false;
+        Directory.CreateDirectory(output); s_diagnosticsRoot = output; var at = Stopwatch.GetTimestamp(); string failure = null; bool sameObject = false, removed = false;
         try
         {
             var source = Tiny(Path.Combine(output, "changed.ts"), ReplayTransportChecks.Fixture());
@@ -415,11 +461,11 @@ internal static class ReplayPacketMetadataReusePrototype
             Require(sameObject, "Tiny hardlink did not preserve native object/extent.");
             using (var lease = new Lease(source, false)) Require(lease.SameObjectSnapshot, "Tiny protected snapshot eligibility failed.");
             File.Delete(source.Path); File.Delete(source.Origin); removed = !File.Exists(source.Path) && !File.Exists(source.Origin);
-            Require(removed && opened == closed, "Tiny setup cleanup/closure uncertain.");
+            Require(removed && s_opened == s_closed, "Tiny setup cleanup/closure uncertain.");
         }
         catch (Exception ex) { failure = ex.ToString(); }
         File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(new { kind = "setup-only", expectedHash, failure, sameObject, removed,
-            opened, closed, milliseconds = Stopwatch.GetElapsedTime(at).TotalMilliseconds, noRetainedInputs = true }, Json));
+            opened = s_opened, closed = s_closed, milliseconds = Stopwatch.GetElapsedTime(at).TotalMilliseconds, noRetainedInputs = true }, s_json));
         Console.WriteLine(failure ?? "Passed setup-only native hardlink/identity/lease/cleanup check."); return failure == null ? 0 : 1;
     }
 }

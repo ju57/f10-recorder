@@ -147,7 +147,7 @@ internal static partial class ReplayCalibrationRun
             wrong.PlaybackEndpointId = endpoint.Id;
             // Off bypasses CandidateForChecks. Query this private test catalog
             // directly so a measured account-level Off profile cannot affect it.
-            if (namedOnly) controls.Check("recovery-rejects-off", receipts.Read(VideoCell).Model == null);
+            if (namedOnly) controls.Check("recovery-rejects-off", receipts.Read(s_videoCell).Model == null);
             wrong.ReplayMinutes = 5;
             controls.Reject("private-duration-unavailable", () => guard.RequireAdmission(cache, settings.OutputDirectory, wrong));
             guard.RequireAdmission(cache, settings.OutputDirectory, settings);

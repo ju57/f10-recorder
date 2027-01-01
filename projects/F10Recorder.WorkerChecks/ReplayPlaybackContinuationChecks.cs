@@ -32,7 +32,10 @@ internal static partial class ReplayCalibrationRun
         Reject("incomplete", () => ledger.Close("T02"));
         ledger.Admit("fixture:T02");
         ledger.Admit("capture:T02");
-        for (int i = 0; i < 3; i++) ledger.Admit("export:T02");
+        for (int i = 0; i < 3; i++)
+        {
+            ledger.Admit("export:T02");
+        }
         Reject("extra-export", () => ledger.Admit("export:T02"));
         using (var root = PilotStorageObservation.Create(p.Root))
         {
@@ -61,7 +64,7 @@ internal static partial class ReplayCalibrationRun
             ReplayCalibrationCatalogChecks.ControlledHostFacts.Identity, ReplayStorage.ObserveCapacity(scratch), p.SystemVolume);
         Console.WriteLine("Verified retained T01 and T02 admission. Rejected " + string.Join(", ", cases));
         return RunContinuation(c with { Schedule = controlled }, sha, prior, wall,
-            ReplayCalibrationCatalogChecks.PlaybackFixture(scratch, VideoCell));
+            ReplayCalibrationCatalogChecks.PlaybackFixture(scratch, s_videoCell));
     }
 
     static PlaybackOutput SimulatedOutput(ReplayPlaybackReceipt receipt, int index, bool exact)
@@ -82,7 +85,10 @@ internal static partial class ReplayCalibrationRun
         void Admit(string role) => AdmitNativeChild(role + ":" + label);
         sampler.BeginActive();
         Admit("fixture");
-        if (context.DualMicrophone != null) SimulateDualInput(cell, context.DualMicrophone);
+        if (context.DualMicrophone != null)
+        {
+            SimulateDualInput(cell, context.DualMicrophone);
+        }
         Admit("capture");
         var inputs = new List<ReplayOutputInput>();
         for (int n = 0; n < 60; n++)

@@ -139,7 +139,7 @@ internal static partial class ReplayCalibrationRun
         }
         Reject(() => CheckStereoBinding(c with { Endpoint = c.Endpoint with { Id = "" } }, c));
         Reject(() => CheckStereoBinding(c with { Schedule = p with { Helper = "" } }, c));
-        Reject(() => CheckStereoBinding(c with { Schedule = p with { Key = VideoCell } }, c));
+        Reject(() => CheckStereoBinding(c with { Schedule = p with { Key = s_videoCell } }, c));
         Reject(() => CheckRehearsalPath(p, p.Root));
         Reject(() => RequireNamedMix(""));
         JsonElement Admission(bool synthetic) => JsonSerializer.SerializeToElement(new { planHash = sha, synthetic, c }, Json);
