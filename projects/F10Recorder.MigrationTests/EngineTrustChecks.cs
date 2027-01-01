@@ -21,7 +21,13 @@ namespace F10Recorder;
 // desktop/audio acquisition, input injection, network or startup registration.
 internal static class EngineTrustChecks
 {
-    static void Require(bool value, string message) { if (!value) throw new Exception(message); }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new Exception(message);
+        }
+    }
     internal static int Run(string data, string workerExecutable, string package)
     {
         var report = new Dictionary<string, object>();
@@ -37,7 +43,10 @@ internal static class EngineTrustChecks
         void Launch()
         {
             var info = new ProcessStartInfo(workerExecutable) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string arg in new[] { "--engine-trust-worker", profile, package, "--engine-root", managed, "--ownership-root", Path.Combine(data, "ownership") }) info.ArgumentList.Add(arg);
+            foreach (string arg in new[] { "--engine-trust-worker", profile, package, "--engine-root", managed, "--ownership-root", Path.Combine(data, "ownership") })
+            {
+                info.ArgumentList.Add(arg);
+            }
             worker = Process.Start(info) ?? throw new IOException("Trust worker did not start.");
         }
         async Task<WorkerStatus> Until(Func<WorkerStatus, bool> predicate, string reason)
@@ -47,9 +56,15 @@ internal static class EngineTrustChecks
             {
                 var reply = await Call(); Require(reply.Error == null, reply.Error);
                 var status = reply.Status;
-                if (status.Metrics?.CaptureProcessId > 0) ownedCaptureIds.Add(status.Metrics.CaptureProcessId);
+                if (status.Metrics?.CaptureProcessId > 0)
+                {
+                    ownedCaptureIds.Add(status.Metrics.CaptureProcessId);
+                }
                 client?.Update(status);
-                if (predicate(status)) return status;
+                if (predicate(status))
+                {
+                    return status;
+                }
                 await Task.Delay(100);
             }
             throw new TimeoutException(reason);
@@ -64,8 +79,14 @@ internal static class EngineTrustChecks
             void Prepare(Control control)
             {
                 control.ApplyStyling(); control.ApplyTemplate();
-                if (control is ContentPresenter presenter) presenter.UpdateChild();
-                foreach (var child in control.GetVisualChildren().OfType<Control>()) Prepare(child);
+                if (control is ContentPresenter presenter)
+                {
+                    presenter.UpdateChild();
+                }
+                foreach (var child in control.GetVisualChildren().OfType<Control>())
+                {
+                    Prepare(child);
+                }
             }
             Prepare(root);
             root.Measure(new Size(980, 850)); root.Arrange(new Rect(0, 0, 980, 850));
@@ -153,9 +174,18 @@ internal static class EngineTrustChecks
                 var delayedPanel = new SettingsPanel(delayedClient); delayedClient.Changed += delayedPanel.UpdateState;
                 var checking = delayedPanel.ProbeAsync();
                 var changed = Copy(before); changed.Revision++;
-                if (transition == "worker") changed.Instance = "replacement-" + transition;
-                else if (transition == "generation") changed.EngineCapabilityContext += "-new";
-                else changed.Phase = transition == "reconnecting" ? CapturePhase.Reconnecting : CapturePhase.Recovering;
+                if (transition == "worker")
+                {
+                    changed.Instance = "replacement-" + transition;
+                }
+                else if (transition == "generation")
+                {
+                    changed.EngineCapabilityContext += "-new";
+                }
+                else
+                {
+                    changed.Phase = transition == "reconnecting" ? CapturePhase.Reconnecting : CapturePhase.Recovering;
+                }
                 delayedClient.Update(changed);
                 if (transition is "reconnecting" or "recovering") { var restored = Copy(changed); restored.Revision++; restored.Phase = CapturePhase.Paused; delayedClient.Update(restored); }
                 string currentContext = delayedClient.EngineCapabilityContext;

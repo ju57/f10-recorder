@@ -32,7 +32,9 @@ internal static class MicrophonePanelDriver
         {
             if (reply != null || request.Command != "microphone" ||
                 request.Microphone != new MicrophoneCommand(before.Microphone.Revision, action))
+            {
                 throw new InvalidDataException("Unexpected Audio command.");
+            }
             // The controller is synchronous on this STA. The private pipe
             // completes independently of Avalonia's dispatcher.
             reply = call(request);
@@ -44,17 +46,23 @@ internal static class MicrophonePanelDriver
         panel.SelectPage(1);
         client.Changed += panel.UpdateState;
         if (action == MicrophoneAction.Disable)
+        {
             client.SetMicrophoneAsync(new(before.Microphone.Revision, action)).GetAwaiter().GetResult();
+        }
         else
         {
             var button = panel.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "MicrophoneAction");
             if (!button.IsEffectivelyEnabled || AutomationProperties.GetName(button) != action + " microphone")
+            {
                 throw new InvalidDataException("Wrong Audio control for " + action);
+            }
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         if (reply?.Status == null || reply.Error != null || !string.IsNullOrEmpty(panel.Error) ||
             client.Microphone != reply.Status.Microphone)
+        {
             throw new InvalidDataException("Unconfirmed Audio control. " + panel.Error);
+        }
         return reply.Status;
     }
 }

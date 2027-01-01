@@ -28,7 +28,10 @@ internal static class StorageControlsChecks
     {
         Directory.CreateDirectory(data);
         string profilePath = Path.Combine(data, "profile");
-        if (Directory.Exists(profilePath) || File.Exists(Path.Combine(data, "verification.json"))) throw new IOException("Storage checks require a fresh evidence directory.");
+        if (Directory.Exists(profilePath) || File.Exists(Path.Combine(data, "verification.json")))
+        {
+            throw new IOException("Storage checks require a fresh evidence directory.");
+        }
         Directory.CreateDirectory(profilePath);
         string settingsPath = Path.Combine(profilePath, "settings.json"), statePath = Path.Combine(profilePath, "worker-state.json");
         var original = new Settings { SystemAudio = false, DisplayIndex = 0, ReplayCacheBudgetBytes = 12_345_678_901,
@@ -40,7 +43,10 @@ internal static class StorageControlsChecks
         File.WriteAllText(statePath, "{\"SchemaVersion\":1,\"Paused\":true,\"UserStopped\":true,\"ActivationRequired\":true,\"UnrelatedState\":0}");
         string oldRoot = Path.Combine(profilePath, "buffer"); Directory.CreateDirectory(oldRoot);
         string retained = Path.Combine(oldRoot, "retained.bin"), saved = Path.Combine(data, "existing.mp4"), picture = Path.Combine(data, "existing.png");
-        foreach (string file in new[] { retained, saved, picture }) File.WriteAllText(file, "Preserved sentinel; not playable media: " + Path.GetFileName(file));
+        foreach (string file in new[] { retained, saved, picture })
+        {
+            File.WriteAllText(file, "Preserved sentinel; not playable media: " + Path.GetFileName(file));
+        }
         File.WriteAllBytes(retained, new byte[8192]);
         var sentinelHashes = new[] { retained, saved, picture }.ToDictionary(p => p, Hash);
         string originalSettings = Hash(settingsPath), originalState = Hash(statePath);
@@ -58,7 +64,10 @@ internal static class StorageControlsChecks
             if (workerExecutable != null)
             {
                 var launch = new ProcessStartInfo(workerExecutable) { UseShellExecute = false, CreateNoWindow = true };
-                foreach (string arg in new[] { "--profile-correction-worker", profilePath, "--ownership-root", Path.Combine(data, "ownership"), "--engine-root", engineRoot }) launch.ArgumentList.Add(arg);
+                foreach (string arg in new[] { "--profile-correction-worker", profilePath, "--ownership-root", Path.Combine(data, "ownership"), "--engine-root", engineRoot })
+                {
+                    launch.ArgumentList.Add(arg);
+                }
                 worker = Process.Start(launch) ?? throw new IOException("Paused test worker did not start.");
                 report["workerPid"] = worker.Id;
             }
@@ -70,8 +79,14 @@ internal static class StorageControlsChecks
                 commands++; Require(request.Command == "apply", "Storage editing attempted a non-Apply command.");
                 // Opaque cache history belongs to the worker, not a client draft.
                 request.Settings.AdditionalPreferences["F10.ReplayCacheRoots.v1"] = JsonSerializer.SerializeToElement(123);
-                if (reject) return Task.FromResult(new WorkerReply { Status = Current(), Error = "Controlled storage rejection; retained footage exceeds the budget." });
-                if (worker != null) return Task.FromResult(Call(request));
+                if (reject)
+                {
+                    return Task.FromResult(new WorkerReply { Status = Current(), Error = "Controlled storage rejection; retained footage exceeds the budget." });
+                }
+                if (worker != null)
+                {
+                    return Task.FromResult(Call(request));
+                }
                 string error = null;
                 try
                 {
@@ -254,12 +269,21 @@ internal static class StorageControlsChecks
                     void Prepare(Control control)
                     {
                         control.ApplyStyling(); control.ApplyTemplate();
-                        if (control is ContentPresenter presenter) presenter.UpdateChild();
-                        foreach (var child in control.GetVisualChildren().OfType<Control>()) Prepare(child);
+                        if (control is ContentPresenter presenter)
+                        {
+                            presenter.UpdateChild();
+                        }
+                        foreach (var child in control.GetVisualChildren().OfType<Control>())
+                        {
+                            Prepare(child);
+                        }
                     }
                     Prepare(fixtureWindow); Prepare(storage); storage.Measure(new Size(760, 880)); storage.Arrange(new Rect(0, 0, 760, 880));
                     Require(storage.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Replay cache budget" && t.Bounds.Height > 0), "Offscreen Storage controls were not rendered.");
-                    foreach (string field in new[] { "OutputDirectory", "ScreenshotDirectory", "ReplayCacheDirectory" }) Require(Find<Button>(panel, field + "Picker").Bounds.Width == 36, "Inset picker was not laid out.");
+                    foreach (string field in new[] { "OutputDirectory", "ScreenshotDirectory", "ReplayCacheDirectory" })
+                    {
+                        Require(Find<Button>(panel, field + "Picker").Bounds.Width == 36, "Inset picker was not laid out.");
+                    }
                     using var bitmap = new RenderTargetBitmap(new PixelSize(760, 880)); bitmap.Render(storage); bitmap.Save(Path.Combine(data, "storage.png"), PngBitmapEncoderOptions.Default);
                     Require(!fixtureWindow.IsVisible, "Render fixture must never be shown."); fixtureWindow.Content = null; fixtureWindow.Close();
                     if (workerExecutable == null)
@@ -293,5 +317,11 @@ internal static class StorageControlsChecks
     static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
     static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     static T Find<T>(Control panel, string name) where T : Control => panel.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
-    static void Require(bool value, string message) { if (!value) throw new Exception(message); }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new Exception(message);
+        }
+    }
 }

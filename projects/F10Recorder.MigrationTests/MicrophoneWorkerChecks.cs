@@ -23,16 +23,31 @@ namespace F10Recorder;
 // inventory and normalized samples are supplied by the test.
 internal static class MicrophoneWorkerChecks
 {
-    static readonly MicrophoneDevice A = new("input-A", "Studio microphone", MicrophoneAccess.Available, true);
-    static readonly MicrophoneDevice B = new("input-B", A.Name, MicrophoneAccess.Available);
-    static volatile MicrophoneDevice[] devices = [A, B];
-    static void Check(bool success, string reason) { if (!success) throw new InvalidDataException(reason); }
+    static readonly MicrophoneDevice s_a = new("input-A", "Studio microphone", MicrophoneAccess.Available, true);
+    static readonly MicrophoneDevice s_b = new("input-B", s_a.Name, MicrophoneAccess.Available);
+    static volatile MicrophoneDevice[] s_devices = [s_a, s_b];
+    static void Check(bool success, string reason)
+    {
+        if (!success)
+        {
+            throw new InvalidDataException(reason);
+        }
+    }
 
     internal static int Run(string root, MicrophoneRehearsal rehearsal = null)
     {
-        if (Directory.Exists(root)) throw new IOException("Fresh worker fixture required.");
-        if (rehearsal == null) Directory.CreateDirectory(root);
-        else TrustedStorage.CreatePrivateDirectory(root);
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Fresh worker fixture required.");
+        }
+        if (rehearsal == null)
+        {
+            Directory.CreateDirectory(root);
+        }
+        else
+        {
+            TrustedStorage.CreatePrivateDirectory(root);
+        }
         string error = "Worker check timed out.";
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(rehearsal == null ? 35 : 45));
         try
@@ -41,7 +56,10 @@ internal static class MicrophoneWorkerChecks
                 .With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software] }).SetupWithoutStarting();
             Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
             Application.Current.Styles.Add(new FluentTheme()); Ui.AddStyles(Application.Current.Styles);
-            if (rehearsal == null) PersistenceChecks(root);
+            if (rehearsal == null)
+            {
+                PersistenceChecks(root);
+            }
             Dispatcher.UIThread.Post(async () =>
             {
                 try
@@ -62,7 +80,10 @@ internal static class MicrophoneWorkerChecks
             Dispatcher.UIThread.MainLoop(timeout.Token);
         }
         catch (Exception ex) { error = ex.ToString(); }
-        if (error == null) return 0;
+        if (error == null)
+        {
+            return 0;
+        }
         File.WriteAllText(Path.Combine(root, "failure.txt"), error);
         return 1;
     }
@@ -76,7 +97,7 @@ internal static class MicrophoneWorkerChecks
         const string unpaused = """{"SchemaVersion":1,"ActivationRequired":false}""";
         File.WriteAllText(settings, old);
         File.WriteAllText(state, unpaused);
-        var legacyInput = new WorkerMicrophone(() => [A]);
+        var legacyInput = new WorkerMicrophone(() => [s_a]);
         using (var host = new RecorderHost(legacy, action => action(), true, "F10.LegacyMic." + Guid.NewGuid().ToString("N"),
             syntheticSource: true, virtualInput: legacyInput))
         {
@@ -90,23 +111,23 @@ internal static class MicrophoneWorkerChecks
             RecordingProfile.Load(legacy).Status.ActivationRequired, "Microphone edits migrated a held profile.");
         var path = Directory.CreateDirectory(Path.Combine(root, "persistence")).FullName;
         var profile = RecordingProfile.Load(path);
-        new MicrophoneChoice(A.Id, A.Name, "enabled").Store(profile.Settings);
+        new MicrophoneChoice(s_a.Id, s_a.Name, "enabled").Store(profile.Settings);
         profile.Commit(profile.Settings, true, true, true);
         bool denied = true;
-        var source = new WorkerMicrophone(() => denied ? throw new UnauthorizedAccessException() : [A]);
+        var source = new WorkerMicrophone(() => denied ? throw new UnauthorizedAccessException() : [s_a]);
         var saved = "";
         source.Start(profile, c => saved = c.Mode);
         Check(source.State.Access == MicrophoneAccess.Denied && saved == "disabled", "Denied initial inventory ignored.");
         denied = false;
         source.Refresh();
         Check(!source.State.Audible, "Permission restoration enabled capture.");
-        new MicrophoneChoice(A.Id, A.Name, "disabled").Store(profile.Settings);
+        new MicrophoneChoice(s_a.Id, s_a.Name, "disabled").Store(profile.Settings);
         profile.Commit(profile.Settings, true, true, true);
         foreach (var fault in new[] { "cancel", "revoke", "write", "none" })
         {
             using var timeout = new CancellationTokenSource();
             denied = false;
-            source = new WorkerMicrophone(() => denied ? throw new UnauthorizedAccessException() : [A]);
+            source = new WorkerMicrophone(() => denied ? throw new UnauthorizedAccessException() : [s_a]);
             MicrophoneRevision opening = default;
             float[] stereo = new float[4];
             source.Start(profile, choice =>
@@ -115,9 +136,18 @@ internal static class MicrophoneWorkerChecks
                 {
                     opening = source.State.Revision;
                     source.Mix(stereo, 0, [1f, 1f], 0, opening);
-                    if (fault == "write") throw new IOException("Controlled preference failure.");
-                    if (fault == "cancel") timeout.Cancel();
-                    if (fault == "revoke") denied = true;
+                    if (fault == "write")
+                    {
+                        throw new IOException("Controlled preference failure.");
+                    }
+                    if (fault == "cancel")
+                    {
+                        timeout.Cancel();
+                    }
+                    if (fault == "revoke")
+                    {
+                        denied = true;
+                    }
                 }
                 saved = choice.Mode;
             });
@@ -141,7 +171,7 @@ internal static class MicrophoneWorkerChecks
         var config = profile.Settings;
         config.OutputDirectory = Directory.CreateDirectory(Path.Combine(path, "video")).FullName;
         config.ScreenshotDirectory = Directory.CreateDirectory(Path.Combine(path, "pictures")).FullName;
-        MicrophoneDevice[] available = [A, B];
+        MicrophoneDevice[] available = [s_a, s_b];
         var source = new WorkerMicrophone(() => available);
         source.Start(profile, c => c.Store(config));
         source.State.Choice.Store(config);
@@ -169,7 +199,7 @@ internal static class MicrophoneWorkerChecks
         {
             Check(request.Command == "apply" && request.Settings.PlaybackEndpointId == "render-A", "Missing playback default.");
             RecorderHost.PrepareMicrophoneSelection(source, config, request, RecorderHost.StageMicrophone(profile.Status), token);
-            Check(request.Settings.MicrophoneEndpointId == B.Id && request.Settings.MicrophoneMode == "disabled" &&
+            Check(request.Settings.MicrophoneEndpointId == s_b.Id && request.Settings.MicrophoneMode == "disabled" &&
                 !File.Exists(Path.Combine(path, "settings.json")), "Selection committed too soon or carried consent.");
             profile.Commit(request.Settings, true, false, true);
             config = profile.Settings;
@@ -199,7 +229,10 @@ internal static class MicrophoneWorkerChecks
         client.Update(Snapshot());
         Check(hint.Text.Contains("unavailable"), "Unowned shortcut presented as active.");
         var editor = Find<ContentControl>("ProfileEditor");
-        if (!unplug) PlaybackChecks.RenderControl(panel, (Control)editor.Content, Path.Combine(root, "shortcut.png"), 650, 610);
+        if (!unplug)
+        {
+            PlaybackChecks.RenderControl(panel, (Control)editor.Content, Path.Combine(root, "shortcut.png"), 650, 610);
+        }
         panel.SelectPage(1);
         Check(ToolTip.GetTip(button)?.ToString()?.Contains("Alt+F2") == false && button.IsEffectivelyEnabled,
             "Shortcut conflict hid the button or retained its hint.");
@@ -211,7 +244,7 @@ internal static class MicrophoneWorkerChecks
         var picker = Find<ComboBox>("MicrophoneEndpoint");
         if (!unplug)
         {
-            source.Lost(source.State.Revision, A.Id, MicrophoneAccess.Missing, "Select another input.");
+            source.Lost(source.State.Revision, s_a.Id, MicrophoneAccess.Missing, "Select another input.");
             source.Refresh();
             client.Update(Snapshot());
             Check(picker.IsEffectivelyEnabled && !Find<Button>("MicrophoneAction").IsEffectivelyEnabled,
@@ -220,7 +253,7 @@ internal static class MicrophoneWorkerChecks
         picker.SelectedIndex = 1;
         if (unplug)
         {
-            available = [A];
+            available = [s_a];
             if (playbackOff)
             {
                 audio.IsChecked = false;
@@ -230,25 +263,25 @@ internal static class MicrophoneWorkerChecks
                 Check(picker.SelectedItem.ToString().Contains("unavailable"), "Lost the pending input.");
                 var current = source.State.Revision;
                 RejectSelection("unknown-input", current, setup: true);
-                RejectSelection(B.Id, current with { Number = current.Number - 1 }, setup: true);
-                RejectSelection(B.Id, current, setup: false);
+                RejectSelection(s_b.Id, current with { Number = current.Number - 1 }, setup: true);
+                RejectSelection(s_b.Id, current, setup: false);
             }
             // Otherwise the worker discovers the unplug during Apply itself.
         }
         Check(await panel.ApplyAsync(), "Setup selection failed. " + panel.Error);
         var saved = RecordingProfile.Load(path);
-        Check(saved.Settings.MicrophoneEndpointId == B.Id && saved.Settings.PlaybackEndpointId == "render-A" &&
-            saved.Settings.MicrophoneEndpointName == B.Name && saved.Settings.SystemAudio == !playbackOff &&
+        Check(saved.Settings.MicrophoneEndpointId == s_b.Id && saved.Settings.PlaybackEndpointId == "render-A" &&
+            saved.Settings.MicrophoneEndpointName == s_b.Name && saved.Settings.SystemAudio == !playbackOff &&
             saved.Status.ActivationRequired && saved.Settings.MicrophoneMode == "disabled", "Wrong setup outcome.");
         if (unplug)
         {
             Check(source.State.Access == MicrophoneAccess.Missing, "Disconnected input reported present.");
-            available = [A, B];
+            available = [s_a, s_b];
             source.Refresh();
             Check(source.State.Access == MicrophoneAccess.Available && !source.TryAcquire(out _, out _),
                 "Reconnection enabled a newly selected microphone.");
-            available = [B];
-            RejectSelection(A.Id, source.State.Revision, setup: true);
+            available = [s_b];
+            RejectSelection(s_a.Id, source.State.Revision, setup: true);
         }
         source.Stop();
     }
@@ -263,12 +296,15 @@ internal static class MicrophoneWorkerChecks
         config.ScreenshotDirectory = Directory.CreateDirectory(Path.Combine(root, "pictures")).FullName;
         config.PlaybackEndpointId = "render-A";
         config.PlaybackEndpointName = "Studio playback";
-        if (rehearsal == null) config.AudioTracks = "separate";
+        if (rehearsal == null)
+        {
+            config.AudioTracks = "separate";
+        }
         config.AdditionalPreferences["RetainMe"] = JsonSerializer.SerializeToElement(47);
-        MicrophoneChoice.Load(fresh, devices).Store(config);
-        rehearsal?.Prepare(root, path, config, A);
+        MicrophoneChoice.Load(fresh, s_devices).Store(config);
+        rehearsal?.Prepare(root, path, config, s_a);
         fresh.Commit(config, paused: true, userStopped: true, activationRequired: true);
-        var source = new WorkerMicrophone(() => devices);
+        var source = new WorkerMicrophone(() => s_devices);
         var exit = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
@@ -325,7 +361,10 @@ internal static class MicrophoneWorkerChecks
                     "Expected " + label + ". " + panel.Error);
                 var version = client.Microphone.Revision;
                 icon.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                for (int i = 0; i < 200 && client.Microphone.Revision == version; i++) await Task.Delay(10, token);
+                for (int i = 0; i < 200 && client.Microphone.Revision == version; i++)
+                {
+                    await Task.Delay(10, token);
+                }
                 Check(client.Microphone.Revision != version && string.IsNullOrEmpty(panel.Error), "Action failed. " + panel.Error);
             }
 
@@ -346,7 +385,10 @@ internal static class MicrophoneWorkerChecks
                 for (int n = 0; n < 100; n++)
                 {
                     var stereo = MemoryMarshal.Cast<byte, float>(pcm.AsSpan());
-                    for (int i = 0; i < mono.Length; i++) MicrophoneChecks.Tone(stereo, mono, i, frame, playback);
+                    for (int i = 0; i < mono.Length; i++)
+                    {
+                        MicrophoneChecks.Tone(stereo, mono, i, frame, playback);
+                    }
                     source.Mix(stereo, frame, mono, frame, lease);
                     writer.Write(pcm, 0, pcm.Length, frame);
                     frame += mono.Length;
@@ -366,29 +408,29 @@ internal static class MicrophoneWorkerChecks
             await Poll();
             Check(tracks.SelectedIndex == 0 && Find<TextBlock>("AppliedAudioTracks").Text.Contains("two separate"), "Poll replaced draft or applied tracks.");
             Check(icon.IsEnabled && picker.SelectedIndex == 1, "The draft hid active capture.");
-            await Click("Mute current microphone · " + A.Name);
+            await Click("Mute current microphone · " + s_a.Name);
             Check(!icon.IsEnabled && !client.Microphone.Audible, "Mute did not apply to the active device.");
             picker.SelectedIndex = 0;
             var stale = await Send(new() { Command = "microphone", Microphone = new(obsolete, MicrophoneAction.Unmute),
                 MicrophoneIssued = Stopwatch.GetTimestamp() });
             Check(stale.Error != null && !stale.Status.Microphone.Audible, "Stale request opened input.");
             await Second(true, false);
-            devices = [B with { Default = true }];
+            s_devices = [s_b with { Default = true }];
             await Poll();
             Check(!icon.IsEnabled && picker.SelectedItem.ToString().Contains("unavailable"), "Missing input not shown.");
             await Second(true, false);
-            devices = [B with { Default = true }, A with { Default = false }];
+            s_devices = [s_b with { Default = true }, s_a with { Default = false }];
             await Poll();
             Check(picker.SelectedIndex == 1, "Followed a different default.");
             await Second(true, false);
             await Click("Unmute microphone");
             await Second(true, true);
-            devices = [A with { Access = MicrophoneAccess.Denied }];
+            s_devices = [s_a with { Access = MicrophoneAccess.Denied }];
             await Poll();
             Check(!icon.IsEnabled && picker.SelectedItem.ToString().Contains("access denied"), "Denied input not shown.");
             await Second(true, false);
             Check(RecordingProfile.Load(path).Settings.MicrophoneMode == "disabled", "Revocation not persisted.");
-            devices = [A, B];
+            s_devices = [s_a, s_b];
             await Poll();
             Check(client.MicrophoneError?.Contains("denied") == true &&
                 client.Microphone.Action == MicrophoneAction.Enable && !client.Microphone.Audible,
@@ -412,9 +454,9 @@ internal static class MicrophoneWorkerChecks
             Check(picker.SelectedIndex == 0 && tracks.SelectedIndex == 1, "Reset did not restore worker device and tracks.");
             picker.SelectedIndex = 1;
             Check(await panel.ApplyAsync(), "Selection Apply failed. " + panel.Error);
-            Check(client.Microphone.Choice.Id == B.Id && !client.Microphone.Audible, "Selection transferred consent.");
+            Check(client.Microphone.Choice.Id == s_b.Id && !client.Microphone.Audible, "Selection transferred consent.");
             var saved = RecordingProfile.Load(path);
-            Check(saved.Settings.AudioTracks == "separate" && saved.Settings.MicrophoneEndpointId == B.Id && saved.Settings.MicrophoneMode == "disabled" &&
+            Check(saved.Settings.AudioTracks == "separate" && saved.Settings.MicrophoneEndpointId == s_b.Id && saved.Settings.MicrophoneMode == "disabled" &&
                 saved.State.Paused && saved.State.UserStopped && saved.Status.ActivationRequired &&
                 saved.Settings.AdditionalPreferences["RetainMe"].GetInt32() == 47, "Profile state changed.");
         }
@@ -427,7 +469,9 @@ internal static class MicrophoneWorkerChecks
                     "Quit failed.");
             }
             if (connected || exit.Task.IsCompleted)
+            {
                 Check(await exit.Task.WaitAsync(TimeSpan.FromSeconds(6)) == 0 && thread.Join(1000), "Worker failed to exit.");
+            }
         }
         File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(new
         {
