@@ -11,7 +11,8 @@ Use native GitHub relationships.
 - Link an existing child with `gh issue edit <parent> --add-sub-issue <child>`.
 - Record a dependency with `gh issue edit <issue> --add-blocked-by <blocker>`.
 
-Count only open blockers when assessing dependencies.
+Count only open blockers when assessing dependencies. For prerequisites
+within a shared epic branch, see [Epic integration](#epic-integration).
 Use the [triage label vocabulary](triage-labels.md).
 For multiline CLI content, use `--body-file`.
 
@@ -61,16 +62,93 @@ when consolidating duplicates. Never classify duplicates as delivered.
 Reserve GitHub comments for durable decisions, blockers, ownership,
 handoffs, verification evidence and closure justification.
 
+## Epic integration
+
+For epics that collect multiple children on one branch before delivery
+to `main`, the orchestrator updates the existing epic description at
+meaningful milestones. Group related updates. Executors and reviewers
+record evidence on the relevant issues or PRs. Link to it from the summary.
+
+Report each fact independently against the current agreed scope.
+Show counts and link each child by issue number. Explain significant
+scope changes, exclude duplicates and cancellations from totals and
+never count them as delivered. For non-code work use the agreed
+deliverable and mark inapplicable stages N/A.
+Exclude those children from the corresponding stage totals.
+
+| Stage | Count a child when |
+| --- | --- |
+| Implemented | The agreed implementation is complete and committed. |
+| Reviewed | Review covers the relevant changes and findings are resolved. |
+| Integrated | The complete work is present on the current epic branch. |
+| Delivered | The work is on `main` and meets its completion requirements. |
+
+Keep children open until delivery, including any required post-merge
+assessment. Track combined review separately. Reassess changed work
+and interactions under [Review before merge](#review-before-merge).
+Correct counts when work is undone or review coverage changes.
+Retain earlier evidence.
+
+Show the branch and current head. For each check or group of checks,
+link the last successful revision and result. Distinguish changes
+awaiting verification, failed checks and missing evidence. Keep outstanding
+failures visible even when an earlier revision passed.
+
+An open prerequisite can be satisfied for dependent work within the
+same epic on the same integration branch. Verify that the revision the
+dependent will use contains the required functionality, relevant conditions
+and checks pass, and no findings, ownership conflicts, holds or permission
+limits prevent progress. This does not grant execution authority.
+Keep native links and external blockers intact. Reassess affected work
+if the prerequisite regresses.
+
+### Example epic summary
+
+Use actual issue numbers, commit links and evidence links in place of
+these illustrative values.
+
+```text
+Branch epic/setup at B
+Implemented 2/3   #1 #2
+Reviewed    1/3   #1
+Integrated  2/3   #1 #2
+Delivered   0/3   —
+Combined review pending
+Build passed at A (run link). Changes at B unverified.
+Integration checks failed at B (run link). No earlier pass recorded.
+Launcher smoke test has no recorded evidence.
+```
+
+At A, #1 supplied the build command required by #2. The prerequisite
+checks passed and the conditions above held, so #2 could start while
+#1 stayed open. Integrating #2 moved the head to B. The build result
+still describes A. If #3 depends on #2, check whether the failure at B
+affects #3 before starting it.
+
+At [closeout](#delivery-and-closeout), retain the final summary with
+links to the merged PR, resulting `main` commit and final verification.
+
 ## Checkpoints and resumption
 
 Keep a local checkpoint under `artifacts/` when interrupted work,
 complex verification or a handoff requires persistent context.
 Reference existing issues, commits and evidence instead of
-duplicating them.
+duplicating them. For shared epic branches, record the branch and
+observed revision, working directories, unfinished changes, owners and
+handoffs, evidence pointers, open findings, holds and next action.
 
 On resumption, verify current ownership, instructions and repository
-state. Reuse applicable evidence and revalidate affected or
-uncertain results. Preserve unresolved findings and active holds.
+state. Reconcile local changes, branch contents and GitHub evidence even
+if the checkpoint or original conversation is unavailable. Reuse applicable
+evidence and revalidate affected or uncertain results. Preserve unfinished
+work, unresolved findings and active holds. Correct stale summaries within
+your authority. Pause affected work on unresolved conflicts.
+
+For example, if the checkpoint says A and the epic lists only #1 but
+the branch is at B, inspect the changes and linked reviews and runs.
+If both implementations are present and only #1 has review evidence,
+restore the counts in the [example](#example-epic-summary). Check the
+failure at B before continuing.
 
 ## Review before merge
 
