@@ -4,7 +4,7 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    static readonly string[] Heldout14 = ["H02", "H01", "H03"];
+    static readonly string[] s_heldout14 = ["H02", "H01", "H03"];
     const int ContinuationPriorSeconds14 = 10120;
     const int ContinuationFreshSeconds14 = 3600;
     const int ContinuationTotalSeconds14 = ContinuationPriorSeconds14 + ContinuationFreshSeconds14;
@@ -32,7 +32,7 @@ internal static partial class ReplayCalibrationRun
         if (p?.MaximumChildren is 141 or 145 or 147 or 151) { ValidateFinalWorker14(p); return; }
         Require(p?.ExactHeldoutContinuationRoot == null && !p.AutomaticFixtureHandoff, "Only final-worker admission may select held-out/automatic policy.");
         Require(p != null && p.MaximumChildren is 118 or 122 or 125 or 129 or 137 && p.RetainedChildren == (p.MaximumChildren == 137 ? 120 : p.MaximumChildren == 129 ? 112 : p.MaximumChildren == 125 ? 108 : p.MaximumChildren == 122 ? 105 : 101)
-            && p.OperatorForegroundHandoff == (p.MaximumChildren is 122 or 125 or 129 or 137) && p.UserForegroundHandoff == (p.MaximumChildren is 125 or 129 or 137) && p.Order.SequenceEqual(Heldout14)
+            && p.OperatorForegroundHandoff == (p.MaximumChildren is 122 or 125 or 129 or 137) && p.UserForegroundHandoff == (p.MaximumChildren is 125 or 129 or 137) && p.Order.SequenceEqual(s_heldout14)
             && p.ReplayExporterRecipe == ReplayExactExport.Recipe && p.ValidationChildren == 3 && !p.ReadonlyValidationPhases
             && p.BudgetBytes == (p.MaximumChildren == 137 ? 38_000_000_000 : p.MaximumChildren == 129 ? 36_000_000_000 : 34_000_000_000)
             && p.StopBytes == (p.MaximumChildren == 137 ? 36_000_000_000 : p.MaximumChildren == 129 ? 34_000_000_000 : 32_000_000_000) && p.FloorBytes == 60_000_000_000
@@ -323,7 +323,7 @@ internal static partial class ReplayCalibrationRun
             files[Path.Combine(numeric, "worker-latch.json")] = HashFile(Path.Combine(numeric, "worker-latch.json"));
         }
         var environment = new { os = Environment.OSVersion.VersionString, machine = Environment.MachineName, bounds.Width, bounds.Height, primaryOutput = Native.PrimaryOutputIndex(), audio.EndpointId, audio.SampleRate, audio.Channels, audio.FfmpegFormat, capacity };
-        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, finalWorker ? ["H03"] : Heldout14, histories, elapsed, retainedChildren,
+        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, finalWorker ? ["H03"] : s_heldout14, histories, elapsed, retainedChildren,
             MaximumChildren: maximumChildren, BudgetBytes: budget, StopBytes: stopBytes, DeadlineSeconds: totalSeconds, RetainedOfflineSeconds: finalWorker ? 1140 : terminalHooks ? 960 : 900,
             MetadataHandleRoots: histories, ReuseCurrentMetadataHandles: true, DirectoryLimit: 4096, OutputComponentBytes: 1_100_000_000, RetainedBudgetBytes: finalWorker ? 32_000_000_000 : terminalHooks ? 29_000_000_000 : 27_000_000_000,
             FileLimit: 32768, OfflineDeadlineSeconds: 2100, OutsideBuildAllowanceBytes: 268_435_456, FreezeRetainedAllocations: true,
@@ -334,7 +334,7 @@ internal static partial class ReplayCalibrationRun
         int rejected = 0;
         foreach (var bad in new[] { p with { MaximumChildren = p.MaximumChildren + 1 }, p with { RetainedChildren = p.RetainedChildren + 1 }, p with { BudgetBytes = p.BudgetBytes + 1 },
             p with { StopBytes = p.StopBytes + 1 }, p with { FloorBytes = p.FloorBytes - 1 }, p with { DeadlineSeconds = p.DeadlineSeconds + 1 },
-            p with { ValidationChildren = 4 }, p with { Order = Heldout14.Reverse().ToArray() }, p with { ReadonlyValidationPhases = true },
+            p with { ValidationChildren = 4 }, p with { Order = s_heldout14.Reverse().ToArray() }, p with { ReadonlyValidationPhases = true },
             p with { ExactContinuationRoot = null }, p with { SourceComponentBytes = 850_000_001 }, p with { OutputComponentBytes = 1_100_000_001 },
             p with { RetainedBudgetBytes = p.RetainedBudgetBytes + 1 }, p with { Root = prefix }, p with { OperatorForegroundHandoff = !p.OperatorForegroundHandoff },
             p with { UserForegroundHandoff = !p.UserForegroundHandoff }, p with { ExactHeldoutContinuationRoot = finalWorker ? null : prefix },

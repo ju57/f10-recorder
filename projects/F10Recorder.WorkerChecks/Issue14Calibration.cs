@@ -8,21 +8,21 @@ namespace F10Recorder;
 internal static partial class ReplayCalibrationRun
 {
     static readonly object s_nativeChildGate = new();
-    static string nativeChildRoot;
-    static int nativeChildren;
-    static int nativeChildLimit = 48;
+    static string s_nativeChildRoot;
+    static int s_nativeChildren;
+    static int s_nativeChildLimit = 48;
     static void AdmitNativeChild(string role)
     {
-        if (nativeChildRoot == null)
+        if (s_nativeChildRoot == null)
         {
             return;
         }
         lock (s_nativeChildGate)
         {
-            Require(nativeChildren < nativeChildLimit, "Authorized native child ceiling reached before launch.");
+            Require(s_nativeChildren < s_nativeChildLimit, "Authorized native child ceiling reached before launch.");
             s_playbackAdmissions?.Admit(role);
-            int ordinal = ++nativeChildren;
-            File.AppendAllText(Path.Combine(nativeChildRoot, "child-admissions.jsonl"), JsonSerializer.Serialize(new { ordinal, role, utc = DateTime.UtcNow }) + "\n");
+            int ordinal = ++s_nativeChildren;
+            File.AppendAllText(Path.Combine(s_nativeChildRoot, "child-admissions.jsonl"), JsonSerializer.Serialize(new { ordinal, role, utc = DateTime.UtcNow }) + "\n");
         }
     }
     internal static bool Exact14(CalibrationPlan p) => p?.ReplayExporterRecipe == ReplayExactExport.Recipe && (p.ProductionQualification || p.MaximumChildren is 48 or 68 or 80 or 96 or 97 or 105 or 118 or 122 or 125 or 129 or 137 or 141 or 145 or 147 or 151);

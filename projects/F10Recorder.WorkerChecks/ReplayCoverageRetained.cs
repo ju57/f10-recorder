@@ -355,7 +355,7 @@ internal static partial class ReplayCalibrationRun
             meaning="Exact16 closed metadata objects held read-only through this helper; no unselected original TS object opened." });
         }
         Write(Path.Combine(plan.Root, "admitted-plan.json"), new { planHash = expectedHash, plan });
-        nativeChildRoot = plan.Root; nativeChildren = 0; nativeChildLimit = plan.MaximumChildren; AdmitNativeChild("retained-confirmation-helper");
+        s_nativeChildRoot = plan.Root; s_nativeChildren = 0; s_nativeChildLimit = plan.MaximumChildren; AdmitNativeChild("retained-confirmation-helper");
         using var sampler = new Sampler(plan, active: false);
         var outputs = new List<ReplayCalibrationSourceReceipt>(); var leases = new List<ReplayPublicationLease>();
         var actualSamples = new List<Sample>();
