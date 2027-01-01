@@ -10,10 +10,14 @@ namespace F10Recorder;
 // differ from the arbitrary-frame baseline request and cannot be published.
 internal static class ReplayContinuousInputPilot
 {
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    static void Require(bool ok, string why) { if (!ok) throw new IOException(why); }
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
+    static void Require(bool ok, string why) { if (!ok)
+    {
+        throw new IOException(why);
+    }
+    }
     static string Hash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
-    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Json));
+    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, s_json));
     internal static int PrepareValidation(string planFile, string root, string previous)
     {
         Require(!File.Exists(planFile) && !Directory.Exists(root), "Fresh closed-diagnostic plan/root required.");
@@ -26,13 +30,19 @@ internal static class ReplayContinuousInputPilot
         var plan = JsonNode.Parse(File.ReadAllText(Path.Combine(previous, "admitted-plan.json"))).AsObject();
         string movie = plan["movie"].GetValue<string>();
         var files = new JsonObject();
-        foreach (var file in plan["runtimeFiles"].AsObject()) files[file.Key] = file.Value.DeepClone();
+        foreach (var file in plan["runtimeFiles"].AsObject())
+        {
+            files[file.Key] = file.Value.DeepClone();
+        }
         string build = Path.GetDirectoryName(typeof(NativeApiPilot).Assembly.Location);
         foreach (string file in new[] { Environment.ProcessPath, typeof(NativeApiPilot).Assembly.Location, typeof(CaptureSession).Assembly.Location,
             typeof(Settings).Assembly.Location, Path.Combine(build, "F10Recorder.WorkerChecks.deps.json"), Path.Combine(build, "F10Recorder.WorkerChecks.runtimeconfig.json"),
             Path.GetFullPath("projects/F10Recorder.WorkerChecks/NativeApiPilot.cs"), Path.GetFullPath("projects/F10Recorder.WorkerChecks/ReplayContinuousInputPilot.cs"),
             Path.GetFullPath("tests/native-api-pilot.ps1"), Path.Combine(previous, "admitted-plan.json"), Path.Combine(previous, "failure.json"),
-            Path.Combine(previous, "mux-process.json"), Path.Combine(previous, "continuous-stage.json"), movie }) files[Path.GetFullPath(file)] = Hash(file);
+            Path.Combine(previous, "mux-process.json"), Path.Combine(previous, "continuous-stage.json"), movie })
+        {
+            files[Path.GetFullPath(file)] = Hash(file);
+        }
         long dependencies = Directory.GetFiles(Path.GetFullPath("artifacts/issue83/native-api"), "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         long retained = plan["retainedLogicalBytes"].GetValue<long>() + Directory.GetFiles(previous, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length)
             + dependencies - plan["dependencyBytes"].GetValue<long>();
@@ -61,10 +71,16 @@ internal static class ReplayContinuousInputPilot
         double origin = double.Parse(lines[2][8..], CultureInfo.InvariantCulture);
         string manifest = planFile + ".inputs.json"; Require(!File.Exists(manifest), "Fresh source manifest required.");
         var sources = Enumerable.Range(0, 300).Select(i => Path.Combine(snapshot, i.ToString("D6") + ".ts")).ToArray();
-        foreach (string file in sources) Require(new FileInfo(file).Length is > 0 and <= 16_000_000 && new FileInfo(file).Length % 188 == 0, "Bounded complete TS required.");
+        foreach (string file in sources)
+        {
+            Require(new FileInfo(file).Length is > 0 and <= 16_000_000 && new FileInfo(file).Length % 188 == 0, "Bounded complete TS required.");
+        }
         Write(manifest, sources.Select(path => new { path, bytes = new FileInfo(path).Length, sha256 = Hash(path) }).ToArray());
         var runtimeFiles = Directory.GetFiles(Path.Combine(runtime, "host")).Concat(Directory.GetFiles(Path.Combine(runtime, "lib"), "*.dll")).ToDictionary(Path.GetFullPath, Hash);
-        foreach (string file in runtimeFiles.Keys) TrustedStorage.ValidateFile(file);
+        foreach (string file in runtimeFiles.Keys)
+        {
+            TrustedStorage.ValidateFile(file);
+        }
         var files = new Dictionary<string, string>(runtimeFiles);
         string build = Path.GetDirectoryName(typeof(NativeApiPilot).Assembly.Location);
         MediaDependency.RootDirectory = engineRoot; string engine = MediaDependency.ResolveExecutable();
@@ -73,7 +89,10 @@ internal static class ReplayContinuousInputPilot
             Path.GetFullPath("projects/F10Recorder.WorkerChecks/NativeApiPilot.cs"), Path.GetFullPath("projects/F10Recorder.WorkerChecks/ReplayContinuousInputPilot.cs"),
             Path.GetFullPath("tests/native-api-pilot.ps1"), Path.Combine(previous, "admitted-plan.json"), Path.Combine(previous, "result.json"),
             Path.Combine(baseline, "first-use.json"), Path.Combine(baseline, "closure.json"), concat, manifest, engine,
-            Path.GetFullPath("artifacts/issue83/plans/continuous-input-01.prepare-failure.json") }) files[Path.GetFullPath(path)] = Hash(path);
+            Path.GetFullPath("artifacts/issue83/plans/continuous-input-01.prepare-failure.json") })
+        {
+            files[Path.GetFullPath(path)] = Hash(path);
+        }
         long dependencyBytes = Directory.GetFiles(Path.GetFullPath("artifacts/issue83/native-api"), "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         Require(dependencyBytes <= 1_500_000_000, "Dependency staging cap.");
         long retained = prior.RootElement.GetProperty("retainedLogicalBytes").GetInt64()
@@ -97,7 +116,11 @@ internal static class ReplayContinuousInputPilot
     {
         internal readonly List<(FileStream File, string Hash)> Files = new();
         internal void Verify() { foreach (var item in Files) { item.File.Position = 0; Require(Convert.ToHexString(SHA256.HashData(item.File)) == item.Hash, "Pinned TS changed."); } }
-        public void Dispose() { foreach (var item in Files) item.File.Dispose(); }
+        public void Dispose() { foreach (var item in Files)
+        {
+            item.File.Dispose();
+        }
+        }
     }
     internal static Inputs OpenInputs(JsonElement p)
     {
@@ -128,8 +151,10 @@ internal static class ReplayContinuousInputPilot
             long bytes = Directory.GetFiles(root).Sum(f => new FileInfo(f).Length);
             Require(bytes < 2_500_000_000 && bytes + p.GetProperty("retainedLogicalBytes").GetInt64() < 15_000_000_000, "Continuous stage storage stop.");
             if (muxProcess != null && !muxProcess.HasExited)
+            {
                 try { muxProcess.Refresh(); Require(muxProcess.PeakWorkingSet64 <= 3_000_000_000, "Mux RAM cap."); }
                 catch (InvalidOperationException) when (muxProcess.HasExited) { }
+            }
         }
         using (var output = new FileStream(assembled, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
         foreach (var item in inputs.Files)

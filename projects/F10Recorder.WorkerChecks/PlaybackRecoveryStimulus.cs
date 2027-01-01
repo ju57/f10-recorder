@@ -10,23 +10,29 @@ internal sealed class PlaybackRecoveryStimulus
 {
     internal sealed class Focus(nint owned)
     {
-        volatile bool ready, failed;
-        long last = -1;
+        volatile bool _ready, _failed;
+        long _last = -1;
         internal bool Observe(long milliseconds, nint window, nint foreground, bool visibleAndUncovered)
         {
-            if (failed || owned == 0 || window != owned || milliseconds < 0 || milliseconds < last
-                || (!ready && milliseconds >= 8000) || (ready && (!visibleAndUncovered || foreground != owned)))
+            if (_failed || owned == 0 || window != owned || milliseconds < 0 || milliseconds < _last
+                || (!_ready && milliseconds >= 8000) || (_ready && (!visibleAndUncovered || foreground != owned)))
             {
-                failed = true;
+                _failed = true;
                 throw new InvalidDataException("Recovery surface unavailable");
             }
-            last = milliseconds;
-            return ready = visibleAndUncovered && foreground == owned;
+            _last = milliseconds;
+            return _ready = visibleAndUncovered && foreground == owned;
         }
 
         // Latch deactivation even if focus returns between frames.
-        internal void Deactivated() { if (ready) failed = true; }
-        internal bool Active => ready && !failed;
+        internal void Deactivated()
+        {
+            if (_ready)
+            {
+                _failed = true;
+            }
+        }
+        internal bool Active => _ready && !_failed;
     }
 
     internal static string Instruction(Phase phase) => phase switch
@@ -42,7 +48,10 @@ internal sealed class PlaybackRecoveryStimulus
     // Same 192 x 64 counter and complement as tests/playback_recovery.py.
     internal static void Draw(Graphics g, Font font, int frame, Phase phase)
     {
-        if ((uint)frame >= 4096) throw new InvalidDataException("Picture counter exhausted");
+        if ((uint)frame >= 4096)
+        {
+            throw new InvalidDataException("Picture counter exhausted");
+        }
         g.Clear(Color.Black);
         using var high = new SolidBrush(Color.FromArgb(224, 224, 224));
         using var low = new SolidBrush(Color.FromArgb(32, 32, 32));
@@ -57,84 +66,102 @@ internal sealed class PlaybackRecoveryStimulus
 
     internal readonly record struct Playback(string Endpoint, int Frames, bool Closed);
     internal delegate Playback Output(string endpoint, Phase phase, ReadOnlyMemory<float> samples, CancellationToken token);
-    readonly Output output;
-    readonly Focus focus;
-    readonly string endpoint;
-    readonly object sync = new();
-    Phase requested, shown;
-    int next, cues;
-    long last;
-    TaskCompletionSource<int> pending;
-    CancellationToken instruction;
-    bool failed, playing;
+    readonly Output _output;
+    readonly Focus _focus;
+    readonly string _endpoint;
+    readonly object _sync = new();
+    Phase _requested, _shown;
+    int _next, _cues;
+    long _last;
+    TaskCompletionSource<int> _pending;
+    CancellationToken _instruction;
+    bool _failed, _playing;
 
     internal PlaybackRecoveryStimulus(string endpoint, nint window, Output output)
     {
-        if (string.IsNullOrWhiteSpace(endpoint) || output == null) throw new ArgumentException("Missing named output");
-        this.endpoint = endpoint;
-        focus = new(window);
-        this.output = output;
+        if (string.IsNullOrWhiteSpace(endpoint) || output == null)
+        {
+            throw new ArgumentException("Missing named output");
+        }
+        this._endpoint = endpoint;
+        _focus = new(window);
+        this._output = output;
     }
 
-    internal void Deactivated() => focus.Deactivated();
+    internal void Deactivated() => _focus.Deactivated();
 
     // Called at the last possible point before a prepared picture becomes
     // visible. The monitor may have withdrawn a prompt while it was drawn.
     internal void BeforePresent(CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        lock (sync)
+        lock (_sync)
         {
             Require(true);
-            if (pending != null) instruction.ThrowIfCancellationRequested();
+            if (_pending != null)
+            {
+                _instruction.ThrowIfCancellationRequested();
+            }
         }
     }
 
     void Require(bool good)
     {
-        if (!failed && focus.Active && good) return;
-        failed = true;
+        if (!_failed && _focus.Active && good)
+        {
+            return;
+        }
+        _failed = true;
         throw new InvalidDataException("Invalid recovery stimulus sequence");
     }
 
-    void Fresh() => Require(last > 0 && Stopwatch.GetElapsedTime(last).TotalMilliseconds <= 400);
+    void Fresh() => Require(_last > 0 && Stopwatch.GetElapsedTime(_last).TotalMilliseconds <= 400);
 
     // One surface thread only. The callback must confirm the specific picture
     // and instruction. A queued paint or scheduled timestamp is insufficient.
     internal bool Picture(long elapsedMs, nint window, nint foreground, bool visibleAndUncovered,
         Func<int, Phase, bool> present)
     {
-        if (!focus.Observe(elapsedMs, window, foreground, visibleAndUncovered)) return false;
-        Phase phase;
-        lock (sync)
+        if (!_focus.Observe(elapsedMs, window, foreground, visibleAndUncovered))
         {
-            if (next != 0) Fresh();
-            Require(next < 4096);
-            phase = requested;
+            return false;
         }
-        bool observed = present(next, phase);
-        lock (sync)
+        Phase phase;
+        lock (_sync)
         {
-            if (next != 0) Fresh();
-            Require(observed);
-            last = Stopwatch.GetTimestamp();
-            shown = phase;
-            if (shown == requested && pending != null)
+            if (_next != 0)
             {
-                pending.TrySetResult(next);
-                pending = null;
+                Fresh();
             }
-            next++;
+            Require(_next < 4096);
+            phase = _requested;
+        }
+        bool observed = present(_next, phase);
+        lock (_sync)
+        {
+            if (_next != 0)
+            {
+                Fresh();
+            }
+            Require(observed);
+            _last = Stopwatch.GetTimestamp();
+            _shown = phase;
+            if (_shown == _requested && _pending != null)
+            {
+                _pending.TrySetResult(_next);
+                _pending = null;
+            }
+            _next++;
         }
         return true;
     }
 
     internal void RequireReady(string selected)
     {
-        lock (sync)
+        lock (_sync)
         {
             Fresh();
-            Require(selected == endpoint && shown == Phase.Baseline && requested == shown && cues == 0 && !playing);
+            Require(selected == _endpoint && _shown == Phase.Baseline && _requested == _shown && _cues == 0 && !_playing);
         }
     }
 
@@ -142,20 +169,20 @@ internal sealed class PlaybackRecoveryStimulus
     {
         token.ThrowIfCancellationRequested();
         TaskCompletionSource<int> ack = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (sync)
+        lock (_sync)
         {
             Fresh();
-            Require(cues == 1 && requested == shown && (shown, phase) is
+            Require(_cues == 1 && _requested == _shown && (shown: _shown, phase) is
                 (Phase.Baseline, Phase.Disconnect) or (Phase.Disconnect, Phase.Hold)
                 or (Phase.Hold, Phase.Reconnect) or (Phase.Reconnect, Phase.Restored));
-            pending = ack;
-            instruction = token;
-            requested = phase;
+            _pending = ack;
+            _instruction = token;
+            _requested = phase;
         }
         try { ack.Task.WaitAsync(TimeSpan.FromMilliseconds(400), token).GetAwaiter().GetResult(); }
         catch
         {
-            lock (sync) failed = true;
+            lock (_sync) _failed = true;
             throw;
         }
     }
@@ -163,29 +190,29 @@ internal sealed class PlaybackRecoveryStimulus
     internal void Play(Phase phase, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        lock (sync)
+        lock (_sync)
         {
             Fresh();
-            Require(!playing && shown == phase && requested == shown && (cues, phase) is (0, Phase.Baseline) or (1, Phase.Restored));
-            playing = true;
+            Require(!_playing && _shown == phase && _requested == _shown && (cues: _cues, phase) is (0, Phase.Baseline) or (1, Phase.Restored));
+            _playing = true;
         }
-        var result = output(endpoint, phase, NamedCalibrationTone.Chirp(), token);
+        var result = _output(_endpoint, phase, NamedCalibrationTone.Chirp(), token);
         token.ThrowIfCancellationRequested();
-        lock (sync)
+        lock (_sync)
         {
             Fresh();
-            Require(result.Endpoint == endpoint && result.Frames == 48000 && result.Closed);
-            playing = false;
-            cues++;
+            Require(result.Endpoint == _endpoint && result.Frames == 48000 && result.Closed);
+            _playing = false;
+            _cues++;
         }
     }
 
     internal void RequireComplete()
     {
-        lock (sync)
+        lock (_sync)
         {
             Fresh();
-            Require(shown == Phase.Restored && requested == shown && cues == 2);
+            Require(_shown == Phase.Restored && _requested == _shown && _cues == 2);
         }
     }
 }

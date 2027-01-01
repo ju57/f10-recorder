@@ -7,13 +7,20 @@ namespace F10Recorder;
 internal static class ReplayAcceptanceBatch
 {
     internal const long Hard = 31_000_000_000, Early = 30_500_000_000, Floor = 60_000_000_000;
-    static readonly double[] Phases = [.10, .60, .30, .80, .50, .00, .70, .20, .90, .40];
-    static void Need(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static readonly double[] s_phases = [.10, .60, .30, .80, .50, .00, .70, .20, .90, .40];
+    static void Need(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     internal static int Prepare(string planFile, string root, string engine, string product, string production, string catalog,
         string ui, string uiPlan, string uiResult, string hardwareFile)
     {
         string artifacts = Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar;
-        foreach (string path in new[] { planFile, root, engine, product, production, catalog, ui, uiPlan, uiResult, hardwareFile }) Need(Path.IsPathFullyQualified(path), "Absolute batch paths required.");
+        foreach (string path in new[] { planFile, root, engine, product, production, catalog, ui, uiPlan, uiResult, hardwareFile })
+        {
+            Need(Path.IsPathFullyQualified(path), "Absolute batch paths required.");
+        }
         Need(root.StartsWith(artifacts, StringComparison.OrdinalIgnoreCase) && planFile.StartsWith(artifacts, StringComparison.OrdinalIgnoreCase)
             && !Directory.Exists(root) && !File.Exists(root) && !File.Exists(planFile), "Fresh ignored batch roots required.");
         Need(ReplayWorkerLatencyPilot.Hash(uiPlan) == "CFEECB668B25EFE92AC18E1FEA733C0AE597F2AF7B8709965B1F106789486F8A"
@@ -28,7 +35,9 @@ internal static class ReplayAcceptanceBatch
             && d.GetProperty("MediaType").GetString() == "SSD"), "Actual reference destination must be an SSD.");
         using var prior = JsonDocument.Parse(File.ReadAllBytes(uiPlan)); var bindings = prior.RootElement.GetProperty("files");
         foreach (string file in Directory.GetFiles(ui, "*", SearchOption.AllDirectories))
+        {
             Need(bindings.TryGetProperty(file, out var hash) && ReplayWorkerLatencyPilot.Hash(file) == hash.GetString(), "UI must remain exact tested bytes: " + file);
+        }
         string preservation = Path.Combine(Path.GetDirectoryName(uiPlan), "preservation-after.json");
         using var priorPreservation = JsonDocument.Parse(File.ReadAllBytes(preservation));
         var productionFiles = priorPreservation.RootElement.GetProperty("files").EnumerateArray().Select(file =>
@@ -59,8 +68,8 @@ internal static class ReplayAcceptanceBatch
         for (int i = 0; i < 10; i++)
         {
             string pair = "pair-" + (i + 1).ToString("00"), pairPlan = Path.Combine(admission, pair, "plan.json"), pairRoot = Path.Combine(root, pair);
-            ReplayWorkerLatencyPilot.Prepare(pairPlan, pairRoot, engine, product, production, catalog, ui, i + 1, Phases[i], batch, hardwareFile);
-            pairs.Add(new { number = i + 1, phase = Phases[i], plan = pairPlan, sha256 = ReplayWorkerLatencyPilot.Hash(pairPlan), root = pairRoot });
+            ReplayWorkerLatencyPilot.Prepare(pairPlan, pairRoot, engine, product, production, catalog, ui, i + 1, s_phases[i], batch, hardwareFile);
+            pairs.Add(new { number = i + 1, phase = s_phases[i], plan = pairPlan, sha256 = ReplayWorkerLatencyPilot.Hash(pairPlan), root = pairRoot });
         }
         ReplayWorkerLatencyPilot.Write(planFile, new { kind = "issue83-acceptance-ten-pairs-v2", root, admission, pairs,
             maximumAcquisitions = 10, maximumCaptureSecondsPerPair = 580, maximumTotalCaptureSeconds = 5800, deadlineSeconds = 9060,

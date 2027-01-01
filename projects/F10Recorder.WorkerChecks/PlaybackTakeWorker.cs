@@ -58,12 +58,21 @@ internal static partial class ReplayCalibrationRun
         void Safety()
         {
             token.ThrowIfCancellationRequested();
-            if (File.Exists(Path.Combine(root, "stop.request"))) throw new OperationCanceledException("Stop requested.");
+            if (File.Exists(Path.Combine(root, "stop.request")))
+            {
+                throw new OperationCanceledException("Stop requested.");
+            }
             Require(Volatile.Read(ref attempts) <= 1, "Worker attempted another capture.");
             long now = Stopwatch.GetTimestamp();
-            if (now < nextPoll) return;
+            if (now < nextPoll)
+            {
+                return;
+            }
             nextPoll = now + Stopwatch.Frequency / 2;
-            if (live) CalibrationDesktop.RequireLocalDesktop();
+            if (live)
+            {
+                CalibrationDesktop.RequireLocalDesktop();
+            }
             long bytes = 0;
             foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
             {
@@ -112,7 +121,10 @@ internal static partial class ReplayCalibrationRun
                 WorkerStatus Status() => call(new()).Status;
                 WorkerStatus status = Status();
                 CheckSwitchState(status, data, settings, true, false);
-                if (!live) return;
+                if (!live)
+                {
+                    return;
+                }
                 while (!status.Ready || status.Metrics.BufferedSeconds < 1)
                 {
                     Pump();
@@ -163,12 +175,16 @@ internal static partial class ReplayCalibrationRun
             CheckEndpoint(plan.Endpoint, inventory);
             CheckEndpoint(b, inventory);
             if (live)
+            {
                 Require(saved != null && CheckPublishedFile(settings.OutputDirectory, saved.File) == (saved.Bytes, saved.Sha256),
                     "Published output changed during shutdown.");
+            }
             else
+            {
                 Require(!Directory.EnumerateFiles(settings.OutputDirectory, "*", SearchOption.AllDirectories).Any()
                     && !Directory.EnumerateFiles(ReplayCacheLocations.Current(settings, data), "*", SearchOption.AllDirectories).Any(),
                     "Preflight produced unexpected output.");
+            }
         }
         catch (Exception e) { failure = e.ToString(); throw; }
         finally
@@ -176,9 +192,15 @@ internal static partial class ReplayCalibrationRun
             ReplayCalibrationCatalog.CandidateForChecks = null;
             string takeHash = saved != null && File.Exists(Path.Combine(root, "take.json")) ? HashFile(Path.Combine(root, "take.json")) : null;
             Write(Path.Combine(root, "worker-take.json"), new { binding, live, trace, attempts, saved, takeHash, failure, schedule });
-            if (live) WriteDisplayPolls(root, schedule.Transitions.Select(t => (t.Id, (PlaybackPresentation)t)));
+            if (live)
+            {
+                WriteDisplayPolls(root, schedule.Transitions.Select(t => (t.Id, (PlaybackPresentation)t)));
+            }
         }
-        if (!live) Write(Path.Combine(root, "preflight.json"), binding);
+        if (!live)
+        {
+            Write(Path.Combine(root, "preflight.json"), binding);
+        }
         Console.WriteLine(live ? "One worker Save completed. Decode and evidence checks still required."
             : "Controller preflight passed. Launch vetoed before acquisition. No playback.");
         return 0;

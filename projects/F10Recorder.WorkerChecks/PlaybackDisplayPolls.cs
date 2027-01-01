@@ -24,10 +24,15 @@ internal sealed class DisplayPollTrace
 
     void Record(Step step)
     {
-        if (Steps.Count < Capacity) Steps.Add(step);
+        if (Steps.Count < Capacity)
+        {
+            Steps.Add(step);
+        }
         Last = step;
         if (Longest is not Step longest || step.End - step.Begin > longest.End - longest.Begin)
+        {
             Longest = step;
+        }
     }
 
     internal DisplaySample Query(Func<int, DisplaySample> read, int flushes)
@@ -43,7 +48,9 @@ internal sealed class DisplayPollTrace
         }
         // Observed is taken immediately after GetFrameStatistics, before CSV formatting.
         if (LastQuery is Step previous)
+        {
             LargestQueryGapTicks = Math.Max(LargestQueryGapTicks, sample.Observed - previous.End);
+        }
         var step = new Step("query", begin, sample.Observed, sample.Hr, sample);
         LastQuery = step;
         Record(step);

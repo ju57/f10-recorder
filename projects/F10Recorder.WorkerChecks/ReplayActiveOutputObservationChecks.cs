@@ -6,7 +6,11 @@ namespace F10Recorder;
 // codec, catalog, calibrated model, capture, UI or performance claim.
 internal static class ReplayActiveOutputObservationChecks
 {
-    static void Need(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Need(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     static void Reject(Action action, string reason)
     {
         bool rejected = false;
@@ -26,7 +30,11 @@ internal static class ReplayActiveOutputObservationChecks
         internal ReplayCache Cache;
         internal int Publications, MainShortOpens;
         internal override ReplayFileExtent Observe(string path)
-        { if (path.EndsWith(".partial.mp4", StringComparison.OrdinalIgnoreCase)) MainShortOpens++; return base.Observe(path); }
+        { if (path.EndsWith(".partial.mp4", StringComparison.OrdinalIgnoreCase))
+        {
+            MainShortOpens++;
+        }
+        return base.Observe(path); }
         internal override void Publish(ReplayExportRequest request, string final)
         {
             Need(!Cache.ActiveOutputOwnsResourcesForChecks && request.ValidatedOutput != null, "Publication retained an owned output observer or lost its validated owner.");
@@ -42,17 +50,17 @@ internal static class ReplayActiveOutputObservationChecks
         public ReplaySessionInfo ReplayInfo { get; } = new(directory, Path.Combine(directory, "segments.csv"), 1, 20, 60, "controlled", ".ts", false, false);
         public bool PreserveEvidence => true;
         public bool Stopped { get; private set; }
-        int active;
+        int _active;
         internal bool AliasSelectedInput, LeaveWriterUnconfirmed, FailExport;
-        FileStream heldWriter;
+        FileStream _heldWriter;
         internal void ConfirmProducerStopped()
         {
-            var handle = heldWriter?.SafeFileHandle;
-            heldWriter?.Dispose();
+            var handle = _heldWriter?.SafeFileHandle;
+            _heldWriter?.Dispose();
             Need(handle == null || handle.IsClosed, "Controlled writer closure unconfirmed.");
-            heldWriter = null; Interlocked.Exchange(ref active, 0);
+            _heldWriter = null; Interlocked.Exchange(ref _active, 0);
         }
-        public bool OutputProducerStopped => Volatile.Read(ref active) == 0;
+        public bool OutputProducerStopped => Volatile.Read(ref _active) == 0;
         public string OutputDemandIdentity => "NONMEDIA-active-output-owner-controls";
         public string Diagnostics => "Trusted NONMEDIA fixture; no decoder or playable output.";
         public double SaveCutoffAt(long timestamp) => 1;
@@ -67,7 +75,7 @@ internal static class ReplayActiveOutputObservationChecks
         public void Export(IReadOnlyList<string> args, string snapshot) => throw new IOException("Request overload required.");
         public void Export(ReplayExportRequest request, string snapshot, Action<ReplayProducerProof> changed, Action check)
         {
-            Interlocked.Exchange(ref active, 1);
+            Interlocked.Exchange(ref _active, 1);
             FileStream writer = null;
             try
             {
@@ -80,12 +88,22 @@ internal static class ReplayActiveOutputObservationChecks
                 writer = new FileStream(request.Partial, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
                 writer.Write(new byte[4096]); writer.Flush(); check(); Entered?.Set();
                 if (LeaveWriterUnconfirmed)
-                { heldWriter = writer; writer = null; throw new IOException("controlled-unconfirmed-producer"); }
-                if (Release != null && !Release.Wait(TimeSpan.FromSeconds(5))) throw new IOException("Controlled export release deadline.");
+                { _heldWriter = writer; writer = null; throw new IOException("controlled-unconfirmed-producer"); }
+                if (Release != null && !Release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new IOException("Controlled export release deadline.");
+                }
                 writer.Write(new byte[4096]); writer.Flush(); check();
-                if (FailExport) throw new IOException("controlled-export-primary");
+                if (FailExport)
+                {
+                    throw new IOException("controlled-export-primary");
+                }
             }
-            finally { writer?.Dispose(); if (heldWriter == null) Interlocked.Exchange(ref active, 0); }
+            finally { writer?.Dispose(); if (_heldWriter == null)
+            {
+                Interlocked.Exchange(ref _active, 0);
+            }
+            }
         }
         public ReplayValidation ValidateOutput(ReplayExportRequest request, Action<ReplayProducerProof> changed, Action check)
         {
@@ -211,7 +229,10 @@ internal static class ReplayActiveOutputObservationChecks
             Need(save.Completion.Wait(TimeSpan.FromSeconds(10)), "Native controlled save deadline.");
             var result = save.Completion.GetAwaiter().GetResult(); Need(result.Succeeded, result.Error);
             Need(result.Timing.OutputObserverCloseCompleted < result.Timing.Published, "Saved preceded output observer closure.");
-            if (retirement != null) retirement.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            if (retirement != null)
+            {
+                retirement.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            }
             else
             {
                 var again = cache.TrySave(id, Stopwatch.GetTimestamp(), output); Need(again.Accepted, again.Rejection);
@@ -236,17 +257,27 @@ internal static class ReplayActiveOutputObservationChecks
                 diagnostic: diagnostics.Add);
             native.Cache = cache; bool injected = false; SafeHandleEvidence evidence = new();
             ReplayActiveOutputObservation captured = null;
-            if (fault == "cleanup") cache.ActiveOutputCreatedForChecks = observer =>
+            if (fault == "cleanup")
+            {
+                cache.ActiveOutputCreatedForChecks = observer =>
             {
                 captured = observer;
-                observer.ClosingForChecks = phase => { if (phase == ReplayActiveOutputObservation.ClosePhase.BeforeHandle) throw new IOException("controlled-cleanup-secondary"); };
+                observer.ClosingForChecks = phase => { if (phase == ReplayActiveOutputObservation.ClosePhase.BeforeHandle)
+                    {
+                        throw new IOException("controlled-cleanup-secondary");
+                    }
+                    };
             };
+            }
             if (fault.StartsWith("close-", StringComparison.Ordinal))
             {
                 var phase = Enum.Parse<ReplayActiveOutputObservation.ClosePhase>(fault[6..]);
                 cache.ActiveOutputCreatedForChecks = observer => observer.ClosingForChecks = current =>
                 {
-                    if (injected || current != phase) return;
+                    if (injected || current != phase)
+                    {
+                        return;
+                    }
                     injected = true; evidence.Handle = observer.OwnedHandleForChecks;
                     evidence.ClosedAtFault = evidence.Handle?.IsClosed;
                     throw new IOException("controlled-" + fault);
@@ -272,17 +303,30 @@ internal static class ReplayActiveOutputObservationChecks
                         "Cleanup failure masked the primary export failure or lost actual observer ownership.");
                     Need(!cache.TrySave(id, Stopwatch.GetTimestamp(), output).Accepted, "New save displaced a failed-close observer.");
                 }
-                else if (fault == "alias") Need(result.Error.Contains("aliases retained input"), "Protected-input alias rejection changed: " + result.Error);
+                else if (fault == "alias")
+                {
+                    Need(result.Error.Contains("aliases retained input"), "Protected-input alias rejection changed: " + result.Error);
+                }
                 else
                 {
                     Need(injected && result.Error.Contains("observer closure"), "Close failure did not reject before publication.");
                     Need(diagnostics.Any(m => m.Contains("controlled-" + fault)), "Close error provenance lost its original cause.");
-                    if (fault == "close-BeforeHandle") Need(evidence.ClosedAtFault == false, "Before-close injection had no genuinely open native handle.");
-                    if (fault == "close-AfterHandle") Need(evidence.ClosedAtFault == true, "After-close injection preceded actual native handle disposal.");
+                    if (fault == "close-BeforeHandle")
+                    {
+                        Need(evidence.ClosedAtFault == false, "Before-close injection had no genuinely open native handle.");
+                    }
+                    if (fault == "close-AfterHandle")
+                    {
+                        Need(evidence.ClosedAtFault == true, "After-close injection preceded actual native handle disposal.");
+                    }
                     Need(evidence.Handle == null || evidence.Handle.IsClosed, "Cleanup retained a confirmed stopped observer's actual native handle.");
                 }
             }
-            finally { if (captured != null) captured.ClosingForChecks = null; source.ConfirmProducerStopped(); }
+            finally { if (captured != null)
+            {
+                captured.ClosingForChecks = null;
+            }
+            source.ConfirmProducerStopped(); }
             cache.CloseAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             Need(!cache.ActiveOutputOwnsResourcesForChecks, "Confirmed producer teardown kept observer-owned resources.");
             using (var ledger = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(cell, "authority", "replay-volume-reservations.json"))))

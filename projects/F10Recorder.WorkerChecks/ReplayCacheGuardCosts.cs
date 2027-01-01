@@ -17,7 +17,11 @@ internal static class ReplayCacheGuardCosts
         internal override ReplayNamespaceIdentity ObserveNamespace(string path, ReplayFileExtent enumerated)
             => new(enumerated.Volume, enumerated.Identity);
     }
-    static void Need(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Need(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static string Hash(string path) { using var input = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(input)); }
     sealed class Source(string directory, ReplayVolumeCapacity volume) : IReplaySessionSource
     {
@@ -58,7 +62,10 @@ internal static class ReplayCacheGuardCosts
             && order.SequenceEqual(providersCompared ? new[] { 0, 0, 0, 0 } : new[] { 0, 100, 250, 250, 100, 0 })
             && (!providersCompared || providers.SequenceEqual(new[] { "default", "retention-shape", "retention-shape", "default" }))
             && DateTime.UtcNow.AddSeconds(80) < p.GetProperty("expiresUtc").GetDateTime(), "Finite component schedule changed/expired.");
-        foreach (var file in p.GetProperty("files").EnumerateObject()) Need(Hash(file.Name) == file.Value.GetString(), "Guard-cost binding changed: " + file.Name);
+        foreach (var file in p.GetProperty("files").EnumerateObject())
+        {
+            Need(Hash(file.Name) == file.Value.GetString(), "Guard-cost binding changed: " + file.Name);
+        }
         string root = Path.GetFullPath(p.GetProperty("output").GetString()), inputRoot = Path.GetFullPath(p.GetProperty("sourceDirectory").GetString());
         string prefix = Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar;
         Need(root.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && inputRoot.StartsWith(prefix, StringComparison.OrdinalIgnoreCase), "Task-owned component scopes required.");
@@ -74,11 +81,17 @@ internal static class ReplayCacheGuardCosts
         void Bound(bool force = false)
         {
             Need(clock.Elapsed.TotalSeconds < 60, "Whole guard-cost component deadline.");
-            if (!force && metricAt != 0 && Stopwatch.GetElapsedTime(metricAt).TotalMilliseconds < 100) return;
+            if (!force && metricAt != 0 && Stopwatch.GetElapsedTime(metricAt).TotalMilliseconds < 100)
+            {
+                return;
+            }
             metricAt = Stopwatch.GetTimestamp(); parent.Refresh(); metricQueries++;
             Need(parent.WorkingSet64 <= 268_435_456 && parent.HandleCount <= 4096, "Guard-cost process envelope exceeded.");
             metricMilliseconds += Stopwatch.GetElapsedTime(metricAt).TotalMilliseconds;
-            if (!force && storageAt != 0 && Stopwatch.GetElapsedTime(storageAt).TotalMilliseconds < 250) return;
+            if (!force && storageAt != 0 && Stopwatch.GetElapsedTime(storageAt).TotalMilliseconds < 250)
+            {
+                return;
+            }
             storageAt = Stopwatch.GetTimestamp(); storageQueries++;
             // Atomic private ledgers, directory metadata and bounded reports/logs
             // have a conservative32MiB reserve; native leaves are queried fresh.
@@ -135,7 +148,10 @@ internal static class ReplayCacheGuardCosts
                                 maintenanceStarted.Set();
                                 cache.Maintain(id);
                                 // Match completion-then-sleep caller cadence.
-                                if (stop.Wait(cadence)) break;
+                                if (stop.Wait(cadence))
+                                {
+                                    break;
+                                }
                             }
                         }
                         catch (Exception error) { maintenanceFailure = error; }
@@ -143,7 +159,10 @@ internal static class ReplayCacheGuardCosts
                     Exception primary = null;
                     try
                     {
-                        if (cadence != 0) Need(maintenanceStarted.Wait(TimeSpan.FromSeconds(2)), "Maintenance arm never started.");
+                        if (cadence != 0)
+                        {
+                            Need(maintenanceStarted.Wait(TimeSpan.FromSeconds(2)), "Maintenance arm never started.");
+                        }
                         for (int n = 0; n < 256; n++)
                         {
                             Bound(); attempted++; long at = Stopwatch.GetTimestamp();
@@ -153,7 +172,10 @@ internal static class ReplayCacheGuardCosts
                                 long ended = Stopwatch.GetTimestamp(); callbackMs += Stopwatch.GetElapsedTime(at, ended).TotalMilliseconds;
                                 lock (rowGate) intervals.Add(new(at, ended));
                             }
-                            if (maintenanceFailure != null) throw new IOException("Concurrent maintenance failed.", maintenanceFailure);
+                            if (maintenanceFailure != null)
+                            {
+                                throw new IOException("Concurrent maintenance failed.", maintenanceFailure);
+                            }
                         }
                         parent.Refresh(); handlesAfterCallbacks = parent.HandleCount;
                     }
@@ -168,8 +190,10 @@ internal static class ReplayCacheGuardCosts
                             finally { AwaitOuterCutoff(); } // Never dispose live owners after a diagnostic write failure.
                         }
                         if (cadence != 0 && primary == null)
+                        {
                             Need(maintenance.Any(m => intervals.Any(i => i.StartedQpc < m.CompletedQpc && i.EndedQpc > m.GateEnteredQpc)),
                                 "No observed overlapping maintenance; cadence comparison is inconclusive.");
+                        }
                     }
                 };
                 ReplaySaveResult result = null; Exception trialFailure = null; long started = Stopwatch.GetTimestamp();
@@ -184,7 +208,11 @@ internal static class ReplayCacheGuardCosts
                     Need(state.Length <= 2_097_152, "Incomplete component report bound.");
                     File.WriteAllBytes(Path.Combine(root, "incomplete-trial-" + ordinal + "-" + reason + ".json"), state);
                 }
-                static void AwaitOuterCutoff() { while (true) Thread.Sleep(100); }
+                static void AwaitOuterCutoff() { while (true)
+                {
+                    Thread.Sleep(100);
+                }
+                }
                 try
                 {
                     var save = cache.TrySave(id, Stopwatch.GetTimestamp(), output); Need(save.Accepted, save.Rejection);
@@ -215,7 +243,10 @@ internal static class ReplayCacheGuardCosts
                     catch (Exception error)
                     {
                         cleanupErrors.Add("trial" + ordinal + ":" + error);
-                        if (trialFailure == null) throw;
+                        if (trialFailure == null)
+                        {
+                            throw;
+                        }
                     }
                 }
                 frozen.Check(); Bound(true);
@@ -228,6 +259,10 @@ internal static class ReplayCacheGuardCosts
             new JsonSerializerOptions { WriteIndented = true, IncludeFields = true });
         Need(bytes.Length <= 2_097_152, "Guard-cost report envelope.");
         File.WriteAllBytes(Path.Combine(root, failure == null ? "result.json" : "failure.json"), bytes);
-        if (failure != null) Console.Error.WriteLine(failure); return failure == null ? 0 : 1;
+        if (failure != null)
+        {
+            Console.Error.WriteLine(failure);
+        }
+        return failure == null ? 0 : 1;
     }
 }

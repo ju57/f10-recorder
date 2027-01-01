@@ -58,7 +58,10 @@ internal static partial class ReplayCalibrationRun
             Require(closure.RootElement.GetProperty("allExactBirthsAbsent").GetBoolean()
                 && closure.RootElement.GetProperty("targetBirths").GetInt32() == 30
                 && closure.RootElement.GetProperty("matchesAuthoritativeBefore").GetBoolean(), "Old process births or user preservation remain uncertain.");
-        foreach (string name in new[] { "admitted-plan.json", "failure.json", "frozen-training-model.json", "storage.csv", "child-admissions.jsonl" }) Bound(Path.Combine(root, name));
+        foreach (string name in new[] { "admitted-plan.json", "failure.json", "frozen-training-model.json", "storage.csv", "child-admissions.jsonl" })
+        {
+            Bound(Path.Combine(root, name));
+        }
         using var failed = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "failure.json"))); var f = failed.RootElement;
         Require(f.GetProperty("result").GetString() == "failed-no-retry"
             && f.GetProperty("error").GetString().Contains("Paired requests do not select the same ordered protected source objects and interval.", StringComparison.Ordinal)

@@ -71,13 +71,15 @@ internal static partial class ReplayCalibrationRun
     sealed class PlaybackSaveController(Func<WorkerRequest, CancellationToken, WorkerReply> send, Settings settings,
         string instance, long launched, Action poll, CancellationToken token, Func<long> testTime = null, int capturePid = 0)
     {
-        bool issued;
+        bool _issued;
         long Timestamp() => testTime?.Invoke() ?? Stopwatch.GetTimestamp();
 
         internal static void Deadline(long start, long now, int seconds)
         {
             if (now < start || Stopwatch.GetElapsedTime(start, now) > TimeSpan.FromSeconds(seconds))
+            {
                 throw new TimeoutException("Playback controller deadline exceeded.");
+            }
         }
 
         internal void CheckStatus(WorkerStatus status)
@@ -112,7 +114,10 @@ internal static partial class ReplayCalibrationRun
                     send(new() { Command = "cancelReplay", ReplayRequestId = request.RequestId }, cleanup.Token);
                 }
                 idle = !status.Saving && status.ReplayRequests.Length == 0 ? idle + 1 : 0;
-                if (idle == 2) return;
+                if (idle == 2)
+                {
+                    return;
+                }
                 cleanup.Token.WaitHandle.WaitOne(35);
             }
         }
@@ -120,17 +125,20 @@ internal static partial class ReplayCalibrationRun
         internal PlaybackPublication Save(long sequence, Action pump = null, WorkerRequest stamped = null,
             Action afterAdmission = null)
         {
-            Require(!issued, "A second Save is prohibited.");
+            Require(!_issued, "A second Save is prohibited.");
             token.ThrowIfCancellationRequested();
             poll();
             token.ThrowIfCancellationRequested();
             long before = stamped?.ReplayTriggerQpc ?? Timestamp();
             Deadline(launched, before, 90);
-            issued = true;
+            _issued = true;
             var outgoing = stamped ?? new WorkerRequest { Command = "save", AfterEvent = sequence }.ForDispatch();
             Require(outgoing.Command == "save" && outgoing.AfterEvent == sequence, "Unbound Save request.");
             Deadline(before, Timestamp(), 1);
-            if (testTime != null) outgoing.ReplayTriggerQpc = before;
+            if (testTime != null)
+            {
+                outgoing.ReplayTriggerQpc = before;
+            }
             using var resultTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             resultTimeout.CancelAfter(TimeSpan.FromSeconds(60) - Stopwatch.GetElapsedTime(before, Timestamp()));
             bool terminal = false;
@@ -155,7 +163,10 @@ internal static partial class ReplayCalibrationRun
                     CheckStatus(status);
                     foreach (var item in status.Events)
                     {
-                        if (item.Sequence <= sequence) continue;
+                        if (item.Sequence <= sequence)
+                        {
+                            continue;
+                        }
                         Require(item.Sequence == sequence + 1, "Worker event gap.");
                         if (item.Kind == "saved")
                         {
@@ -180,7 +191,10 @@ internal static partial class ReplayCalibrationRun
             }
             finally
             {
-                if (!terminal) Settle(outgoing.ReplayTriggerQpc);
+                if (!terminal)
+                {
+                    Settle(outgoing.ReplayTriggerQpc);
+                }
             }
         }
     }

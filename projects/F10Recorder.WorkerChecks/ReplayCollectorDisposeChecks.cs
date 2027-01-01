@@ -6,7 +6,10 @@ internal static class ReplayCollectorDisposeChecks
 {
     internal static int Run(string root)
     {
-        if(Directory.Exists(root)||File.Exists(root))throw new IOException("Preserve prior generic failure fixture.");
+        if(Directory.Exists(root)||File.Exists(root))
+        {
+            throw new IOException("Preserve prior generic failure fixture.");
+        }
         using var owned=PilotStorageObservation.Create(root);
         File.WriteAllBytes(Path.Combine(root,"dummy.bin"),new byte[4096]);
         var plan=new CalibrationPlan(root,"unused-no-engine","controlled-generic-export-failure",new(),[],[],0,0,

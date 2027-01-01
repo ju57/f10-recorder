@@ -27,7 +27,9 @@ internal static partial class ReplayCalibrationRun
         using var document=JsonDocument.Parse(raw);var root=document.RootElement;
         if(!root.TryGetProperty("Resources",out var resources)||!resources.TryGetProperty("FreshCandidateAdmission",out var kind)
             ||kind.GetString()!=SameCaptureRetainedAdmission)
+        {
             return ReplayCalibrationCatalog.ReadEvidence<RetainedCoveragePlan>(raw);
+        }
         Require(raw.Length<=131072,"v10 retained final envelope128KiB bound.");RequireUniqueJsonMembers(root);
         string[] names=["operation","controllerKind","prospectivePlanPath","Resources","createdUtc","expiresUtc","parentHandleBudget",
             "maximumSupportChildren","maximumManagedRoles","maximumOuterRoles","creatorProofPolicy","creatorProofMilliseconds","controlCreatorEvidence",
@@ -175,15 +177,24 @@ internal static partial class ReplayCalibrationRun
             Path.Combine(referenceCell,"reference-oracle","source-data.json"),Path.Combine(referenceCell,"reference-oracle","source","evidence.json"),
             Path.Combine(referenceCell,"reference-oracle","report.json")] : null;
         var presentationBinding=PresentationPlanBinding.For(plan);
-        if(same&&presentationBinding!=null)referenceMetadata=referenceMetadata.Concat(CalibrationPresentationIntegration.Files.Select(n=>Path.Combine(referenceCell,n))).ToArray();
+        if(same&&presentationBinding!=null)
+        {
+            referenceMetadata=referenceMetadata.Concat(CalibrationPresentationIntegration.Files.Select(n=>Path.Combine(referenceCell,n))).ToArray();
+        }
         int referenceFileCount=presentationBinding==null?16:25;
         Require(!same||referenceMetadata?.Length==referenceFileCount&&plan.AdditionalHistoricalReserveBytes==32_000_000,
             "v10 needs its exact closed reference metadata readset/32MB separate reserve.");
         // Reuse the existing selected-object lease for metadata too. This
         // separate bounded owner never opens an unselected original TS input.
         using var referenceOwner=same?new FrozenCalibrationHistory([],referenceFileCount,64,selectedFiles:referenceMetadata):null;
-        if(same)Require(referenceOwner.AllocatedBytes<=32_000_000,"Closed reference metadata32MB bound.");
-        foreach (var pin in plan.Files) Require(HashFile(pin.Key) == pin.Value, "Retained helper/source/runtime metadata binding changed.");
+        if(same)
+        {
+            Require(referenceOwner.AllocatedBytes<=32_000_000,"Closed reference metadata32MB bound.");
+        }
+        foreach (var pin in plan.Files)
+        {
+            Require(HashFile(pin.Key) == pin.Value, "Retained helper/source/runtime metadata binding changed.");
+        }
         Require(plan.Files.ContainsKey(Path.GetFullPath(Environment.ProcessPath)) && plan.Files.ContainsKey(typeof(ReplayCalibrationRun).Assembly.Location)
             && plan.Files.ContainsKey(typeof(CaptureSession).Assembly.Location) && plan.Files.ContainsKey(typeof(Settings).Assembly.Location)
             && plan.Files.TryGetValue(p.OriginalSelectionPath, out var selectionHash) && selectionHash == p.OriginalSelectionSha256
@@ -202,8 +213,11 @@ internal static partial class ReplayCalibrationRun
                 && measured.Model.Volume == capacity.Volume && measured.Model.AllocationUnit == capacity.AllocationUnit,
                 "The original one-minute reference, host, engine and volume must match.");
         }
-        if(same)Require(referenceOwner.Volumes.All(v=>v.Identity==frozen.Volume&&v.AllocationUnit==frozen.AllocationUnit),
+        if(same)
+        {
+            Require(referenceOwner.Volumes.All(v=>v.Identity==frozen.Volume&&v.AllocationUnit==frozen.AllocationUnit),
             "Closed reference metadata volume/unit changed.");
+        }
         ReplayCoverageConfirmation c00 = null;
         ReplaySameCaptureManifest c00Manifest = null;
         ReplaySameCaptureAcceptance c00Acceptance = null;
@@ -232,9 +246,13 @@ internal static partial class ReplayCalibrationRun
                     CalibrationPresentationReference.ReadJson<PresentationClosure>(Path.Combine(sourceCell,CalibrationPresentationReference.ClosureName)));
             }
             else if(reference.RootElement.TryGetProperty("presentation",out var unexpectedPresentation)&&unexpectedPresentation.ValueKind!=JsonValueKind.Null)
+            {
                 throw new IOException("Retained plan cannot silently omit the accepted native presentation reference");
+            }
             foreach(var role in new[]{("policy","source-reference-policy.json"),("audio","source-render-clock.csv"),("video","source-paints.csv"),("costs","source-reference-costs.json")})
+            {
                 Require(HashFile(Path.Combine(sourceCell,role.Item2))==reference.RootElement.GetProperty(role.Item1).GetString(),"Accepted source reference component changed.");
+            }
             // Reject unavailable/substituted accepted oracle dependencies BEFORE
             // selected input copying or either new retained media output.
             var sourceData=Read<SameOracleRaw>(Path.Combine(sourceCell,"reference-oracle","source-data.json"));
@@ -310,8 +328,10 @@ internal static partial class ReplayCalibrationRun
                 && fixedMinute.Select(i => i.Sha256).SequenceEqual(p.Inputs.Select(i => i.ContentSha256)),
                 "Only the genuine immutable C00 mapping/hashes may derive the retained minute.");
             for (int n = 0; n < fixedMinute.Length; n++)
+            {
                 Require(fixedMinute[n].Extent == oldInputs.Single(i => i.Path == p.Inputs[n].OriginalPath).Extent,
                     "C00 original/alias native attribution changed.");
+            }
         }
         Require(selectedBytes is > 0 and <= 200_000_000, "Fixed retained minute exceeds covered input bytes.");
         long whole = checked(plan.RetainedBudgetBytes + plan.OutsideBuildAllowanceBytes + plan.AdditionalHistoricalReserveBytes + NewCohortBytes(plan));
@@ -327,10 +347,13 @@ internal static partial class ReplayCalibrationRun
         }
         using var current = Process.GetCurrentProcess(); DateTime started = DateTime.UtcNow;
         Directory.CreateDirectory(plan.Root); Log.DirectoryPath = plan.Root;
-        if(same)Write(Path.Combine(plan.Root,"reference-metadata-lease.json"),new { files=referenceOwner.FileCount,
+        if(same)
+        {
+            Write(Path.Combine(plan.Root,"reference-metadata-lease.json"),new { files=referenceOwner.FileCount,
             referenceOwner.DirectoryCount,referenceOwner.AllocatedBytes,referenceOwner.Volumes,
             nativeInventoryHash=ReplayReferenceModel.Hash(referenceOwner.Inventory),maximumBytes=32_000_000,
             meaning="Exact16 closed metadata objects held read-only through this helper; no unselected original TS object opened." });
+        }
         Write(Path.Combine(plan.Root, "admitted-plan.json"), new { planHash = expectedHash, plan });
         nativeChildRoot = plan.Root; nativeChildren = 0; nativeChildLimit = plan.MaximumChildren; AdmitNativeChild("retained-confirmation-helper");
         using var sampler = new Sampler(plan, active: false);
@@ -397,8 +420,18 @@ internal static partial class ReplayCalibrationRun
                     {
                         request = r; eligible = r.NativeFiles?.Eligible == true;
                         Require(eligible, "Retained pair lost actual native request ownership.");
-                        if (packet) paired = new(r, original.Scope, () => sampler.Check()); else paired.Verify(r, original.Scope, () => sampler.Check());
-                        if (packet) File.WriteAllLines(Path.Combine(caseRoot, "selection.jsonl"), r.Inputs.Select(i => JsonSerializer.Serialize(i)));
+                        if (packet)
+                        {
+                            paired = new(r, original.Scope, () => sampler.Check());
+                        }
+                        else
+                        {
+                            paired.Verify(r, original.Scope, () => sampler.Check());
+                        }
+                        if (packet)
+                        {
+                            File.WriteAllLines(Path.Combine(caseRoot, "selection.jsonl"), r.Inputs.Select(i => JsonSerializer.Serialize(i)));
+                        }
                     }
                     void Hold(ReplayExportRequest r, Action check)
                     {
@@ -439,13 +472,22 @@ internal static partial class ReplayCalibrationRun
                         AcquisitionSelectionHash: paired.AcquisitionSelectionHash, NativeExport: native);
                     Write(Path.Combine(cell, "sample.json"), sample);
                     actualSamples.Add(sample);
-                    if (packet) Write(Path.Combine(cell, "managed-export.json"), source.LastManagedMux);
-                    else Write(Path.Combine(cell, "runtime-validation-exit.json"), sample.RuntimeProcess);
-                    if (packet) Write(Path.Combine(caseRoot, "native-export-witness.json"), new {
+                    if (packet)
+                    {
+                        Write(Path.Combine(cell, "managed-export.json"), source.LastManagedMux);
+                    }
+                    else
+                    {
+                        Write(Path.Combine(cell, "runtime-validation-exit.json"), sample.RuntimeProcess);
+                    }
+                    if (packet)
+                    {
+                        Write(Path.Combine(caseRoot, "native-export-witness.json"), new {
                         policy = ReplaySaveExport.PolicyIdentity, ownedRequest = true, eligibleAtExport = eligible,
                         pipelineSelected = true, scopeClosed = request.NativeFiles.Closed, request.Partial,
                         selectionIdentity = source.LastOutputSelection.Identity,
                         preparationSelected = staged, preparationJoined = stage?.Joined ?? false, preparation = stage?.Timing });
+                    }
                     PublishCreatorProofs(plan, caseRoot, label, packet ? "packet" : "legacy", source, exportArguments);
                     sampler.EndActive(); sampler.BeginOffline("retained-independent-decode", 32_000_000, 60);
                     var inspection = Inspect(engine, cell, result.File, 60, label, 50, held, plan,
@@ -466,14 +508,20 @@ internal static partial class ReplayCalibrationRun
                         ReplayCalibrationCatalog.ValidateOutput(qualification, measured.Model, Math.Max(1, sampler.MaximumActiveGap));
                     }
                     outputs.Add(qualification); Write(Path.Combine(cell, "qualification-source.json"), qualification);
-                    if (packet) paired.PrepareForReplay(source, () => sampler.Check());
+                    if (packet)
+                    {
+                        paired.PrepareForReplay(source, () => sampler.Check());
+                    }
                 }
             }
             finally { paired?.Dispose(); }
             sampler.EndActive();
             SameOracleResult oracle = same ? CollectSameOracle(plan,engine,outputs.ToArray(),actualSamples.ToArray(),sampler,
                 Path.Combine(Path.GetDirectoryName(p.SameCapture.ManifestPath),"H03"),createSource:false,frozen.Context) : null;
-            if (same) Require(c00Acceptance.Outputs.All(x=>x.SourceEvidenceHash==oracle.SourceEvidenceHash),"Retained oracle source differs from accepted C00 source evidence.");
+            if (same)
+            {
+                Require(c00Acceptance.Outputs.All(x=>x.SourceEvidenceHash==oracle.SourceEvidenceHash),"Retained oracle source differs from accepted C00 source evidence.");
+            }
             sampler.SealClosedCase(label);
             sampler.StopAndCheck();
             if (review != null)
@@ -493,9 +541,12 @@ internal static partial class ReplayCalibrationRun
             confirmation = confirmation with { ConfirmationHash = ReplayCalibrationCatalog.ConfirmationHash(confirmation) };
             ReplayCalibrationCatalog.ValidateConfirmation(confirmation, frozen, parents[1], confirmation.Role, c00);
             Write(Path.Combine(plan.Root, "retained-confirmation.json"), confirmation);
-            if (same) Write(Path.Combine(plan.Root,"independent-acceptance-data.json"),new {
+            if (same)
+            {
+                Write(Path.Combine(plan.Root,"independent-acceptance-data.json"),new {
                 confirmationHash=confirmation.ConfirmationHash,manifestHash=c00Manifest.ManifestHash,oraclePolicy=CalibrationSourceReference.Policy,
                 oracleEvidenceHash=oracle.ReportHash,outputs=oracle.Outputs,status="awaiting-named-independent-review",ordinarySavedSamples=0 });
+            }
             Write(Path.Combine(plan.Root, "result.json"), new { result = "passed-fixed-retained-1m-pair-pending-independent-acceptance",
                 ordinarySavedSamples = 0, captureStarted = false, modelActivated = false, confirmation.ConfirmationHash }); return 0;
         }
@@ -503,6 +554,10 @@ internal static partial class ReplayCalibrationRun
         {
             WriteFailure(plan.Root, e, new { result = "failed-no-retry-no-alternate-window", error = e.ToString(), outputs }); return 1;
         }
-        finally { RecorderRuntime.ExportArgumentObserver = null; foreach (var lease in leases) lease.Dispose(); }
+        finally { RecorderRuntime.ExportArgumentObserver = null; foreach (var lease in leases)
+        {
+            lease.Dispose();
+        }
+        }
     }
 }

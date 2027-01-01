@@ -32,7 +32,9 @@ internal static partial class ReplayCalibrationRun
         var text = new System.Text.StringBuilder();
         int n;
         while ((n = await reader.ReadAsync(buffer.AsMemory()).ConfigureAwait(false)) != 0)
+        {
             text.Append(buffer, 0, Math.Min(n, 4096 - text.Length));
+        }
         return text.ToString();
     }
 
@@ -53,10 +55,15 @@ internal static partial class ReplayCalibrationRun
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        foreach (string arg in OutputOptions) info.ArgumentList.Add(arg);
+        foreach (string arg in OutputOptions)
+        {
+            info.ArgumentList.Add(arg);
+        }
         foreach (string arg in new[] { "--process_id", pid.ToString(CultureInfo.InvariantCulture),
             "--session_name", session, "--timed", "16", "--terminate_after_timed", "--terminate_on_proc_exit" })
+        {
             info.ArgumentList.Add(arg);
+        }
 
         using var child = new Process { StartInfo = info };
         long launched = Stopwatch.GetTimestamp();
@@ -109,7 +116,10 @@ internal static partial class ReplayCalibrationRun
                 Stopwatch.Frequency, launched, exit, timeout, failure, shutdown, warnings, observer.Stream.Error,
                 complete, clean, frames, results
             }, 262144);
-            if (failure == null) Require(clean, "Display comparison inconclusive. Inspect events.json.");
+            if (failure == null)
+            {
+                Require(clean, "Display comparison inconclusive. Inspect events.json.");
+            }
         }
         return 0;
     }

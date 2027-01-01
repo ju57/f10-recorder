@@ -47,14 +47,20 @@ internal static partial class ReplayCalibrationRun
         {
             var required = PlaybackSignal.CueMs.SelectMany((due, i) =>
                 new[] { (due * ms, 17 + i), ((due + 100) * ms, 0) });
-            if (probing) required = required.Concat(probes.Select(due => (due * ms, 0))).OrderBy(x => x.Item1);
+            if (probing)
+            {
+                required = required.Concat(probes.Select(due => (due * ms, 0))).OrderBy(x => x.Item1);
+            }
             Require(frames.Select(f => (f.Loop100ns - origin, (int)f.Id)).SequenceEqual(required)
                 && frames.Where(f => f.Probe).Select(f => f.Loop100ns - origin)
                     .SequenceEqual(probing ? probes.Select(t => t * ms) : [])
                 && frames.Select((f, i) => f.Expected == i + 6 && f.Matched != null &&
                     f.Observed100ns == f.Loop100ns + 4 * ms).All(x => x),
                 "A probe, flash or return to black moved or lost its own confirmation.");
-            if (!probing) baseline = take;
+            if (!probing)
+            {
+                baseline = take;
+            }
             Require(baseline != null && take.Timeline.SequenceEqual(baseline.Timeline) &&
                 take.A.SequenceEqual(baseline.A) && take.B.SequenceEqual(baseline.B) &&
                 take.SpreadMs.SequenceEqual(baseline.SpreadMs), "Black probe changed the scored signal.");
@@ -76,7 +82,10 @@ internal static partial class ReplayCalibrationRun
                 var previous = inject && mode == "duplicate" ? schedule.Transitions[^2] : null;
                 // A late submission leaves a short overlap with the next
                 // scheduled frame, without extending either deadline.
-                if (inject && mode == "overlap") clock += 5 * ms;
+                if (inject && mode == "overlap")
+                {
+                    clock += 5 * ms;
+                }
                 long start = Now();
                 row.Submit = row.PresentReturn = Raw(start);
                 row.PresentResult = 0;
@@ -85,7 +94,10 @@ internal static partial class ReplayCalibrationRun
                 DisplaySample Read(int _)
                 {
                     long elapsed = Now() - start;
-                    if (inject && mode == "crossing" && elapsed == 99 * ms) clock += 2 * ms;
+                    if (inject && mode == "crossing" && elapsed == 99 * ms)
+                    {
+                        clock += 2 * ms;
+                    }
                     long available = !inject ? 5 * ms : mode switch
                     {
                         "missing" or "crossing" => long.MaxValue,
@@ -102,7 +114,9 @@ internal static partial class ReplayCalibrationRun
                             previous.Displayed.Value, Raw(Now()));
                     }
                     if (elapsed < available)
+                    {
                         return new(0, expected - 1, refresh - 1, refresh - 1, Raw(start - ms), Raw(Now()));
+                    }
                     bool Fault(string kind) => inject && mode == kind;
                     return new(0, Fault("foreign") ? expected + 1 : expected, refresh,
                         Fault("mixed") ? refresh + 1 : refresh, Raw(start + (Fault("late") ? 21 : 4) * ms), Raw(Now()));
@@ -113,7 +127,10 @@ internal static partial class ReplayCalibrationRun
             void Health()
             {
                 checks++;
-                if (mode == "busy" && checks > 1) clock += 24 * ms;
+                if (mode == "busy" && checks > 1)
+                {
+                    clock += 24 * ms;
+                }
             }
             string failure = null;
             SignalTake take = null;
@@ -138,14 +155,20 @@ internal static partial class ReplayCalibrationRun
                 }
                 var hit = frames.Single(f => f.Id == target && f.Loop100ns == origin + whenMs * ms);
                 if (mode == "delayed")
+                {
                     Require(hit.Matched == Raw(hit.Loop100ns + 96 * ms), "Wrong delayed confirmation.");
+                }
                 if (error != null)
+                {
                     Require(!frames.Any(f => f.Loop100ns > hit.Loop100ns && f.Id != 0),
                         "A failed observation admitted another flash.");
+                }
                 if (mode is "missing" or "expired" or "duplicate")
+                {
                     Require(hit.Matched == null && hit.Observed100ns == null &&
                         (target == 0 || frames[^1].Id == 0 && frames[^1].Loop100ns == hit.Loop100ns + 100 * ms),
                         "A stale observation was credited or delayed the clear.");
+                }
                 comparisons.Add(new { mode, probing, whenMs, failure, cutoffs, checks, frames = frames.Select(f => new {
                     loopMs = (f.Loop100ns - origin) / ms, f.Id, f.Probe, f.Expected, f.Submit, f.Displayed, f.Matched, f.Polls.Queries
                 }) });
@@ -156,18 +179,27 @@ internal static partial class ReplayCalibrationRun
             {
                 Require(row.Matched == null && row.Observed100ns == null, "Missing evidence supplied a timestamp.");
                 if (target != 0)
+                {
                     Require(frames[^2] == row && frames[^1].Id == 0 &&
                         frames[^1].Loop100ns == row.Loop100ns + (mode == "crossing" ? 101 : 100) * ms,
                         "Stale marker prevented the scheduled clear.");
-                else Require(frames.Count == 24, "Test did not reach the final return to black.");
+                }
+                else
+                {
+                    Require(frames.Count == 24, "Test did not reach the final return to black.");
+                }
             }
             if (mode == "delayed")
+            {
                 Require(row.Observed100ns == row.Loop100ns + 4 * ms && row.Matched == Raw(row.Loop100ns + 96 * ms)
                     && frames[1].Loop100ns == origin + 1100 * ms, "Poll completion substituted for display.");
+            }
             if (mode == "overlap")
+            {
                 Require(row.Observed100ns == origin + 1009 * ms && row.Matched == Raw(origin + 1101 * ms)
                     && frames[1].Loop100ns == origin + 1100 * ms && frames[1].Observed100ns == origin + 1104 * ms,
                     "Overlapping observations changed the clear time or mixed frame identities.");
+            }
             results.Add(new { mode, target, failure, cutoffs, submissions = frames.Count, row.Polls.Queries });
         }
         // The display-only comparison must use the same polling semantics.
@@ -179,7 +211,10 @@ internal static partial class ReplayCalibrationRun
             long start = current;
             return () =>
             {
-                if (current < start + 5 * ms) return null;
+                if (current < start + 5 * ms)
+                {
+                    return null;
+                }
                 row.Displayed = (long)((Int128)(start + 4 * ms) * Stopwatch.Frequency / TimeSpan.TicksPerSecond);
                 return SignalTime(row.Displayed.Value);
             };
@@ -205,7 +240,10 @@ internal static partial class ReplayCalibrationRun
         Run("probes", 0, null, 500);
         Run("busy", 0, null, 56500);
         Run("delayed", 0, null, 28500);
-        foreach (int due in probes) Run("missing", 0, "Marker 0 expected present", due);
+        foreach (int due in probes)
+        {
+            Run("missing", 0, "Marker 0 expected present", due);
+        }
         Run("expired", 0, "Marker 0 expected present", 500);
         Run("foreign", 0, "do not identify", 500);
         Run("mixed", 0, "do not identify", 500);

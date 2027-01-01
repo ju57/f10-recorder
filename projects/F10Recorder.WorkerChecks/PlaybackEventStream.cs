@@ -23,15 +23,18 @@ internal sealed class PlaybackEventStream(int capacity = 32)
         double? DeliveredMs = null, double? CueErrorMs = null, double? DxgiDifferenceMs = null,
         double? VisibleMs = null);
 
-    readonly ConcurrentQueue<Frame> pending = new();
-    readonly List<Frame> delivered = new(capacity);
+    readonly ConcurrentQueue<Frame> _pending = new();
+    readonly List<Frame> _delivered = new(capacity);
     internal string Error { get; private set; }
 
     static long Duration(string field)
     {
         decimal ticks = decimal.Parse(field, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture)
             * Stopwatch.Frequency / 1000;
-        if (Math.Abs(ticks - decimal.Round(ticks)) > 0.001m) throw new FormatException("Fractional tick.");
+        if (Math.Abs(ticks - decimal.Round(ticks)) > 0.001m)
+        {
+            throw new FormatException("Fractional tick.");
+        }
         return checked((long)decimal.Round(ticks));
     }
 
@@ -40,11 +43,16 @@ internal sealed class PlaybackEventStream(int capacity = 32)
         var f = line.Split(',');
         if (f.Length != 19 || !f[2].StartsWith("0x", StringComparison.Ordinal) || f[3] != "DXGI" ||
             f[4] is not ("1" or "2") || f[5] != "0" || f[6] is not ("0" or "1"))
+        {
             throw new FormatException("Unexpected display event.");
+        }
         int pid = int.Parse(f[1], NumberStyles.None, CultureInfo.InvariantCulture);
         ulong swap = ulong.Parse(f[2].AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
         long begin = long.Parse(f[16], NumberStyles.None, CultureInfo.InvariantCulture);
-        if (pid == 0 || swap == 0 || begin == 0) throw new FormatException("Missing identity.");
+        if (pid == 0 || swap == 0 || begin == 0)
+        {
+            throw new FormatException("Missing identity.");
+        }
         long end = checked(begin + Duration(f[8]));
         long? shown = f[6] == "1" ? null : checked(begin + Duration(f[13]));
         return new(pid, swap, f[4][0] - '0', begin, end, shown, received);
@@ -65,20 +73,32 @@ internal sealed class PlaybackEventStream(int capacity = 32)
             {
                 if (buffer[i] != '\n')
                 {
-                    if (line.Length == 2048) Error = "Oversize line";
-                    else line.Append(buffer[i]);
+                    if (line.Length == 2048)
+                    {
+                        Error = "Oversize line";
+                    }
+                    else
+                    {
+                        line.Append(buffer[i]);
+                    }
                     continue;
                 }
                 string value = line.ToString().TrimEnd('\r');
                 line.Clear();
                 if (rows == 0)
                 {
-                    if (value != Header) Error = "Wrong header";
+                    if (value != Header)
+                    {
+                        Error = "Wrong header";
+                    }
                 }
-                else if (rows > capacity) Error = "Too many rows";
+                else if (rows > capacity)
+                {
+                    Error = "Too many rows";
+                }
                 else
                 {
-                    try { pending.Enqueue(Decode(value, received)); }
+                    try { _pending.Enqueue(Decode(value, received)); }
                     catch (Exception e) when (e is FormatException or OverflowException)
                     {
                         Error = $"Invalid row {rows}";
@@ -87,17 +107,22 @@ internal sealed class PlaybackEventStream(int capacity = 32)
                 rows++;
             }
         }
-        if (rows < 2 || line.Length != 0) Error ??= "Empty or truncated stream";
+        if (rows < 2 || line.Length != 0)
+        {
+            Error ??= "Empty or truncated stream";
+        }
     }
 
     // A row still in the queue at shutdown has no controller timestamp.
     internal void Drain()
     {
-        while (pending.TryDequeue(out var frame))
-            delivered.Add(frame with { Delivered = Stopwatch.GetTimestamp() });
+        while (_pending.TryDequeue(out var frame))
+        {
+            _delivered.Add(frame with { Delivered = Stopwatch.GetTimestamp() });
+        }
     }
 
-    internal Frame[] Snapshot() => [.. delivered, .. pending];
+    internal Frame[] Snapshot() => [.. _delivered, .. _pending];
 
     internal static Comparison[] Compare(int pid, ulong swap, Call[] calls, Frame[] frames)
     {

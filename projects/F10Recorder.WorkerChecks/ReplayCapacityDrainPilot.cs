@@ -13,7 +13,11 @@ internal static class ReplayCapacityDrainPilot
     internal const int CaptureSeconds = 15, StopCleanupSeconds = 25, FixtureSeconds = 235, DeadlineSeconds = 300;
     const long Cap = 268_435_456, Stop = 201_326_592, Floor = 60_000_000_000;
     const string ExpiryReason = "Capture capacity monitoring exceeded its qualified coverage; stopping with claims retained.";
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     static long Tick() => Stopwatch.GetTimestamp();
     static void Write(string root, string name, object value)
     {
@@ -36,7 +40,10 @@ internal static class ReplayCapacityDrainPilot
     internal static int Fixture(string root) => CalibrationPattern.Run(root, "H02", manualHandoff: true, lifetimeSeconds: FixtureSeconds);
     internal static int Prepare(string planFile, string root, string engineRoot, string product, string productionData, string catalog)
     {
-        foreach (string path in new[] { planFile, root, engineRoot, product, productionData, catalog }) Require(Path.IsPathFullyQualified(path), "Absolute paths required.");
+        foreach (string path in new[] { planFile, root, engineRoot, product, productionData, catalog })
+        {
+            Require(Path.IsPathFullyQualified(path), "Absolute paths required.");
+        }
         Require(!File.Exists(planFile) && !Directory.Exists(root) && !File.Exists(root), "Fresh admission and output root required.");
         Require(root.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "Task artifact root required.");
         MediaDependency.RootDirectory = engineRoot;
@@ -99,7 +106,10 @@ internal static class ReplayCapacityDrainPilot
         {
             Interlocked.Increment(ref Calls);
             bool delay = Volatile.Read(ref Armed) != 0 && Interlocked.CompareExchange(ref Blocked, 1, 0) == 0;
-            if (!delay) return base.ObserveCapacity(path);
+            if (!delay)
+            {
+                return base.ObserveCapacity(path);
+            }
             EnteredAt = Tick(); Entered.Set();
             try
             {
@@ -163,9 +173,15 @@ internal static class ReplayCapacityDrainPilot
         {
             long at = Stopwatch.Frequency, entered = at + Stopwatch.Frequency / 20;
             long pause = at + Stopwatch.Frequency * 2001 / 1000;
-            if (change == "not-expired") pause = at + Stopwatch.Frequency * 2;
+            if (change == "not-expired")
+            {
+                pause = at + Stopwatch.Frequency * 2;
+            }
             if (change == "entry-expired") { entered = pause; pause += Stopwatch.Frequency; }
-            if (change == "pause-before-entry") pause = entered - 1;
+            if (change == "pause-before-entry")
+            {
+                pause = entered - 1;
+            }
             bool rejected = false; try { RequireExpiry(at, entered, pause, change == "other-stop" ? "another failure" : ExpiryReason); } catch (IOException) { rejected = true; }
             Require(rejected == (change != "valid"), "Expiry witness control failed: " + change); passed++;
         }
@@ -187,10 +203,16 @@ internal static class ReplayCapacityDrainPilot
         string[] shared = plan.GetProperty("sharedFiles").EnumerateArray().Select(p => p.GetString()).ToArray();
         void Bindings()
         {
-            foreach (var file in plan.GetProperty("files").EnumerateObject()) Require(ReplayWorkerLatencyPilot.Hash(file.Name, shared.Contains(file.Name)) == file.Value.GetString(), "Binding changed: " + file.Name);
+            foreach (var file in plan.GetProperty("files").EnumerateObject())
+            {
+                Require(ReplayWorkerLatencyPilot.Hash(file.Name, shared.Contains(file.Name)) == file.Value.GetString(), "Binding changed: " + file.Name);
+            }
             string manifest = plan.GetProperty("runtimeManifest").GetString();
             var closure = ReplayWorkerLatencyPilot.ParseRuntime(Read(manifest, 262144), plan.GetProperty("files").GetProperty(manifest).GetString(), ReplayWorkerLatencyPilot.RuntimeFiles());
-            foreach (var file in closure) Require(ReplayWorkerLatencyPilot.Hash(file.Key) == file.Value, "Runtime binding changed.");
+            foreach (var file in closure)
+            {
+                Require(ReplayWorkerLatencyPilot.Hash(file.Key) == file.Value, "Runtime binding changed.");
+            }
             Require(ReplayWorkerLatencyPilot.Startup() == plan.GetProperty("startup").GetString(), "Startup changed.");
         }
         Bindings();
@@ -214,9 +236,18 @@ internal static class ReplayCapacityDrainPilot
         void Guard(bool foreground = true, bool closing = false)
         {
             Require(total.Elapsed.TotalSeconds < (closing ? 295 : 275), "Whole deadline; cleanup reserved.");
-            if (captureClock.IsRunning && source?.CaptureProducerAbsent != true) Require(captureClock.Elapsed.TotalSeconds < CaptureSeconds, "Actual capture deadline.");
-            if (foreground && fixture != null) Require(!fixture.HasExited && GetForegroundWindow() == fixture.MainWindowHandle, "Owned source lost foreground.");
-            if (total.Elapsed.TotalSeconds - lastScan < .5) return;
+            if (captureClock.IsRunning && source?.CaptureProducerAbsent != true)
+            {
+                Require(captureClock.Elapsed.TotalSeconds < CaptureSeconds, "Actual capture deadline.");
+            }
+            if (foreground && fixture != null)
+            {
+                Require(!fixture.HasExited && GetForegroundWindow() == fixture.MainWindowHandle, "Owned source lost foreground.");
+            }
+            if (total.Elapsed.TotalSeconds - lastScan < .5)
+            {
+                return;
+            }
             lastScan = total.Elapsed.TotalSeconds; var scan = Stopwatch.StartNew();
             long bytes = 0; int count = 0, directories = 0; var pending = new Stack<string>(); pending.Push(root);
             while (pending.TryPop(out string directory))
@@ -230,7 +261,10 @@ internal static class ReplayCapacityDrainPilot
                     try
                     {
                         var attributes = File.GetAttributes(path); Require((attributes & FileAttributes.ReparsePoint) == 0, "Unexpected output reparse.");
-                        if ((attributes & FileAttributes.Directory) != 0) pending.Push(path);
+                        if ((attributes & FileAttributes.Directory) != 0)
+                        {
+                            pending.Push(path);
+                        }
                         else { Require(++count <= 1024, "File cap."); bytes = checked(bytes + new FileInfo(path).Length); }
                     }
                     catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { }
@@ -271,7 +305,11 @@ internal static class ReplayCapacityDrainPilot
             RecorderRuntime.CaptureArgumentObserver = _ => Require(Interlocked.Increment(ref acquisitions) == 1, "A second acquisition is forbidden.");
             RecorderRuntime.ExportArgumentObserver = _ => throw new IOException("This control cannot export.");
             engine = new ReplayEngine(settings, data, true, false, null, coordinator);
-            engine.CaptureStatusChanged += () => { if (coordinator.Stopped && engine.Paused) Interlocked.CompareExchange(ref pauseAt, Tick(), 0); };
+            engine.CaptureStatusChanged += () => { if (coordinator.Stopped && engine.Paused)
+            {
+                Interlocked.CompareExchange(ref pauseAt, Tick(), 0);
+            }
+            };
             engine.Pause(false); Wait(() => ready.Task.IsCompleted, 15000, "Real capture bootstrap deadline."); source = ready.Task.GetAwaiter().GetResult();
             audio = (LoopbackAudio)typeof(CaptureSession).GetField("_audio", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(source);
             var sourceProcess = (Process)typeof(CaptureSession).GetField("_process", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(source);
@@ -287,8 +325,14 @@ internal static class ReplayCapacityDrainPilot
             epoch = (long)epochField.GetValue(coordinator); Require(epoch <= files.EnteredAt, "Genuine capacity epoch must precede blocked query.");
             Wait(() =>
             {
-                if (ffmpeg.HasExited && videoAbsentAt == 0) videoAbsentAt = Tick();
-                if (audio.ProducerAbsent && audioAbsentAt == 0) audioAbsentAt = Tick();
+                if (ffmpeg.HasExited && videoAbsentAt == 0)
+                {
+                    videoAbsentAt = Tick();
+                }
+                if (audio.ProducerAbsent && audioAbsentAt == 0)
+                {
+                    audioAbsentAt = Tick();
+                }
                 return pauseAt != 0 && videoAbsentAt != 0 && audioAbsentAt != 0 && source.CaptureProducerAbsent;
             }, 7000, "Real video/audio drain did not finish while the query remained blocked.");
             Require(!files.Returned.IsSet && !files.TimedOut && coordinator.Stopped && coordinator.CapturePending && engine.Paused
@@ -340,13 +384,26 @@ internal static class ReplayCapacityDrainPilot
             files.Release.Set();
             if (!disposed && engine != null)
             {
-                try { disposal ??= Task.Run(engine.Dispose); if (!disposal.Wait(15000)) throw new IOException("Engine cleanup remained unjoined."); disposal.GetAwaiter().GetResult(); disposed = true; }
+                try { disposal ??= Task.Run(engine.Dispose); if (!disposal.Wait(15000))
+                {
+                    throw new IOException("Engine cleanup remained unjoined.");
+                }
+                disposal.GetAwaiter().GetResult(); disposed = true; }
                 catch (Exception error) { cleanup.Add("engine: " + error.Message); }
             }
             if (fixture != null)
-                try { if (!fixture.HasExited) { fixture.CloseMainWindow(); if (!fixture.WaitForExit(2000)) throw new IOException("Fixture cleanup remained live; outer retained owner must stop it."); } }
+            {
+                try { if (!fixture.HasExited) { fixture.CloseMainWindow(); if (!fixture.WaitForExit(2000))
+                {
+                    throw new IOException("Fixture cleanup remained live; outer retained owner must stop it.");
+                }
+                } }
                 catch (Exception error) { cleanup.Add("fixture: " + error.Message); }
-            if (cleanup.Count != 0) failure ??= new IOException(string.Join("; ", cleanup));
+            }
+            if (cleanup.Count != 0)
+            {
+                failure ??= new IOException(string.Join("; ", cleanup));
+            }
             try
             {
                 Guard(false, true); Bindings();

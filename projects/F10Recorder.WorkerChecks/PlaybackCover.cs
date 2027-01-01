@@ -25,12 +25,27 @@ internal sealed class CoverTransition : PlaybackPresentation
 
     internal void Painted(bool prompt)
     {
-        if (Accepted.HasValue) return;
+        if (Accepted.HasValue)
+        {
+            return;
+        }
         long now = Stopwatch.GetTimestamp();
-        if (prompt) FirstPromptPaint ??= now;
-        if (SurfaceBegin == null) LastPaintBeforeSurface = now;
-        else FirstPaintAfterSurfaceBegin ??= now;
-        if (Submit == null) return;
+        if (prompt)
+        {
+            FirstPromptPaint ??= now;
+        }
+        if (SurfaceBegin == null)
+        {
+            LastPaintBeforeSurface = now;
+        }
+        else
+        {
+            FirstPaintAfterSurfaceBegin ??= now;
+        }
+        if (Submit == null)
+        {
+            return;
+        }
         FirstPaintAfterSubmit ??= now;
         PaintsAfterSubmit++;
     }
@@ -58,83 +73,138 @@ internal static partial class ReplayCalibrationRun
     {
         internal bool Prompt { get; private set; }
         internal bool Ready { get; private set; }
-        volatile bool lostFocus;
-        internal void Deactivated() { if (Ready) lostFocus = true; }
-        internal bool HasFocus(bool foreground) => foreground && !lostFocus;
+        volatile bool _lostFocus;
+        internal void Deactivated()
+        {
+            if (Ready)
+            {
+                _lostFocus = true;
+            }
+        }
+        internal bool HasFocus(bool foreground) => foreground && !_lostFocus;
 
         internal bool Observe(long elapsedMs, bool foreground, bool clicked, bool visible, bool disposed,
             Rectangle bounds, Rectangle primary, Size client, bool escape, bool close, bool stopFile)
         {
-            if (escape) throw new OperationCanceledException("Escape pressed on the test screen.");
-            if (close) throw new OperationCanceledException("Test screen close requested.");
-            if (stopFile) throw new OperationCanceledException("Test directory stop.request found.");
-            if (disposed) throw new IOException("Test screen was disposed.");
-            if (!visible) throw new IOException("Test screen is not visible.");
-            if (bounds != primary) throw new IOException($"Screen coverage mismatch. Window {bounds}, primary {primary}.");
-            if (client != new Size(1920, 1080)) throw new IOException($"Unexpected client size {client}.");
+            if (escape)
+            {
+                throw new OperationCanceledException("Escape pressed on the test screen.");
+            }
+            if (close)
+            {
+                throw new OperationCanceledException("Test screen close requested.");
+            }
+            if (stopFile)
+            {
+                throw new OperationCanceledException("Test directory stop.request found.");
+            }
+            if (disposed)
+            {
+                throw new IOException("Test screen was disposed.");
+            }
+            if (!visible)
+            {
+                throw new IOException("Test screen is not visible.");
+            }
+            if (bounds != primary)
+            {
+                throw new IOException($"Screen coverage mismatch. Window {bounds}, primary {primary}.");
+            }
+            if (client != new Size(1920, 1080))
+            {
+                throw new IOException($"Unexpected client size {client}.");
+            }
             if (Ready)
             {
-                if (!HasFocus(foreground)) throw new OperationCanceledException("Test screen lost foreground after admission.");
+                if (!HasFocus(foreground))
+                {
+                    throw new OperationCanceledException("Test screen lost foreground after admission.");
+                }
                 return true;
             }
             if (elapsedMs >= 8000)
+            {
                 throw new TimeoutException($"Initial focus timed out. Foreground={foreground}, focused click={clicked}.");
-            if (foreground && (!Prompt || clicked)) return Ready = true;
-            if (elapsedMs >= 300) Prompt = true;
+            }
+            if (foreground && (!Prompt || clicked))
+            {
+                return Ready = true;
+            }
+            if (elapsedMs >= 300)
+            {
+                Prompt = true;
+            }
             return false;
         }
     }
 
     sealed class PlaybackCover : IDisposable
     {
-        readonly Forms.Form form;
-        readonly string root;
-        readonly CancellationToken token;
-        readonly CoverGate gate = new();
-        readonly CoverTransition transition = new();
-        readonly Stopwatch elapsed = new();
-        readonly IntPtr handle;
-        readonly List<object> trace;
-        bool escape, close, clicked;
+        readonly Forms.Form _form;
+        readonly string _root;
+        readonly CancellationToken _token;
+        readonly CoverGate _gate = new();
+        readonly CoverTransition _transition = new();
+        readonly Stopwatch _elapsed = new();
+        readonly IntPtr _handle;
+        readonly List<object> _trace;
+        bool _escape, _close, _clicked;
         internal GpuPacingSource Surface { get; private set; }
-        internal CoverTransition Startup => transition;
+        internal CoverTransition Startup => _transition;
 
         internal PlaybackCover(string root, List<object> trace, CancellationToken token, bool warmup)
         {
-            if (warmup) transition.Warmup = new();
-            this.root = root;
-            this.trace = trace;
-            this.token = token;
+            if (warmup)
+            {
+                _transition.Warmup = new();
+            }
+            this._root = root;
+            this._trace = trace;
+            this._token = token;
             CalibrationDesktop.RequireLocalDesktop();
-            form = new Forms.Form { FormBorderStyle = Forms.FormBorderStyle.None, TopMost = true,
+            _form = new Forms.Form { FormBorderStyle = Forms.FormBorderStyle.None, TopMost = true,
                 StartPosition = Forms.FormStartPosition.Manual, Bounds = Forms.Screen.PrimaryScreen.Bounds,
                 BackColor = Color.Black, KeyPreview = true };
             try
             {
-                form.KeyDown += (_, e) => { if (e.KeyCode == Forms.Keys.Escape) escape = true; };
-                form.FormClosing += (_, e) => { close = true; e.Cancel = true; };
-                form.MouseClick += (_, e) =>
+                _form.KeyDown += (_, e) =>
                 {
-                    clicked = gate.Prompt && e.Button == Forms.MouseButtons.Left && form.ContainsFocus;
-                    if (clicked && !gate.Ready) transition.Click = Stopwatch.GetTimestamp();
+                    if (e.KeyCode == Forms.Keys.Escape)
+                    {
+                        _escape = true;
+                    }
                 };
-                form.Deactivate += (_, _) => { clicked = false; gate.Deactivated(); };
-                form.Paint += (_, e) =>
+                _form.FormClosing += (_, e) => { _close = true; e.Cancel = true; };
+                _form.MouseClick += (_, e) =>
                 {
-                    bool prompt = gate.Prompt && !gate.Ready;
+                    _clicked = _gate.Prompt && e.Button == Forms.MouseButtons.Left && _form.ContainsFocus;
+                    if (_clicked && !_gate.Ready)
+                    {
+                        _transition.Click = Stopwatch.GetTimestamp();
+                    }
+                };
+                _form.Deactivate += (_, _) => { _clicked = false; _gate.Deactivated(); };
+                _form.Paint += (_, e) =>
+                {
+                    bool prompt = _gate.Prompt && !_gate.Ready;
                     if (prompt)
+                    {
                         Forms.TextRenderer.DrawText(e.Graphics, "F10 test  ·  Click to focus  ·  Esc to stop",
-                            form.Font, form.ClientRectangle, Color.White,
+                            _form.Font, _form.ClientRectangle, Color.White,
                             Forms.TextFormatFlags.HorizontalCenter | Forms.TextFormatFlags.VerticalCenter);
-                    transition.Painted(prompt);
+                    }
+                    _transition.Painted(prompt);
                 };
-                form.Show();
-                form.Activate();
-                handle = form.Handle;
-                elapsed.Start();
-                while (!Check()) Thread.Sleep(10);
-                transition.Initialize(gate.Prompt, form.Refresh,
-                    () => Surface = new GpuPacingSource(handle, 1920, 1080, 60, root, transition));
+                _form.Show();
+                _form.Activate();
+                _handle = _form.Handle;
+                _elapsed.Start();
+                while (!Check())
+                {
+                    Thread.Sleep(10);
+                }
+                _transition.Initialize(_gate.Prompt, _form.Refresh,
+                    () => Surface = new GpuPacingSource(_handle, 1920, 1080, 60, root, _transition));
                 Surface.PreparePlaybackCover(Pump);
                 Pump();
             }
@@ -143,30 +213,33 @@ internal static partial class ReplayCalibrationRun
 
         bool Check()
         {
-            token.ThrowIfCancellationRequested();
+            _token.ThrowIfCancellationRequested();
             Forms.Application.DoEvents();
-            bool foreground = GetForegroundWindow() == handle;
-            bool waiting = !gate.Ready, prompt = gate.Prompt;
-            bool ready = gate.Observe(elapsed.ElapsedMilliseconds, foreground, clicked, form.Visible, form.IsDisposed,
-                form.Bounds, Forms.Screen.PrimaryScreen.Bounds, form.ClientSize, escape, close,
-                File.Exists(Path.Combine(root, "stop.request")));
-            if (waiting && (ready || prompt != gate.Prompt))
+            bool foreground = GetForegroundWindow() == _handle;
+            bool waiting = !_gate.Ready, prompt = _gate.Prompt;
+            bool ready = _gate.Observe(_elapsed.ElapsedMilliseconds, foreground, _clicked, _form.Visible, _form.IsDisposed,
+                _form.Bounds, Forms.Screen.PrimaryScreen.Bounds, _form.ClientSize, _escape, _close,
+                File.Exists(Path.Combine(_root, "stop.request")));
+            if (waiting && (ready || prompt != _gate.Prompt))
             {
                 // Attach once, including when a prompt times out before admission.
-                trace.Add(new { cover = ready ? "focused" : "waiting-for-click", foreground, clicked,
-                    elapsed.ElapsedMilliseconds, startup = !prompt ? transition : null });
-                if (!ready) form.Refresh();
+                _trace.Add(new { cover = ready ? "focused" : "waiting-for-click", foreground, clicked = _clicked,
+                    ElapsedMilliseconds = _elapsed.ElapsedMilliseconds, startup = !prompt ? _transition : null });
+                if (!ready)
+                {
+                    _form.Refresh();
+                }
             }
             return ready;
         }
 
         internal void Pump() => Require(Check(), "Test screen not admitted.");
         internal void VerifyForeground() =>
-            Require(handle != IntPtr.Zero && gate.HasFocus(GetForegroundWindow() == handle), "Primary cover lost before launch.");
+            Require(_handle != IntPtr.Zero && _gate.HasFocus(GetForegroundWindow() == _handle), "Primary cover lost before launch.");
         public void Dispose()
         {
             try { Surface?.Dispose(); }
-            finally { form.Dispose(); }
+            finally { _form.Dispose(); }
         }
     }
 
@@ -202,7 +275,9 @@ internal static partial class ReplayCalibrationRun
             && !Step(waiting, 400, false, true) && Step(waiting, 410, true, true), "Focused click handling failed.");
         Reject("timeout", () => Step(new(), 8000, false));
         foreach (var reason in new[] { "escape", "close", "file", "disposed", "hidden", "bounds", "size" })
+        {
             Reject(reason, () => Step(new(), 0, true, fault: reason));
+        }
         Require(observed.Values.Distinct().Count() == 9, "Ambiguous stop reasons.");
         long start = Stopwatch.Frequency;
         long At(int ms) => start + ms * Stopwatch.Frequency / 1000;
@@ -243,7 +318,13 @@ internal static partial class ReplayCalibrationRun
         Reject("startup-stop", () => GpuPacingSource.AwaitDisplay(0, 1, start, _ => Match(36),
             () => 0, () => throw new OperationCanceledException("Startup interrupted."), () => pauses++));
         Reject("late-stop", () => GpuPacingSource.AwaitDisplay(0, 1, start, _ => Stale(polls), () => 0,
-            () => { if (++polls == 990) throw new OperationCanceledException("Stop during polling."); }, () => { }));
+            () =>
+            {
+                if (++polls == 990)
+                {
+                    throw new OperationCanceledException("Stop during polling.");
+                }
+            }, () => { }));
         Require(polls == 990, "Late stop was not reached.");
         foreach (byte marker in new byte[] { 0, 17 })
         {
@@ -260,47 +341,64 @@ internal static partial class ReplayCalibrationRun
         Reject("late-cue", () => PlaybackSignal.CheckTimeline(1, cues, 600000001));
         var transitions = new List<object>();
         foreach (bool prompted in new[] { false, true })
-        foreach (bool matched in new[] { false, true })
         {
-            var gate = new CoverGate();
-            var startup = new CoverTransition();
-            int refreshes = 0, surfaces = 0;
-            if (prompted)
+            foreach (bool matched in new[] { false, true })
             {
-                Require(!Step(gate, 301, false) && gate.Prompt, "Missing prompt.");
-                startup.Painted(true);
-                startup.Click = Stopwatch.GetTimestamp();
-                startup.Painted(true); // A later repaint must not replace the first prompt timestamp.
-            }
-            Require(Step(gate, prompted ? 1530 : 10, true, prompted), "Focus missing.");
-            startup.Initialize(gate.Prompt, () =>
-            {
-                Require(gate.Ready && surfaces == 0, "Unexpected prompt refresh order.");
-                refreshes++;
-                startup.Painted(false);
-            }, () => surfaces++);
-            Require(refreshes == (prompted ? 1 : 0) && surfaces == 1 && startup.SurfaceBegin <= startup.SurfaceEnd &&
-                (!prompted || (startup.FirstPromptPaint <= startup.Click && startup.Click <= startup.FocusAdmitted &&
-                    startup.RefreshBegin <= startup.LastPaintBeforeSurface && startup.LastPaintBeforeSurface <= startup.RefreshEnd &&
-                    startup.RefreshEnd <= startup.SurfaceBegin)), "Incorrect focus to surface transition.");
-            // Hold the statistics sequence constant across both focus routes.
-            int reads = 0;
-            startup.Submit = Stopwatch.GetTimestamp();
-            long submit = startup.Submit.Value;
-            long sync = submit + Stopwatch.Frequency / 50;
-            void Acknowledge()
-            {
-                startup.Displayed = GpuPacingSource.AwaitDisplay(0, 1, submit, _ =>
+                var gate = new CoverGate();
+                var startup = new CoverTransition();
+                int refreshes = 0, surfaces = 0;
+                if (prompted)
                 {
-                    if (++reads == 1) return new(0, 0, 0, 0, 0, submit);
-                    return matched ? new(0, 1, 42, 42, sync, sync + 1) : new(0, 0, 0, 0, 0, submit + Stopwatch.Frequency);
-                }, () => 0, () => { if (reads == 1) startup.Painted(false); }, () => { });
+                    Require(!Step(gate, 301, false) && gate.Prompt, "Missing prompt.");
+                    startup.Painted(true);
+                    startup.Click = Stopwatch.GetTimestamp();
+                    startup.Painted(true); // A later repaint must not replace the first prompt timestamp.
+                }
+                Require(Step(gate, prompted ? 1530 : 10, true, prompted), "Focus missing.");
+                startup.Initialize(gate.Prompt, () =>
+                {
+                    Require(gate.Ready && surfaces == 0, "Unexpected prompt refresh order.");
+                    refreshes++;
+                    startup.Painted(false);
+                }, () => surfaces++);
+                Require(refreshes == (prompted ? 1 : 0) && surfaces == 1 && startup.SurfaceBegin <= startup.SurfaceEnd &&
+                    (!prompted || (startup.FirstPromptPaint <= startup.Click && startup.Click <= startup.FocusAdmitted &&
+                        startup.RefreshBegin <= startup.LastPaintBeforeSurface && startup.LastPaintBeforeSurface <= startup.RefreshEnd &&
+                        startup.RefreshEnd <= startup.SurfaceBegin)), "Incorrect focus to surface transition.");
+                // Hold the statistics sequence constant across both focus routes.
+                int reads = 0;
+                startup.Submit = Stopwatch.GetTimestamp();
+                long submit = startup.Submit.Value;
+                long sync = submit + Stopwatch.Frequency / 50;
+                void Acknowledge()
+                {
+                    startup.Displayed = GpuPacingSource.AwaitDisplay(0, 1, submit, _ =>
+                    {
+                        if (++reads == 1)
+                        {
+                            return new(0, 0, 0, 0, 0, submit);
+                        }
+                        return matched ? new(0, 1, 42, 42, sync, sync + 1) : new(0, 0, 0, 0, 0, submit + Stopwatch.Frequency);
+                    }, () => 0, () =>
+                    {
+                        if (reads == 1)
+                        {
+                            startup.Painted(false);
+                        }
+                    }, () => { });
+                }
+                if (matched)
+                {
+                    Acknowledge();
+                }
+                else
+                {
+                    Reject(prompted ? "prompt-zero" : "auto-zero", Acknowledge);
+                }
+                Require(reads == 2 && startup.PaintsAfterSubmit == 1 && startup.FirstPaintAfterSubmit >= submit &&
+                    startup.Displayed == (matched ? sync : (long?)null), "Paint supplied display evidence.");
+                transitions.Add(new { prompted, refreshes, surfaces, reads, matched, startup.PaintsAfterSubmit });
             }
-            if (matched) Acknowledge();
-            else Reject(prompted ? "prompt-zero" : "auto-zero", Acknowledge);
-            Require(reads == 2 && startup.PaintsAfterSubmit == 1 && startup.FirstPaintAfterSubmit >= submit &&
-                startup.Displayed == (matched ? sync : (long?)null), "Paint supplied display evidence.");
-            transitions.Add(new { prompted, refreshes, surfaces, reads, matched, startup.PaintsAfterSubmit });
         }
         CheckDisplayPolls(root);
         CheckCoverSchedules();
@@ -373,8 +471,11 @@ internal static partial class ReplayCalibrationRun
                     }
                 }
             }
-            else RunCoverSequence(includeGap, start, WaitUntil,
+            else
+            {
+                RunCoverSequence(includeGap, start, WaitUntil,
                 id => cover.Surface.PresentPlaybackMarker(id, Enter(id), timer), trace);
+            }
             cover.Pump();
             return 0;
         }
@@ -399,7 +500,10 @@ internal static partial class ReplayCalibrationRun
         }
         finally
         {
-            foreach (var row in schedule.Transitions) transitions.Add((row.Id, row));
+            foreach (var row in schedule.Transitions)
+            {
+                transitions.Add((row.Id, row));
+            }
         }
         for (int i = 0; i < 4; i++)
         {
@@ -421,7 +525,10 @@ internal static partial class ReplayCalibrationRun
         {
             pump();
             long due = markers.Step(now());
-            if (markers.Cues.Count == count && markers.Settled) return;
+            if (markers.Cues.Count == count && markers.Settled)
+            {
+                return;
+            }
             pause(Math.Max(0, due - now()));
         }
     }
