@@ -12,7 +12,10 @@ internal static class ReplayWorkerPilotManifestChecks
         string[] selected = [first, second];
         byte[] good = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, string> { [first] = "AA", [second] = "BB" });
         static string Hash(byte[] raw) => Convert.ToHexString(SHA256.HashData(raw));
-        if (ReplayWorkerLatencyPilot.ParseRuntime(good, Hash(good), selected).Count != 2) throw new IOException("Complete bound manifest rejected.");
+        if (ReplayWorkerLatencyPilot.ParseRuntime(good, Hash(good), selected).Count != 2)
+        {
+            throw new IOException("Complete bound manifest rejected.");
+        }
         int rejected = 0;
         void Reject(byte[] raw, string hash, string[] paths)
         {

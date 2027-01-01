@@ -85,9 +85,18 @@ internal static class ReplayRetirementChecks
         public void Export(IReadOnlyList<string> arguments, string snapshot)
         {
             ExportEntered.Set();
-            if (!ReleaseExport.Wait(TimeSpan.FromSeconds(8))) throw new IOException("Controlled export deadline.");
-            if (Disposed || !Directory.Exists(snapshot)) throw new IOException("Retirement disposed accepted export inputs.");
-            if (failExport) throw new IOException("Controlled accepted export failed truthfully.");
+            if (!ReleaseExport.Wait(TimeSpan.FromSeconds(8)))
+            {
+                throw new IOException("Controlled export deadline.");
+            }
+            if (Disposed || !Directory.Exists(snapshot))
+            {
+                throw new IOException("Retirement disposed accepted export inputs.");
+            }
+            if (failExport)
+            {
+                throw new IOException("Controlled accepted export failed truthfully.");
+            }
             File.WriteAllBytes(arguments[^1], new byte[2048]);
         }
         internal Action DuringDispose { get; set; }
@@ -932,7 +941,10 @@ internal static class ReplayRetirementChecks
 
     internal static int Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Fresh retirement evidence root required.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Fresh retirement evidence root required.");
+        }
         Directory.CreateDirectory(root);
         string previousAuthority = ProfileOwnership.RootDirectory, previousLog = Log.DirectoryPath;
         var results = new List<object>(); int failed = 0;
@@ -1031,7 +1043,10 @@ internal static class ReplayRetirementChecks
                     source.ReleaseExport.Set();
                     try { engine.Dispose(); } catch (Exception ex) { failure ??= ex; }
                 }
-                if (failure != null) failed++;
+                if (failure != null)
+                {
+                    failed++;
+                }
                 results.Add(new { name = Diagnostic(stage) ?? "normal-retirement", failExport, passed = failure == null, error = failure?.ToString() });
             }
         }
@@ -1040,5 +1055,5 @@ internal static class ReplayRetirementChecks
             effects = "Isolated authority, synthetic transport metadata, paused and resumed supervisors with controlled providers, exports and retirement failures. No live capture, engine child, audio devices, model activation, user settings/startup or installation." }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"Retirement checks: {results.Count - failed}/{results.Count} passed."); return failed == 0 ? 0 : 1;
     }
-    static void Require(bool yes, string reason) { if (!yes) throw new IOException(reason); }
+    static void Require(bool yes, string reason) { if (!yes) { throw new IOException(reason); } }
 }

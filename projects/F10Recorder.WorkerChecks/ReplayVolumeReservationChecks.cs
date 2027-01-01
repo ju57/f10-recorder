@@ -19,8 +19,14 @@ internal static class ReplayVolumeReservationChecks
         string Volume(string path) => Volumes.FirstOrDefault(v => path.StartsWith(v.Key, StringComparison.OrdinalIgnoreCase)).Value.Volume ?? "volume-a";
         internal override ReplayFileExtent Observe(string path)
         {
-            if (Unknown) throw new IOException("Controlled unavailable allocation metadata.");
-            if (MissingMetadata) throw new FileNotFoundException("Controlled metadata-open disappearance.");
+            if (Unknown)
+            {
+                throw new IOException("Controlled unavailable allocation metadata.");
+            }
+            if (MissingMetadata)
+            {
+                throw new FileNotFoundException("Controlled metadata-open disappearance.");
+            }
             var observed = base.Observe(path);
             return observed with { Volume = Volume(path), AllocationUnit = Unit, AllocatedBytes = Allocations.GetValueOrDefault(path, observed.AllocatedBytes) };
         }
@@ -38,7 +44,11 @@ internal static class ReplayVolumeReservationChecks
         }
     }
 
-    static void Require(bool condition, string message) { if (!condition) throw new IOException(message); }
+    static void Require(bool condition, string message) { if (!condition)
+    {
+        throw new IOException(message);
+    }
+    }
     static void Reject(Action action, string expectedReason = null)
     {
         try { action(); }
@@ -49,7 +59,11 @@ internal static class ReplayVolumeReservationChecks
     static void WaitFor(Func<bool> condition, string message)
     {
         var elapsed = Stopwatch.StartNew();
-        while (!condition()) { if (elapsed.Elapsed > TimeSpan.FromSeconds(8)) throw new IOException(message); Thread.Sleep(20); }
+        while (!condition()) { if (elapsed.Elapsed > TimeSpan.FromSeconds(8))
+        {
+            throw new IOException(message);
+        }
+        Thread.Sleep(20); }
     }
     static ReplayVolumeClaim Claim(string directory, string name, long peak, string volume = "volume-a") => new(Path.Combine(directory, name), directory, volume, 1, peak);
     static string Owner() => Guid.NewGuid().ToString("N");
@@ -57,7 +71,10 @@ internal static class ReplayVolumeReservationChecks
     // The ordinary WorkerChecks entry point must route this flag before worker startup.
     internal static int Dispatch(string[] args)
     {
-        if (args.Length != 5 || args[0] != "--replay-volume-reservation-child") return 2;
+        if (args.Length != 5 || args[0] != "--replay-volume-reservation-child")
+        {
+            return 2;
+        }
         string root = Path.GetFullPath(args[1]), owner = args[2], role = args[3], gate = Path.GetFullPath(args[4]);
         var files = new CapacityFiles { Gate = role == "first" ? gate : null };
         File.WriteAllText(gate + "." + role + ".started", "started");
@@ -75,8 +92,13 @@ internal static class ReplayVolumeReservationChecks
     {
         var start = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
             start.ArgumentList.Add(Assembly.GetEntryAssembly().Location);
-        foreach (string argument in new[] { "--replay-volume-reservation-child", root, owner, role, gate }) start.ArgumentList.Add(argument);
+        }
+        foreach (string argument in new[] { "--replay-volume-reservation-child", root, owner, role, gate })
+        {
+            start.ArgumentList.Add(argument);
+        }
         return Process.Start(start);
     }
 
@@ -399,7 +421,10 @@ internal static class ReplayVolumeReservationChecks
         Check("owner-bound-preserves-ledger", directory =>
         {
             var files = new CapacityFiles(); string security = Path.Combine(directory, "private"); var store = new ReplayVolumeReservations(security);
-            for (int i = 0; i < 128; i++) store.Update(Owner(), [Claim(directory, i.ToString(), 0)], files);
+            for (int i = 0; i < 128; i++)
+            {
+                store.Update(Owner(), [Claim(directory, i.ToString(), 0)], files);
+            }
             Reject(() => store.Update(Owner(), [Claim(directory, "over", 0)], files));
             new ReplayVolumeReservations(security).Release(Owner());
         });
@@ -409,7 +434,10 @@ internal static class ReplayVolumeReservationChecks
             store.Update(owner, [Claim(directory, "held", 6000)], files);
             Reject(() => store.Update(owner, Enumerable.Range(0, 8193).Select(i => Claim(directory, i.ToString(), 0)).ToArray(), files), "exceeds its bound");
             string longMissing = directory;
-            for (int i = 0; i < 12; i++) longMissing = Path.Combine(longMissing, new string('x', 80));
+            for (int i = 0; i < 12; i++)
+            {
+                longMissing = Path.Combine(longMissing, new string('x', 80));
+            }
             Reject(() => store.Update(owner, Enumerable.Range(0, 8192).Select(i => Claim(longMissing, i.ToString(), 0)).ToArray(), files), "byte bound");
             Reject(() => store.Update(Owner(), [Claim(directory, "incoming", 4001)], files));
         });
@@ -437,11 +465,22 @@ internal static class ReplayVolumeReservationChecks
             {
                 File.WriteAllText(gate + ".continue", "continue");
                 bool firstAbsent = false, secondAbsent = second == null;
-                try { if (!first.HasExited) first.Kill(); firstAbsent = first.WaitForExit(2000); }
+                try { if (!first.HasExited)
+                {
+                    first.Kill();
+                }
+                firstAbsent = first.WaitForExit(2000); }
                 finally
                 {
-                    if (second != null) try { if (!second.HasExited) second.Kill(); secondAbsent = second.WaitForExit(2000); }
+                    if (second != null)
+                    {
+                        try { if (!second.HasExited)
+                        {
+                            second.Kill();
+                        }
+                        secondAbsent = second.WaitForExit(2000); }
                         finally { second.Dispose(); }
+                    }
                 }
                 Require(firstAbsent && secondAbsent, "Owned reservation child absence is unconfirmed.");
             }

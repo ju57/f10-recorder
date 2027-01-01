@@ -23,7 +23,9 @@ internal static partial class ReplayCalibrationCatalogChecks
         check("dual-duration-bound", accepted.Model?.Playback?.Key == key && Applicable(accepted.Model, root)
             && accepted.Model.ReplayMinutes == key.Minutes && valid.Measurement.ReceiptHash == report.MeasurementHash);
         if (key.Minutes != 5)
+        {
             return;
+        }
         // Keep the assembled receipt and its readback report untouched.
         string directory = Path.Combine(root, "dual-mutations");
         TrustedStorage.CreatePrivateDirectory(directory);
@@ -47,7 +49,9 @@ internal static partial class ReplayCalibrationCatalogChecks
         // ObserveCapacity reads metadata only. Never write into the system directory.
         string system = Environment.SystemDirectory;
         if (ReplayStorage.ObserveCapacity(system).Volume != model.Volume)
+        {
             check("dual-other-destination-volume", !Applicable(model, system) && Applicable(model, root));
+        }
         check("dual-no-default-endpoint", Read(key with
         {
             Endpoint = ""

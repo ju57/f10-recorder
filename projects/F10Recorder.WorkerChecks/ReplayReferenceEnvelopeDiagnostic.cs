@@ -14,7 +14,7 @@ internal static class ReplayReferenceEnvelopeDiagnostic
         internal override ReplayFileExtent Observe(string path) => observed[Path.GetFullPath(path)];
     }
     static string Hash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason) { if (!value) { throw new IOException(reason); } }
     internal static int Run(string path, string expectedHash)
     {
         var clock = Stopwatch.StartNew();
@@ -24,7 +24,10 @@ internal static class ReplayReferenceEnvelopeDiagnostic
             && !Directory.Exists(p.Root) && !File.Exists(p.Root)
             && Path.GetFullPath(p.Root).StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
             "Fresh bounded diagnostic scope required.");
-        foreach (var file in p.Files) Require(Hash(file.Key) == file.Value, "Changed diagnostic binding: " + file.Key);
+        foreach (var file in p.Files)
+        {
+            Require(Hash(file.Key) == file.Value, "Changed diagnostic binding: " + file.Key);
+        }
         Require(new FileInfo(p.Manifest).Length <= 65536 && new FileInfo(p.Model).Length <= 65536, "Small original metadata only.");
         Directory.CreateDirectory(p.Root); Log.DirectoryPath = p.Root;
         MediaDependency.RootDirectory = p.EngineRoot; // Verified reuse, no repair or probe.
@@ -59,7 +62,10 @@ internal static class ReplayReferenceEnvelopeDiagnostic
             double? tailGap = lastEnd.HasValue ? selection.End - lastEnd.Value : null;
             var demand = model.Estimate(selection, scope ?? model.Scope, p.SourceDirectory);
             bool actual = demand.Kind == ReplayOutputEvidenceKind.CalibratedEstimate;
-            if (actual != numeric) failed++;
+            if (actual != numeric)
+            {
+                failed++;
+            }
             rows.Add(new { name, syntheticGuardControl = synthetic, reconstructedPrefix = !synthetic,
                 exactPressTimePrefixKnown = false, expectedNumeric = numeric, actualNumeric = actual, demand.Kind, demand.Reason,
                 selection.Start, selection.End, selection.Closed, inputCount = selection.Inputs.Count,
@@ -74,7 +80,9 @@ internal static class ReplayReferenceEnvelopeDiagnostic
                 diagnosticOnly = "No output/capacity reservation, export, catalog, publication or Saved is performed." });
         }
         foreach (int last in new[] { 298, 299, 300, 301 })
+        {
             Case("preserved-prefix-" + last, Selection(last, p.RequestedEnd), last >= 300);
+        }
         double edge = segments[299].End + 1.25;
         Case("tail-below-1.25", Selection(299, edge - .000001), true);
         Case("tail-exact-1.25", Selection(299, edge), true);

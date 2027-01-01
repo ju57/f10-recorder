@@ -14,8 +14,8 @@ namespace F10Recorder;
 internal static class ReplayPostClosePhasePilot
 {
     const string RefusePublication = "Post-close phase pilot refuses media validation/publication.";
-    static readonly JsonSerializerOptions Json = new() { IncludeFields = true, WriteIndented = true };
-    static void Need(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static readonly JsonSerializerOptions s_json = new() { IncludeFields = true, WriteIndented = true };
+    static void Need(bool value, string reason) { if (!value) { throw new IOException(reason); } }
     static string Hash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
     static byte[] ReadBounded(string path, int maximum)
     {
@@ -51,7 +51,10 @@ internal static class ReplayPostClosePhasePilot
         internal override ReplayFileExtent Observe(string path)
         {
             if (!path.EndsWith(".partial.mp4", StringComparison.OrdinalIgnoreCase)
-                && !path.Contains(".partial.mp4.work" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return base.Observe(path);
+                && !path.Contains(".partial.mp4.work" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                return base.Observe(path);
+            }
             long started = Stopwatch.GetTimestamp(); OutputQueries++;
             try { return mode == "ordinary" ? base.Observe(path) : Metadata(path); }
             finally
@@ -67,7 +70,10 @@ internal static class ReplayPostClosePhasePilot
             void Phase(string next)
             {
                 long now = Stopwatch.GetTimestamp();
-                if (phase != null) trace.Phases.Add(new(phase, phaseAt, now));
+                if (phase != null)
+                {
+                    trace.Phases.Add(new(phase, phaseAt, now));
+                }
                 phase = next; phaseAt = now;
             }
             SafeFileHandle file = null;
@@ -79,12 +85,21 @@ internal static class ReplayPostClosePhasePilot
             if (file.IsInvalid)
             {
                 int error = Marshal.GetLastWin32Error();
-                if (error == 2) throw new FileNotFoundException("Metadata leaf absent.", path);
-                if (error == 3) throw new DirectoryNotFoundException(path);
+                if (error == 2)
+                {
+                    throw new FileNotFoundException("Metadata leaf absent.", path);
+                }
+                if (error == 3)
+                {
+                    throw new DirectoryNotFoundException(path);
+                }
                 throw new Win32Exception(error, path);
             }
             Phase("StandardInfo");
-            if (!GetFileInformationByHandleEx(file, 1, out var info, (uint)Marshal.SizeOf<StandardInformation>())) throw new Win32Exception();
+            if (!GetFileInformationByHandleEx(file, 1, out var info, (uint)Marshal.SizeOf<StandardInformation>()))
+            {
+                throw new Win32Exception();
+            }
             Need(info.Directory == 0, "Metadata output must be a file.");
             Phase("VolumePath");
             var name = new StringBuilder(256);
@@ -99,7 +114,10 @@ internal static class ReplayPostClosePhasePilot
             Need(resolved.StartsWith(@"\\?\Volume{", StringComparison.OrdinalIgnoreCase) && end >= 0, "Metadata local volume required.");
             string volume = resolved[..(end + 2)];
             Phase("AllocationUnit");
-            if (!GetDiskFreeSpaceW(volume, out uint sectors, out uint sectorBytes, out _, out _)) throw new Win32Exception();
+            if (!GetDiskFreeSpaceW(volume, out uint sectors, out uint sectorBytes, out _, out _))
+            {
+                throw new Win32Exception();
+            }
             Phase("Identity");
             return ReplayStorage.Validate(new(volume, Native.DirectoryIdentity(file), info.AllocationSize, info.EndOfFile, checked((long)sectors * sectorBytes)));
             }
@@ -107,7 +125,14 @@ internal static class ReplayPostClosePhasePilot
             finally
             {
                 Phase("Close"); file?.Dispose(); Phase(null); trace.CompletedQpc = Stopwatch.GetTimestamp();
-                if (OutputObservations.Count < 4096) OutputObservations.Add(trace); else OutputTraceOverflow = true;
+                if (OutputObservations.Count < 4096)
+                {
+                    OutputObservations.Add(trace);
+                }
+                else
+                {
+                    OutputTraceOverflow = true;
+                }
             }
         }
         internal override ReplayNamespaceIdentity ObserveNamespace(string path, ReplayFileExtent enumerated)
@@ -141,7 +166,10 @@ internal static class ReplayPostClosePhasePilot
             long at = Stopwatch.GetTimestamp(); Exception error = null;
             try { writer.Dispose(); } catch (Exception ex) { error = ex; }
             bool closed = WriterHandle?.IsClosed == true;
-            if (!closed) CloseUncertain = true;
+            if (!closed)
+            {
+                CloseUncertain = true;
+            }
             WriterCloses.Add(new { seed = Seed, at, completed = Stopwatch.GetTimestamp(), closed, error = error?.ToString(), CloseUncertain });
             return error;
         }
@@ -150,7 +178,15 @@ internal static class ReplayPostClosePhasePilot
         public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection)
         {
             var demand = new ReplayCalibrationAvailability(unqualifiedModel, null).Estimate(selection, unqualifiedModel.Scope, directory);
-            EstimateCalls++; if (Seed) SeedDemand = demand; else ProbeDemand = demand;
+            EstimateCalls++;
+            if (Seed)
+            {
+                SeedDemand = demand;
+            }
+            else
+            {
+                ProbeDemand = demand;
+            }
             Need(demand.Kind == ReplayOutputEvidenceKind.CalibratedEstimate && demand.Revision == unqualifiedModel.Revision
                 && demand.SelectionIdentity == selection.Identity && demand.ExporterIdentity == selection.ExporterIdentity
                 && demand.Volume == unqualifiedModel.Volume && demand.AllocationUnit == unqualifiedModel.AllocationUnit,
@@ -180,7 +216,10 @@ internal static class ReplayPostClosePhasePilot
                         if (writer != null)
                         {
                             var closeError = CloseWriter(writer);
-                            if (closeError != null && primary == null) throw new IOException("Seed writer close failed.", closeError);
+                            if (closeError != null && primary == null)
+                            {
+                                throw new IOException("Seed writer close failed.", closeError);
+                            }
                         }
                     }
                     check();
@@ -191,7 +230,10 @@ internal static class ReplayPostClosePhasePilot
         }
         public ReplayValidation ValidateOutput(ReplayExportRequest request, Action<ReplayProducerProof> changed, Action check)
         {
-            if (!Seed) throw new IOException(RefusePublication);
+            if (!Seed)
+            {
+                throw new IOException(RefusePublication);
+            }
             // Explicit simulated trust for a dummy file. The real native owner
             // exercises Cache completion/retention, not decoder correctness.
             var lease = new ReplayPublicationLease(request.Partial);
@@ -219,7 +261,10 @@ internal static class ReplayPostClosePhasePilot
             && plan.GetProperty("writePasses").GetInt32() == 2
             && plan.GetProperty("callbackCadenceMilliseconds").GetInt32() == 100
             && DateTime.UtcNow.AddSeconds(90) < plan.GetProperty("expiresUtc").GetDateTime(), "Finite phase boundary changed/expired.");
-        foreach (var file in plan.GetProperty("files").EnumerateObject()) Need(Hash(file.Name) == file.Value.GetString(), "Changed binding: " + file.Name);
+        foreach (var file in plan.GetProperty("files").EnumerateObject())
+        {
+            Need(Hash(file.Name) == file.Value.GetString(), "Changed binding: " + file.Name);
+        }
         string root = Path.GetFullPath(plan.GetProperty("root").GetString());
         string sourceRoot = Path.GetFullPath(plan.GetProperty("sourceDirectory").GetString());
         string prefix = Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar;
@@ -230,7 +275,7 @@ internal static class ReplayPostClosePhasePilot
         Need(plan.GetProperty("files").TryGetProperty(modelPath, out var modelHash), "Bound diagnostic model required.");
         byte[] modelBytes = ReadBounded(modelPath, 65536);
         Need(Convert.ToHexString(SHA256.HashData(modelBytes)) == modelHash.GetString(), "Diagnostic model changed before parsing.");
-        var model = JsonSerializer.Deserialize<ReplayReferenceModel>(modelBytes, Json);
+        var model = JsonSerializer.Deserialize<ReplayReferenceModel>(modelBytes, s_json);
         Need(model != null, "No diagnostic model.");
         using var owned = PilotStorageObservation.Create(root);
         var clock = Stopwatch.StartNew(); using var process = Process.GetCurrentProcess();
@@ -283,7 +328,7 @@ internal static class ReplayPostClosePhasePilot
         }
         void Write(string name, object value)
         {
-            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(value, Json);
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(value, s_json);
             Need(bytes.Length <= 8_388_608, "8MiB diagnostic report cap.");
             using var output = new FileStream(Path.Combine(root, name), FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             output.Write(bytes);
@@ -293,7 +338,10 @@ internal static class ReplayPostClosePhasePilot
         void Quarantine(string reason)
         {
             Diagnose("incomplete.json", new { stage, written, callbacks, reason, writerCloses = source?.WriterCloses });
-            while (true) Thread.Sleep(100); // Outer cutoff terminates; no live owner disposal.
+            while (true)
+            {
+                Thread.Sleep(100); // Outer cutoff terminates; no live owner disposal.
+            }
         }
         ReplaySaveResult Finish(SaveSubmission submission)
         {
@@ -371,16 +419,25 @@ internal static class ReplayPostClosePhasePilot
                 FileStream writer = null; Exception bodyFailure = null;
                 void CloseWriter()
                 {
-                    if (writer == null) return;
+                    if (writer == null)
+                    {
+                        return;
+                    }
                     var closeError = source.CloseWriter(writer);
                     writer = null;
-                    if (closeError != null && bodyFailure == null) throw new IOException("Probe writer close failed.", closeError);
+                    if (closeError != null && bodyFailure == null)
+                    {
+                        throw new IOException("Probe writer close failed.", closeError);
+                    }
                 }
                 void Mark(string name) => markers.Add(new { name, qpc = Stopwatch.GetTimestamp(), written, callbacks });
                 void Callback(bool boundary = false)
                 {
                     Bound(force: boundary); long now = Stopwatch.GetTimestamp();
-                    if (!boundary && callbackAt != 0 && Stopwatch.GetElapsedTime(callbackAt, now).TotalMilliseconds < 100) return;
+                    if (!boundary && callbackAt != 0 && Stopwatch.GetElapsedTime(callbackAt, now).TotalMilliseconds < 100)
+                    {
+                        return;
+                    }
                     long start = Stopwatch.GetTimestamp(), previous = callbackAt; callbackAt = start; callbacks++;
                     try { check(); }
                     finally { callbackIntervals.Add(new { start, end = Stopwatch.GetTimestamp(), previous, stage, boundary }); }
@@ -398,7 +455,10 @@ internal static class ReplayPostClosePhasePilot
                     for (int pass = 0; pass < 2; pass++)
                     {
                         stage = pass == 0 ? "dense-growth" : "same-length-rewrite"; Mark(stage);
-                        if (pass != 0) writer.Position = 0;
+                        if (pass != 0)
+                        {
+                            writer.Position = 0;
+                        }
                         while (writer.Position < 800_000_000)
                         {
                             Bound(); int count = (int)Math.Min(block.Length, 800_000_000 - writer.Position);
@@ -413,7 +473,10 @@ internal static class ReplayPostClosePhasePilot
                 finally { CloseWriter(); }
             };
             stage = "probe"; result = Finish(cache.TrySave(id, Stopwatch.GetTimestamp(), clips));
-            if (!source.OutputProducerStopped) Quarantine("Output owner closure unconfirmed; outer cutoff owns cleanup.");
+            if (!source.OutputProducerStopped)
+            {
+                Quarantine("Output owner closure unconfirmed; outer cutoff owns cleanup.");
+            }
             guardReproduced = result.Error?.Contains("storage observation exceeded 500 ms", StringComparison.Ordinal) == true;
             Need(!result.Succeeded && (guardReproduced || result.Error?.Contains(RefusePublication, StringComparison.Ordinal) == true), "Unexpected probe outcome: " + result.Error);
             Need(result.Timing.ValidationCompleted == null && result.Timing.Published == null, "Probe reached publication.");
@@ -433,7 +496,10 @@ internal static class ReplayPostClosePhasePilot
         catch (Exception error) { failure = error; }
         finally
         {
-            if (source != null && !source.OutputProducerStopped) Quarantine("Writer closure unknown during failure cleanup; outer cutoff owns cleanup.");
+            if (source != null && !source.OutputProducerStopped)
+            {
+                Quarantine("Writer closure unknown during failure cleanup; outer cutoff owns cleanup.");
+            }
             try { cache?.Dispose(); } catch (Exception error) { cleanupErrors.Add("Cache:" + error); }
             try { frozen?.Check(); } catch (Exception error) { cleanupErrors.Add("SourceCheck:" + error); }
             try { frozen?.Dispose(); } catch (Exception error) { cleanupErrors.Add("FrozenOwners:" + error); }

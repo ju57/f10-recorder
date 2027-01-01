@@ -160,7 +160,7 @@ internal static partial class ReplayCalibrationRun
             // directly so a measured account-level Off profile cannot affect it.
             if (namedOnly)
             {
-                controls.Check("recovery-rejects-off", receipts.Read(VideoCell).Model == null);
+                controls.Check("recovery-rejects-off", receipts.Read(s_videoCell).Model == null);
             }
             wrong.ReplayMinutes = 5;
             controls.Reject("private-duration-unavailable", () => guard.RequireAdmission(cache, settings.OutputDirectory, wrong));

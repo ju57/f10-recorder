@@ -7,7 +7,7 @@ namespace F10Recorder;
 // single cell. Neither its hash nor a successful rehearsal authorizes capture.
 internal static partial class ReplayCalibrationRun
 {
-    static readonly ReplayPlaybackKey VideoCell = new(1, false, "");
+    static readonly ReplayPlaybackKey s_videoCell = new(1, false, "");
     const int PairCount = 6, ProbeCount = PairCount * 2, ProbeAllowanceSeconds = 20;
     const long InventoryAllowance = ProbeCount * 1_000_000L;
     const long PlaybackFloor = 64_500_000_000L, SystemFloor = 150_000_000_000L;
@@ -52,7 +52,7 @@ internal static partial class ReplayCalibrationRun
         string systemVolume, ReplayPlaybackKey? requested = null)
     {
         Require(output is >= 0 and <= 31 && capacity.AllocationUnit is > 0 and <= 65536, "Unsupported primary output or allocation unit.");
-        var key = requested ?? VideoCell;
+        var key = requested ?? s_videoCell;
         var context = CaptureSession.ReferenceRecipe(key, output);
         var info = new ReplaySessionInfo("<session>", "<manifest>", 60, 20, 60, "h264_nvenc", ".ts", true, key.Audio)
             { TrackLayout = key.TrackLayout };

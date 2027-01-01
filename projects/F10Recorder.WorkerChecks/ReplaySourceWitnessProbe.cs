@@ -7,13 +7,20 @@ namespace F10Recorder;
 // audio device, playback, UI, catalog, settings or installed-state access.
 internal static class ReplaySourceWitnessProbe
 {
-    static void Need(bool value,string why){if(!value)throw new IOException(why);}
+    static void Need(bool value,string why){if(!value)
+    {
+        throw new IOException(why);
+    }
+    }
     internal static int Run(string planFile,string expected)
     {
         Need(new FileInfo(planFile).Length<=65536 && ReplayWorkerLatencyPilot.Hash(planFile)==expected,"Exact source-witness probe plan required.");
         using var doc=JsonDocument.Parse(File.ReadAllBytes(planFile));var p=doc.RootElement;
         Need(p.GetProperty("kind").GetString()=="open-tail-source-witness-probe-v1" && DateTime.UtcNow.AddSeconds(40)<p.GetProperty("expiresUtc").GetDateTime(),"Fresh finite probe required.");
-        foreach(var f in p.GetProperty("files").EnumerateObject())Need(ReplayWorkerLatencyPilot.Hash(f.Name)==f.Value.GetString(),"Probe input changed.");
+        foreach(var f in p.GetProperty("files").EnumerateObject())
+        {
+            Need(ReplayWorkerLatencyPilot.Hash(f.Name)==f.Value.GetString(),"Probe input changed.");
+        }
         string root=Path.GetFullPath(p.GetProperty("root").GetString());
         Need(root.StartsWith(Path.GetFullPath("artifacts")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) && !Directory.Exists(root),"Fresh task probe root required.");
         MediaDependency.RootDirectory=p.GetProperty("engineRoot").GetString();string engine=MediaDependency.ResolveExecutable();
@@ -83,7 +90,10 @@ internal static class ReplaySourceWitnessProbe
             Need(writerObserved && pruned && witness.Aliases.Count>=3,"Probe did not exercise actual open writer and pruning.");
             var before=witness.Aliases.Select(x=>new{x.Path,extent=ReplayStorage.Observe(x.Path),sha256=ReplayWorkerLatencyPilot.Hash(x.Path)}).ToArray();
             ReplayCacheFileOperations.DeleteTree(session);Need(!Directory.Exists(session),"Ordinary session retirement blocked on witness aliases.");
-            foreach(var a in before)Need(ReplayStorage.Observe(a.Path)==a.extent && ReplayWorkerLatencyPilot.Hash(a.Path)==a.sha256,"Retirement changed audit objects/bytes.");
+            foreach(var a in before)
+            {
+                Need(ReplayStorage.Observe(a.Path)==a.extent && ReplayWorkerLatencyPilot.Hash(a.Path)==a.sha256,"Retirement changed audit objects/bytes.");
+            }
             retired=true;rows.Add(new{control="ordinary-session-retirement-no-read-handles",aliases=before});
         }
         catch(Exception error){failure=error.ToString();}
@@ -91,10 +101,17 @@ internal static class ReplaySourceWitnessProbe
         {
             if(running is{IsCompleted:false})
             {
-                try{job.Dispose();if(!running.Wait(5000))failure??="Generated producer/reader closure unconfirmed.";}
+                try{job.Dispose();if(!running.Wait(5000))
+                {
+                    failure??="Generated producer/reader closure unconfirmed.";
+                }
+                }
                 catch(Exception close){failure=(failure??"")+"\nProbe closure: "+close;}
             }
-            if(running is{IsCompletedSuccessfully:true})receipt=running.Result;
+            if(running is{IsCompletedSuccessfully:true})
+            {
+                receipt=running.Result;
+            }
             encoder?.Dispose();
             ReplayWorkerLatencyPilot.Write(Path.Combine(root,"result.json"),new{result=failure==null?"passed-open-tail-source-witness-probe":"failed",failure,rows,writerObserved,pruned,retired,receipt,child,
                 seconds=clock.Elapsed.TotalSeconds,peakRam,peakHandles,mediaChildren=1,desktop=false,systemAudio=false,playback=false,ui=false,

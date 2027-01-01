@@ -6,7 +6,11 @@ namespace F10Recorder;
 // codec/media/device/UI/capture; run only inside a reviewed fresh native plan.
 internal static class ReplayStagedWorkspaceChecks
 {
-    static void Need(bool value, string text) { if (!value) throw new IOException(text); }
+    static void Need(bool value, string text) { if (!value)
+    {
+        throw new IOException(text);
+    }
+    }
     static void Reject(Action action, string text) { try { action(); } catch (IOException) { return; } throw new IOException(text); }
     internal static object Run(string root, Action bound)
     {

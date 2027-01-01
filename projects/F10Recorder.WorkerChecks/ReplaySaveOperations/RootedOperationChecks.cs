@@ -8,22 +8,32 @@ using Microsoft.Win32.SafeHandles;
 namespace F10Recorder;
 internal static class RootedOperationChecks
 {
-    static readonly JsonSerializerOptions Json=new(WorkerProtocol.Json){WriteIndented=true};
+    static readonly JsonSerializerOptions s_json=new(WorkerProtocol.Json){WriteIndented=true};
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern SafeFileHandle CreateFile(string path,uint access,uint share,IntPtr security,uint disposition,uint flags,IntPtr template);
     [DllImport("kernel32.dll",SetLastError=true)]static extern bool DeviceIoControl(SafeFileHandle file,uint code,byte[] input,uint inputBytes,IntPtr output,uint outputBytes,out uint returned,IntPtr overlapped);
-    static void Need(bool ok,string message){if(!ok)throw new IOException(message);}
+    static void Need(bool ok,string message){if(!ok)
+    {
+        throw new IOException(message);
+    }
+    }
     static string Hash(string path){using var file=File.OpenRead(path);return Convert.ToHexString(SHA256.HashData(file));}
     internal static void Junction(string path,string target)
     {
         byte[] sub=Encoding.Unicode.GetBytes(@"\??\"+Path.GetFullPath(target)),print=Encoding.Unicode.GetBytes(Path.GetFullPath(target));
         byte[] data=new byte[20+sub.Length+print.Length];BitConverter.GetBytes(0xA0000003u).CopyTo(data,0);BitConverter.GetBytes(checked((ushort)(data.Length-8))).CopyTo(data,4);
         BitConverter.GetBytes(checked((ushort)sub.Length)).CopyTo(data,10);BitConverter.GetBytes(checked((ushort)(sub.Length+2))).CopyTo(data,12);BitConverter.GetBytes(checked((ushort)print.Length)).CopyTo(data,14);sub.CopyTo(data,16);print.CopyTo(data,18+sub.Length);
-        using var file=CreateFile(path,0x40000000,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero);if(file.IsInvalid||!DeviceIoControl(file,0x900A4,data,(uint)data.Length,IntPtr.Zero,0,out _,IntPtr.Zero))throw new Win32Exception();
+        using var file=CreateFile(path,0x40000000,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero);if(file.IsInvalid||!DeviceIoControl(file,0x900A4,data,(uint)data.Length,IntPtr.Zero,0,out _,IntPtr.Zero))
+        {
+            throw new Win32Exception();
+        }
     }
     internal static void RemoveJunction(string path)
     {
         byte[] data=new byte[8];BitConverter.GetBytes(0xA0000003u).CopyTo(data,0);
-        using var file=CreateFile(path,0x40000000,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero);if(file.IsInvalid||!DeviceIoControl(file,0x900AC,data,8,IntPtr.Zero,0,out _,IntPtr.Zero))throw new Win32Exception();
+        using var file=CreateFile(path,0x40000000,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero);if(file.IsInvalid||!DeviceIoControl(file,0x900AC,data,8,IntPtr.Zero,0,out _,IntPtr.Zero))
+        {
+            throw new Win32Exception();
+        }
     }
     static ReplayGuardDirectory Root(string path)=>new(path,Native.DirectoryIdentity(path),ReplayStorage.ObserveCapacity(path).Volume);
     internal static void CheckLongVolumePath(string root)
@@ -45,13 +55,19 @@ internal static class RootedOperationChecks
     {
         Need(new FileInfo(planFile).Length<=65536&&Hash(planFile)==expectedSha,"Exact rooted-operation admission required.");using var doc=JsonDocument.Parse(File.ReadAllText(planFile));var p=doc.RootElement;
         Need(p.GetProperty("kind").GetString()=="replay-save-operation-controls-v1"&&DateTime.UtcNow.AddSeconds(60)<p.GetProperty("expiresUtc").GetDateTime(),"Fresh rooted-operation plan required.");
-        foreach(var f in p.GetProperty("files").EnumerateObject())Need(Hash(f.Name)==f.Value.GetString(),"Changed binding: "+f.Name);
-        foreach(string path in new[]{Environment.ProcessPath,typeof(RootedOperationChecks).Assembly.Location,typeof(CaptureSession).Assembly.Location,typeof(Settings).Assembly.Location,typeof(object).Assembly.Location})Need(p.GetProperty("files").TryGetProperty(path,out _),"Actual helper/runtime/product unbound.");
+        foreach(var f in p.GetProperty("files").EnumerateObject())
+        {
+            Need(Hash(f.Name)==f.Value.GetString(),"Changed binding: "+f.Name);
+        }
+        foreach(string path in new[]{Environment.ProcessPath,typeof(RootedOperationChecks).Assembly.Location,typeof(CaptureSession).Assembly.Location,typeof(Settings).Assembly.Location,typeof(object).Assembly.Location})
+        {
+            Need(p.GetProperty("files").TryGetProperty(path,out _),"Actual helper/runtime/product unbound.");
+        }
         string root=Path.GetFullPath(p.GetProperty("root").GetString());Need(root.StartsWith(Path.GetFullPath("artifacts")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)&&!Directory.Exists(root)&&!File.Exists(root),"Exact fresh fixture root required.");
         Log.DirectoryPath = root;
         Directory.CreateDirectory(root);using var process=Process.GetCurrentProcess();var clock=Stopwatch.StartNew();var controls=new List<object>();long peakRam=0;int peakHandles=0;Exception failure=null;bool junctionActive=false;string activePath=null;
         void Bound(){process.Refresh();peakRam=Math.Max(peakRam,process.WorkingSet64);peakHandles=Math.Max(peakHandles,process.HandleCount);Need(clock.Elapsed.TotalSeconds<30&&peakRam<=268435456&&peakHandles<=2048,"Rooted-operation resource/time limit.");Need(ReplayStorage.ObserveCapacity(root).AvailableBytes>=60000000000,"Rooted-operation free60GB floor.");}
-        void Passed(string name,object detail=null){Bound();controls.Add(new{name,detail});byte[] bytes=JsonSerializer.SerializeToUtf8Bytes(controls,Json);Need(bytes.Length<=131072,"Control progress128KiB cap.");File.WriteAllBytes(Path.Combine(root,"controls.json"),bytes);}
+        void Passed(string name,object detail=null){Bound();controls.Add(new{name,detail});byte[] bytes=JsonSerializer.SerializeToUtf8Bytes(controls,s_json);Need(bytes.Length<=131072,"Control progress128KiB cap.");File.WriteAllBytes(Path.Combine(root,"controls.json"),bytes);}
         string Make(string leaf){string path=Path.Combine(root,leaf);Directory.CreateDirectory(path);return path;}
         byte[] payload=Enumerable.Range(0,4096).Select(n=>(byte)(n%251)).ToArray(),foreign=Enumerable.Repeat((byte)0xE7,4096).ToArray();
         try
@@ -158,8 +174,14 @@ internal static class RootedOperationChecks
                 Need(injected&&nativeCompleted,"Held-parent redirect was not injected across the native operation.");
                 Need(!File.Exists(Path.Combine(f,leaf))&&Hash(Path.Combine(f,"source.bin"))==foreignHash,"Temporary redirect affected foreign output despite restored health.");
                 opTick++;operationGate.Check();Need(opObservations==beforeObservations,"A later scan masked the operation test.");
-                if(succeeded)Need(File.Exists(Path.Combine(owned,leaf))&&File.ReadAllBytes(Path.Combine(owned,leaf)).SequenceEqual(payload),"Successful operation did not land in the original authorized directory.");
-                if(!succeeded&&operation=="rename")Need(File.Exists(Path.Combine(a,"rename-source.bin"))||File.Exists(Path.Combine(owned,leaf)),"Failed rename lost the owned source without retained evidence.");
+                if(succeeded)
+                {
+                    Need(File.Exists(Path.Combine(owned,leaf))&&File.ReadAllBytes(Path.Combine(owned,leaf)).SequenceEqual(payload),"Successful operation did not land in the original authorized directory.");
+                }
+                if(!succeeded&&operation=="rename")
+                {
+                    Need(File.Exists(Path.Combine(a,"rename-source.bin"))||File.Exists(Path.Combine(owned,leaf)),"Failed rename lost the owned source without retained evidence.");
+                }
                 Passed("temporary-parent-junction-cannot-redirect-"+operation,new{injected,nativeCompleted,succeeded,operationError});
             }
             bool inputRedirected=false,inputPrevented=false,foreignInputRead=false;
@@ -188,7 +210,7 @@ internal static class RootedOperationChecks
         finally{if(junctionActive&&activePath!=null){try{RemoveJunction(activePath);junctionActive=false;}catch(Exception cleanup){failure??=cleanup;}}}
         Bound();var map=junctionActive?null:ReplayStorage.Inventory([root],new ReplayFiles(),2048,512);long bytes=map==null?0:ReplayStorage.Bytes(map);Need(junctionActive||bytes<=4194304,"Fixture4MiB native cap exceeded.");
         byte[] report=JsonSerializer.SerializeToUtf8Bytes(new{result=failure==null?"rooted-operation-controls-collected":"failed",error=failure?.ToString(),controls,junctionActive,bytes,files=map,seconds=clock.Elapsed.TotalSeconds,peakRam,peakHandles,
-            scope="Tiny NONMEDIA rooted-operation plus actual synthetic Cache/session integration. Includes actual accepted transient gap and wrong-target exploitation attempts; no ordinary media/worker UI/capture/encoder/decoder/storage-model/performance/adoption claim."},Json);Need(report.Length<=1048576,"Rooted-operation report1MiB limit.");File.WriteAllBytes(Path.Combine(root,"result.json"),report);Bound();Console.WriteLine(JsonSerializer.Serialize(new{terminal=true,seconds=clock.Elapsed.TotalSeconds,peakRam,peakHandles,bytes,reportBytes=report.Length}));return failure==null?0:1;
+            scope="Tiny NONMEDIA rooted-operation plus actual synthetic Cache/session integration. Includes actual accepted transient gap and wrong-target exploitation attempts; no ordinary media/worker UI/capture/encoder/decoder/storage-model/performance/adoption claim."},s_json);Need(report.Length<=1048576,"Rooted-operation report1MiB limit.");File.WriteAllBytes(Path.Combine(root,"result.json"),report);Bound();Console.WriteLine(JsonSerializer.Serialize(new{terminal=true,seconds=clock.Elapsed.TotalSeconds,peakRam,peakHandles,bytes,reportBytes=report.Length}));return failure==null?0:1;
     }
 }
 

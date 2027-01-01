@@ -21,7 +21,7 @@ internal static class ReplayWorkerLatencyPilot
     static long Budget(int minutes) => minutes == 30 ? 56_000_000_000L : Cap;
     static long EarlyStop(int minutes) => minutes == 30 ? 55_000_000_000L : Stop;
     static long ReportAllowance(int minutes,bool acceptance) => minutes==30 ? 536_870_912L : acceptance ? 335_544_320L : 268_435_456L;
-    static readonly JsonSerializerOptions Json = new(WorkerProtocol.Json) { WriteIndented = true };
+    static readonly JsonSerializerOptions s_json = new(WorkerProtocol.Json) { WriteIndented = true };
     sealed record CpuObservation(long Qpc, double WorkerCpuMilliseconds, double CaptureCpuMilliseconds, long AllocatedBytes, int Gen0, int Gen1, int Gen2);
     internal static string Hash(string path, bool shared = false)
     {
@@ -29,30 +29,41 @@ internal static class ReplayWorkerLatencyPilot
             shared ? FileShare.ReadWrite | FileShare.Delete : FileShare.Read);
         return Convert.ToHexString(SHA256.HashData(f));
     }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     sealed class ReportStream(string path,long? maximumBytes=null) : Stream
     {
-        readonly FileStream output = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-        readonly long limit = maximumBytes ?? (Path.GetFileName(path) == "metrics.json" ? 64L * 1024 * 1024 : 8L * 1024 * 1024);
+        readonly FileStream _output = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        readonly long _limit = maximumBytes ?? (Path.GetFileName(path) == "metrics.json" ? 64L * 1024 * 1024 : 8L * 1024 * 1024);
         public override bool CanRead => false;
         public override bool CanSeek => false;
         public override bool CanWrite => true;
-        public override long Length => output.Length;
-        public override long Position { get => output.Position; set => throw new NotSupportedException(); }
-        public override void Flush() => output.Flush();
+        public override long Length => _output.Length;
+        public override long Position { get => _output.Position; set => throw new NotSupportedException(); }
+        public override void Flush() => _output.Flush();
         public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            if (output.Position + buffer.Length > limit) throw new IOException("Pilot report byte bound.");
-            output.Write(buffer);
+            if (_output.Position + buffer.Length > _limit)
+            {
+                throw new IOException("Pilot report byte bound.");
+            }
+            _output.Write(buffer);
         }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
-        protected override void Dispose(bool disposing) { if (disposing) output.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing)
+        {
+            _output.Dispose();
+        }
+        base.Dispose(disposing); }
     }
     internal static void Write(string path, object value,long? maximumBytes=null)
-    { Require(maximumBytes==null || maximumBytes is >0 and <=268435456,"Report byte limit."); using var output = new ReportStream(path,maximumBytes); JsonSerializer.Serialize(output, value, Json); }
+    { Require(maximumBytes==null || maximumBytes is >0 and <=268435456,"Report byte limit."); using var output = new ReportStream(path,maximumBytes); JsonSerializer.Serialize(output, value, s_json); }
     internal static string[] RuntimeFiles()
     {
         string core = RuntimeEnvironment.GetRuntimeDirectory();
@@ -150,9 +161,14 @@ internal static class ReplayWorkerLatencyPilot
         bool acceptance = uiBuild != null;
         bool duration = replayMinutes != 5;
         Require(ReplayReferenceModel.SupportedMinutes(replayMinutes) && (!acceptance || !duration), "Acceptance batch is the five-minute cell; duration cases have distinct plans.");
-        if(duration)requestPhase=.25;
+        if(duration)
+        {
+            requestPhase=.25;
+        }
         foreach (string p in new[] { planFile, root, engineRoot, product, productionData, catalog }.Concat(acceptance ? [uiBuild] : []))
+        {
             Require(Path.IsPathFullyQualified(p), "Absolute paths required.");
+        }
         Require(!acceptance || pairNumber is >= 1 and <= 10 && requestPhase >= 0 && requestPhase < 1, "Frozen acceptance pair/phase required.");
         Require(!File.Exists(planFile) && !Directory.Exists(root) && !File.Exists(root), "Fresh plan and root required.");
         string artifacts = Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar;
@@ -171,7 +187,10 @@ internal static class ReplayWorkerLatencyPilot
         string ancestor = Path.GetDirectoryName(root);
         // Batch pair parents are intentionally absent until the admitted Run.
         // Qualify their nearest existing ancestor without creating live output.
-        while (!Directory.Exists(ancestor) && ancestor != null) ancestor = Path.GetDirectoryName(ancestor);
+        while (!Directory.Exists(ancestor) && ancestor != null)
+        {
+            ancestor = Path.GetDirectoryName(ancestor);
+        }
         Require(Directory.Exists(ancestor) && ReplayCalibrationCatalog.IsApplicableToDestination(model.Model, ancestor), "Qualified volume required.");
         var bounds = Forms.Screen.PrimaryScreen.Bounds;
         using var audio = new LoopbackAudio();
@@ -184,7 +203,7 @@ internal static class ReplayWorkerLatencyPilot
         string runtimeManifest = Path.Combine(Path.GetDirectoryName(planFile), "runtime-closure.json");
         var runtimeFiles = RuntimeFiles().ToDictionary(p => p, p => Hash(p), StringComparer.OrdinalIgnoreCase);
         Require(runtimeFiles.Count <= 1024, "Runtime closure file-count bound.");
-        byte[] runtimeBytes = JsonSerializer.SerializeToUtf8Bytes(runtimeFiles, Json);
+        byte[] runtimeBytes = JsonSerializer.SerializeToUtf8Bytes(runtimeFiles, s_json);
         Require(runtimeBytes.Length <= 262144, "Runtime manifest byte bound.");
         using (var output = new FileStream(runtimeManifest, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) output.Write(runtimeBytes);
         foreach (string file in Directory.GetFiles(build).Where(p => Path.GetExtension(p) is ".dll" or ".json")
@@ -194,7 +213,10 @@ internal static class ReplayWorkerLatencyPilot
                 Path.GetFullPath("projects/F10Recorder.WorkerChecks/ReplayWorkerLatencyPilot.cs"),
                 Path.GetFullPath("projects/F10Recorder.WorkerChecks/CalibrationPattern.cs"),
                 Path.GetFullPath("projects/F10Recorder.WorkerChecks/CalibrationForegroundRelease.cs"),
-                Path.GetFullPath("tests/replay-worker-latency-pilot.ps1") })) files[Path.GetFullPath(file)] = Hash(file, sharedFiles.Contains(file, StringComparer.OrdinalIgnoreCase));
+                Path.GetFullPath("tests/replay-worker-latency-pilot.ps1") }))
+        {
+            files[Path.GetFullPath(file)] = Hash(file, sharedFiles.Contains(file, StringComparer.OrdinalIgnoreCase));
+        }
         if (acceptance)
         {
             foreach (string file in Directory.GetFiles(uiBuild, "*", SearchOption.AllDirectories)
@@ -203,7 +225,9 @@ internal static class ReplayWorkerLatencyPilot
                     Path.GetFullPath("tests/ReplayAcceptanceNative.cs"),
                     Path.GetFullPath("tests/replay-acceptance-accounting.md"),
                     Path.GetFullPath("projects/F10Recorder.WorkerChecks/ReplayAcceptanceBatch.cs") }))
+            {
                 files[Path.GetFullPath(file)] = Hash(file);
+            }
             Require(Path.IsPathFullyQualified(hardwareFile), "Frozen hardware input required."); files[hardwareFile] = Hash(hardwareFile);
             using var hardware = JsonDocument.Parse(File.ReadAllBytes(hardwareFile));
             string controllerHost = hardware.RootElement.GetProperty("controllerHost").GetString();
@@ -214,7 +238,9 @@ internal static class ReplayWorkerLatencyPilot
                     .Select(name => Path.Combine(shellRoot, name)).Where(File.Exists))
                 .Concat(new[] { "Microsoft.PowerShell.Diagnostics", "Microsoft.PowerShell.ThreadJob" }.SelectMany(name =>
                     Directory.GetFiles(Path.Combine(shellRoot, "Modules", name), "*", SearchOption.AllDirectories).Where(path => Path.GetExtension(path) is ".dll" or ".psd1" or ".psm1"))))
+            {
                 files[tool] = Hash(tool);
+            }
         }
         Directory.CreateDirectory(Path.GetDirectoryName(planFile));
         Write(planFile, new { kind = acceptance ? "issue83-acceptance-pair-v2" : duration ? "issue83-worker-duration-pilot-v1" : "issue83-worker-latency-pilot-v1", replayMinutes, root, engineRoot, product, productionData, catalog, files, runtimeManifest,
@@ -255,8 +281,11 @@ internal static class ReplayWorkerLatencyPilot
         int replayMinutes=duration?plan.GetProperty("replayMinutes").GetInt32():5;
         Require(acceptance || duration || plan.GetProperty("kind").GetString() == "issue83-worker-latency-pilot-v1", "Wrong plan.");
         Require(!duration || replayMinutes is 1 or 30,"Duration case must select its explicit one/thirty-minute cell.");
-        if(duration)Require(plan.GetProperty("firstRequestSeconds").GetInt32()==replayMinutes*60+6
+        if(duration)
+        {
+            Require(plan.GetProperty("firstRequestSeconds").GetInt32()==replayMinutes*60+6
             && plan.GetProperty("repeatRequestSeconds").GetInt32()==replayMinutes*60+16 && plan.GetProperty("requestPhase").GetDouble()==.25,"Duration request schedule changed.");
+        }
         Require(!acceptance || plan.GetProperty("firstRequestSeconds").GetInt32() == 306 && plan.GetProperty("repeatRequestSeconds").GetInt32() == 316
             && plan.GetProperty("pairNumber").GetInt32() is >= 1 and <= 10 && plan.GetProperty("requestPhase").GetDouble() >= 0
             && plan.GetProperty("requestPhase").GetDouble() < 1, "Frozen paired request schedule required.");
@@ -273,10 +302,16 @@ internal static class ReplayWorkerLatencyPilot
         Require(Startup() == plan.GetProperty("startup").GetString(), "Startup changed before launch.");
         string[] sharedFiles = plan.GetProperty("sharedFiles").EnumerateArray().Select(x => x.GetString()).ToArray();
         string BoundHash(string file) => Hash(file, sharedFiles.Contains(file, StringComparer.OrdinalIgnoreCase));
-        foreach (var f in plan.GetProperty("files").EnumerateObject()) Require(BoundHash(f.Name) == f.Value.GetString(), "Bound input changed: " + f.Name);
+        foreach (var f in plan.GetProperty("files").EnumerateObject())
+        {
+            Require(BoundHash(f.Name) == f.Value.GetString(), "Bound input changed: " + f.Name);
+        }
         string runtimeManifest = plan.GetProperty("runtimeManifest").GetString();
         var runtimeFiles = ReadRuntime(runtimeManifest, plan.GetProperty("files").GetProperty(runtimeManifest).GetString());
-        foreach (var f in runtimeFiles) Require(Hash(f.Key) == f.Value, "Runtime dependency changed: " + f.Key);
+        foreach (var f in runtimeFiles)
+        {
+            Require(Hash(f.Key) == f.Value, "Runtime dependency changed: " + f.Key);
+        }
         bool RuntimePreserved() => runtimeFiles.Keys.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(RuntimeFiles(), StringComparer.OrdinalIgnoreCase)
             && runtimeFiles.All(f => File.Exists(f.Key) && Hash(f.Key) == f.Value);
         string root = plan.GetProperty("root").GetString(), engineRoot = plan.GetProperty("engineRoot").GetString();
@@ -344,9 +379,18 @@ internal static class ReplayWorkerLatencyPilot
             }
             previousObservation = acquiring ? now : 0;
             Require(total.Elapsed.TotalSeconds < WholeSeconds(replayMinutes)-20, "Whole baseline deadline (20s cleanup reserved).");
-            if (ui != null && !stoppingUi) Require(!ui.HasExited, "Attached real UI exited during measurement.");
-            if (capture != null && !capture.CaptureProducerAbsent) Require(acquisitionClock.Elapsed.TotalSeconds < CaptureSeconds(replayMinutes), "Capture deadline.");
-            if (foreground && fixture != null) Require(!fixture.HasExited && GetForegroundWindow() == fixture.MainWindowHandle, "Owned source lost foreground; no retry.");
+            if (ui != null && !stoppingUi)
+            {
+                Require(!ui.HasExited, "Attached real UI exited during measurement.");
+            }
+            if (capture != null && !capture.CaptureProducerAbsent)
+            {
+                Require(acquisitionClock.Elapsed.TotalSeconds < CaptureSeconds(replayMinutes), "Capture deadline.");
+            }
+            if (foreground && fixture != null)
+            {
+                Require(!fixture.HasExited && GetForegroundWindow() == fixture.MainWindowHandle, "Owned source lost foreground; no retry.");
+            }
             if (total.Elapsed.TotalSeconds - lastScan >= .5)
             {
                 var scan = Stopwatch.StartNew();
@@ -369,7 +413,10 @@ internal static class ReplayWorkerLatencyPilot
                         {
                             var attributes = File.GetAttributes(entry);
                             Require((attributes & FileAttributes.ReparsePoint) == 0, "Unexpected reparse in owned output.");
-                            if ((attributes & FileAttributes.Directory) != 0) pending.Push(entry);
+                            if ((attributes & FileAttributes.Directory) != 0)
+                            {
+                                pending.Push(entry);
+                            }
                             else { Require(++fileCount <= 8192, "File cap."); bytes = checked(bytes + new FileInfo(entry).Length); }
                         }
                         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
@@ -407,9 +454,15 @@ internal static class ReplayWorkerLatencyPilot
                 return ReplayCalibrationCatalog.LoadFrom(catalog,replayMinutes:minutes);
             };
             var start = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
-            if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) start.ArgumentList.Add(typeof(ReplayWorkerLatencyPilot).Assembly.Location);
+            if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            {
+                start.ArgumentList.Add(typeof(ReplayWorkerLatencyPilot).Assembly.Location);
+            }
             start.ArgumentList.Add(duration?"--replay-worker-duration-pilot-fixture":"--replay-worker-latency-pilot-fixture"); start.ArgumentList.Add(fixtureRoot);
-            if(duration)start.ArgumentList.Add(replayMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if(duration)
+            {
+                start.ArgumentList.Add(replayMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
             Child("fixture"); fixture = Process.Start(start); _ = fixture.SafeHandle; fixturePid = fixture.Id; fixtureBirth = fixture.StartTime.ToUniversalTime();
             while (!File.Exists(Path.Combine(fixtureRoot, "fixture-ready.json"))) { Guard(false); Require(total.Elapsed.TotalSeconds < 20 && !fixture.HasExited, "Fixture startup deadline."); Thread.Sleep(50); }
             fixture.Refresh(); IntPtr hwnd = fixture.MainWindowHandle;
@@ -441,7 +494,10 @@ internal static class ReplayWorkerLatencyPilot
                 using var parent = Process.GetCurrentProcess();
                 var uiStart = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
                 foreach (string arg in new[] { Path.Combine(plan.GetProperty("uiBuild").GetString(), "F10Recorder.MigrationTests.dll"), data,
-                    ProfileOwnership.RootDirectory, uiEvidence, parent.Id.ToString(), parent.StartTime.ToUniversalTime().Ticks.ToString(), initial.Instance }) uiStart.ArgumentList.Add(arg);
+                    ProfileOwnership.RootDirectory, uiEvidence, parent.Id.ToString(), parent.StartTime.ToUniversalTime().Ticks.ToString(), initial.Instance })
+                {
+                    uiStart.ArgumentList.Add(arg);
+                }
                 Child("actual-ui"); ui = Process.Start(uiStart); _ = ui.SafeHandle;
                 uiPid = ui.Id; uiBirth = ui.StartTime.ToUniversalTime();
                 Write(Path.Combine(uiEvidence, "ui-launched.json"), new { uiPid = ui.Id, uiBirth = ui.StartTime.ToUniversalTime(), workerPid = parent.Id,
@@ -467,7 +523,10 @@ internal static class ReplayWorkerLatencyPilot
                 var warming = Poll();
                 if (startupEndCpu == null && Stopwatch.GetElapsedTime(captureReadyQpc).TotalSeconds >= 10)
                 { startupEndCpu = ObserveCpu(); startupEndQpc = startupEndCpu.Qpc; }
-                if (warming.Metrics.BufferedSeconds >= replayMinutes*60) break;
+                if (warming.Metrics.BufferedSeconds >= replayMinutes*60)
+                {
+                    break;
+                }
                 Thread.Sleep(100);
             }
             Require(startupEndCpu != null, "Ten-second startup CPU boundary missing.");
@@ -497,7 +556,10 @@ internal static class ReplayWorkerLatencyPilot
                 long savingEventAt = 0, savingObservedAt = 0;
                 void ObserveSaving(WorkerStatus status, long observedAt)
                 {
-                    if (savingObservedAt != 0) return;
+                    if (savingObservedAt != 0)
+                    {
+                        return;
+                    }
                     var started = status?.Events.FirstOrDefault(e => e.Sequence > sequence && e.Kind == "notification"
                         && e.Title == "Saving replay…");
                     if (started != null) { savingEventAt = started.CreatedQpc; savingObservedAt = observedAt; }
@@ -536,7 +598,9 @@ internal static class ReplayWorkerLatencyPilot
                 var selection = capture.LastOutputSelection;
                 sourceWitness?.Record(label,requestAt,selection);
                 if(duration && previousSelection!=null)
+                {
                     Require(selection.Start<previousSelection.End && selection.End>previousSelection.End,"Successive ordinary duration saves must overlap and advance their immutable endpoints.");
+                }
                 previousSelection=selection;
                 results.Add(new { label, targetSeconds, actualClientMediaSeconds = mediaClock?.PositionAt(requestAt), clientRequestLatenessMilliseconds = targetSeconds.HasValue ? (mediaClock.PositionAt(requestAt) - targetSeconds.Value) * 1000 : (double?)null,
                     requestAt, ackAt, exportAt, validationAt, eventAt, savedAt, final, queueMilliseconds = 0, timing = done.Metrics.LastSaveTiming,
@@ -577,16 +641,25 @@ internal static class ReplayWorkerLatencyPilot
                 while (!ui.WaitForExit(50)) { Guard(false); }
                 Require(ui.ExitCode == 0, "Normal actual UI closure required.");
             }
-            else Call("quit");
+            else
+            {
+                Call("quit");
+            }
             Require(worker.Join(15000) && workerExit == 0 && capture.CaptureExitCode == 0, "Normal producer/worker closure required.");
             workerProcess.Refresh(); workerStoppedQpc = Stopwatch.GetTimestamp();
             workerStoppedCpu = new(workerStoppedQpc, workerProcess.TotalProcessorTime.TotalMilliseconds,
                 captureStoppedCpu.CaptureCpuMilliseconds,GC.GetTotalAllocatedBytes(precise:true),GC.CollectionCount(0),GC.CollectionCount(1),GC.CollectionCount(2));
             Require(!new ReplayStorageStopLatch(data, ProfileOwnership.RootDirectory).Read().Held, "Durable hold after worker join.");
-            if(duration)Require(!Directory.Exists(capture.DirectoryPath),"Ordinary capture session was not retired after worker join.");
+            if(duration)
+            {
+                Require(!Directory.Exists(capture.DirectoryPath),"Ordinary capture session was not retired after worker join.");
+            }
             fixture.CloseMainWindow(); Require(fixture.WaitForExit(5000) && fixture.ExitCode == 0, "Normal fixture exit required.");
             fixtureStoppedQpc = Stopwatch.GetTimestamp();
-            if(sourceWitness!=null)Write(Path.Combine(root,"source-witness.json"),sourceWitness.VerifyClosed(replayMinutes));
+            if(sourceWitness!=null)
+            {
+                Write(Path.Combine(root,"source-witness.json"),sourceWitness.VerifyClosed(replayMinutes));
+            }
             using (var restored = JsonDocument.Parse(File.ReadAllText(Path.Combine(fixtureRoot, "fixture-display-exit.json"))))
                 Require(restored.RootElement.GetProperty("restored").GetBoolean(), "Fixture wake lease not restored.");
             // Both measured exports and all capture stop/join work precede any
@@ -607,7 +680,11 @@ internal static class ReplayWorkerLatencyPilot
                     ReplayExactExport.ReadValidation(decoded, new(0, replayMinutes*60, replayMinutes*60), 60);
                     input.VerifyUnchanged(); Require(beforeHash == Hash(final), "Supplemental decode input changed.");
                 }
-                finally { if (decoded == null || decoded.ProducerAbsent) input.Dispose(); }
+                finally { if (decoded == null || decoded.ProducerAbsent)
+                {
+                    input.Dispose();
+                }
+                }
             }
             Require(Startup() == plan.GetProperty("startup").GetString()
                 && plan.GetProperty("files").EnumerateObject().All(f => File.Exists(f.Name) && BoundHash(f.Name) == f.Value.GetString())
@@ -625,8 +702,14 @@ internal static class ReplayWorkerLatencyPilot
         {
             stoppingUi = true;
             if (ui != null && !ui.HasExited)
-                try { string marker = Path.Combine(root, "ui", "STOP.UI"); if (!File.Exists(marker)) Write(marker, new { cleanupStop = true }); }
+            {
+                try { string marker = Path.Combine(root, "ui", "STOP.UI"); if (!File.Exists(marker))
+                {
+                    Write(marker, new { cleanupStop = true });
+                }
+                }
                 catch (Exception error) { cleanupErrors.Add("UI stop marker: " + error.Message); }
+            }
             // Write before teardown as well as after join: failures retain the
             // actual last stage rather than disappearing with ordinary cleanup.
             try { Write(Path.Combine(root, "last-stage.json"), new { failure = failure?.ToString(), attempts,
@@ -640,29 +723,39 @@ internal static class ReplayWorkerLatencyPilot
                 // Each control call is independently bounded and outer process
                 // supervision remains active throughout teardown.
                 foreach (string command in new[] { "pause", "quit" })
+                {
                     try
                     {
                         using var cutoff = new CancellationTokenSource(2000);
                         WorkerProtocol.CallAsync(data, new WorkerRequest { Command = command, Value = command == "pause" }, cutoff.Token).GetAwaiter().GetResult();
                     }
                     catch (Exception error) { cleanupErrors.Add(command + ": " + error.Message); }
+                }
                 if (!worker.Join(5000))
                 {
                     try { capture?.StopCapture(); } catch (Exception error) { cleanupErrors.Add("capture stop: " + error.Message); }
-                    if (!worker.Join(1000)) cleanupErrors.Add("Worker join failed; outer controller must terminate owned helper.");
+                    if (!worker.Join(1000))
+                    {
+                        cleanupErrors.Add("Worker join failed; outer controller must terminate owned helper.");
+                    }
                 }
             }
             if (fixture != null)
+            {
                 try { if (!fixture.HasExited) { fixture.CloseMainWindow(); if (!fixture.WaitForExit(2000)) { fixture.Kill(); Require(fixture.WaitForExit(2000), "Owned fixture absence unconfirmed."); } } }
                 catch (Exception error) { cleanupErrors.Add("fixture: " + error.Message); }
                 finally { fixture.Dispose(); }
+            }
             if (ui != null)
             {
                 try { if (!ui.WaitForExit(2000)) { ui.Kill(); Require(ui.WaitForExit(2000), "Owned UI absence unconfirmed."); cleanupErrors.Add("Owned UI needed forced cleanup."); } }
                 catch (Exception error) { cleanupErrors.Add("UI cleanup: " + error.Message); }
                 finally { ui.Dispose(); }
             }
-            if (cleanupErrors.Count > 0) failure ??= new IOException("Owned cleanup failed: " + string.Join("; ", cleanupErrors));
+            if (cleanupErrors.Count > 0)
+            {
+                failure ??= new IOException("Owned cleanup failed: " + string.Join("; ", cleanupErrors));
+            }
             try { Write(Path.Combine(root, "metrics.json"), metrics,replayMinutes==30?268435456:67108864); Guard(false); }
             catch (Exception error) { cleanupErrors.Add("terminal report/budget: " + error.Message); failure ??= error; }
             try
@@ -670,7 +763,10 @@ internal static class ReplayWorkerLatencyPilot
                 bool startupPreserved = Startup() == plan.GetProperty("startup").GetString();
                 bool boundInputsPreserved = plan.GetProperty("files").EnumerateObject().All(f => File.Exists(f.Name) && BoundHash(f.Name) == f.Value.GetString())
                     && RuntimePreserved();
-                if (!startupPreserved || !boundInputsPreserved) failure ??= new IOException("Terminal preservation check failed.");
+                if (!startupPreserved || !boundInputsPreserved)
+                {
+                    failure ??= new IOException("Terminal preservation check failed.");
+                }
                 Write(Path.Combine(root, "closure.json"), new { error = failure?.ToString(), cleanupErrors, workerJoined = worker?.IsAlive != true, workerExit,
                     resourceIdentities = new { fixturePid, fixtureBirth, uiPid, uiBirth, capturePid = captureIdentityPid, captureBirth },
                     resourceWindows = new { captureReadyQpc, startupEndQpc, captureStoppedQpc, workerStoppedQpc, fixtureStoppedQpc },

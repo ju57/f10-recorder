@@ -5,12 +5,24 @@ namespace F10Recorder;
 internal static class SessionNativeChecks
 {
  sealed class Scope:IReplaySaveObservationScope{public bool RequiresConservative=>false;public void Dispose(){}}
- static void Need(bool ok,string why){if(!ok)throw new IOException(why);}
+ static void Need(bool ok,string why){if(!ok)
+ {
+     throw new IOException(why);
+ }
+ }
  static void Reject(Action action,string why){try{action();}catch(Exception e)when(e is IOException or UnauthorizedAccessException or ObjectDisposedException or System.ComponentModel.Win32Exception){return;}throw new IOException(why);}
  sealed class Counted(string main):ReplayFiles
  {
   internal int Main,Other,Capacity;internal bool DenyMain;
-  internal override ReplayFileExtent Observe(string path){if(path==main){Main++;if(DenyMain)throw new IOException("Main pathname probe must not occur in owned callback.");}else Other++;return base.Observe(path);}
+  internal override ReplayFileExtent Observe(string path){if(path==main){Main++;if(DenyMain)
+  {
+      throw new IOException("Main pathname probe must not occur in owned callback.");
+  }
+  }else
+  {
+      Other++;
+  }
+  return base.Observe(path);}
   internal override ReplayVolumeCapacity ObserveCapacity(string path){Capacity++;return base.ObserveCapacity(path);}
  }
  internal static void Run(string root,Action<string,object> passed,Action bound)
