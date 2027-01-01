@@ -10,7 +10,13 @@ namespace F10Recorder;
 internal static class ReplayPrecisionChecks
 {
     static string Hash(string path) { using var stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)); }
-    static void Require(bool value, string message) { if (!value) { throw new IOException(message); } }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new IOException(message);
+        }
+    }
     static string Number(double value) => value.ToString("0.#########", CultureInfo.InvariantCulture);
 
     sealed class Source(string directory, string codec, int fps, int seconds,

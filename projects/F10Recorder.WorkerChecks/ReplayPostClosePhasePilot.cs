@@ -15,7 +15,13 @@ internal static class ReplayPostClosePhasePilot
 {
     const string RefusePublication = "Post-close phase pilot refuses media validation/publication.";
     static readonly JsonSerializerOptions s_json = new() { IncludeFields = true, WriteIndented = true };
-    static void Need(bool value, string reason) { if (!value) { throw new IOException(reason); } }
+    static void Need(bool value, string reason)
+    {
+        if (!value)
+        {
+            throw new IOException(reason);
+        }
+    }
     static string Hash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
     static byte[] ReadBounded(string path, int maximum)
     {

@@ -14,7 +14,13 @@ internal static class ReplayParallelValidationPilot
     static readonly JsonSerializerOptions s_json = new(WorkerProtocol.Json) { WriteIndented = true };
     const long Cap = 16_000_000_000, Stop = 15_000_000_000, Floor = 60_000_000_000;
     static string Number(double x) => x.ToString("0.#########", CultureInfo.InvariantCulture);
-    static void Require(bool ok, string why) { if (!ok) { throw new IOException(why); } }
+    static void Require(bool ok, string why)
+    {
+        if (!ok)
+        {
+            throw new IOException(why);
+        }
+    }
     static string Hash(string p) { using var f = File.OpenRead(p); return Convert.ToHexString(SHA256.HashData(f)); }
     static void Write(string p, object o) => File.WriteAllText(p, JsonSerializer.Serialize(o, s_json));
     internal static int Prepare(string planFile, string root, string baseline, string engineRoot, string previousRoot, string preparationHistory = null)
@@ -255,7 +261,14 @@ internal static class ReplayParallelValidationPilot
                 publication = false, gpu = "Not used; CPU decoding only. No product replacement or fault-sensitivity claim." }); return 0;
         }
         catch (Exception e) { Write(Path.Combine(root, "failure.json"), new { error = e.ToString(), children, results, peakRam, totalSeconds = total.Elapsed.TotalSeconds }); Console.Error.WriteLine(e); return 1; }
-        finally { lock (gate) foreach (var process in probes) { process.Dispose(); } }
+        finally
+        {
+            lock (gate)
+                foreach (var process in probes)
+                {
+                    process.Dispose();
+                }
+        }
     }
     [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes; }
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessIoCounters(IntPtr process, out IoCounters counters);

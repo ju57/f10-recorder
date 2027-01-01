@@ -30,7 +30,19 @@ internal static class ReplayPacketMetadataReusePrototype
     {
         internal readonly ReplayTransportIndex Index = Clone(entry.Index);
         bool _disposed;
-        public void Dispose() { lock (owner.Gate) { if (_disposed) { return; } _disposed = true; entry.References--; owner.Outstanding--; } }
+        public void Dispose()
+        {
+            lock (owner.Gate)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+                _disposed = true;
+                entry.References--;
+                owner.Outstanding--;
+            }
+        }
     }
     sealed class Cache
     {
@@ -67,14 +79,29 @@ internal static class ReplayPacketMetadataReusePrototype
             }
         }
         internal void CopyMiss() { lock (Gate) { Require(!_retired, "Retired session cannot acquire metadata."); Misses++; } }
-        internal void Evict(Key key) { lock (Gate) { if (_entries.Remove(key, out var e)) { Allowance -= e.Allowance; } } }
+        internal void Evict(Key key)
+        {
+            lock (Gate)
+            {
+                if (_entries.Remove(key, out var e))
+                {
+                    Allowance -= e.Allowance;
+                }
+            }
+        }
         internal void Retire() { lock (Gate) { _retired = true; _entries.Clear(); Allowance = 0; } }
     }
     static ReplayTransportIndex Clone(ReplayTransportIndex x) => new(x.Bytes, x.Sha256,
         Array.AsReadOnly(x.Pictures.ToArray()), Array.AsReadOnly(x.Audio.ToArray()), Array.AsReadOnly(x.Timing.ToArray()),
         x.Sps.ToArray(), x.Pps.ToArray(), x.AudioFrames == null ? null : Array.AsReadOnly(x.AudioFrames.ToArray()));
     static Key Identity(Source s) => new(s.Session, s.Extent, s_policy);
-    static void Require(bool value, string message) { if (!value) { throw new IOException(message); } }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new IOException(message);
+        }
+    }
     static void Guard()
     {
         using var p = Process.GetCurrentProcess(); p.Refresh();
@@ -116,7 +143,18 @@ internal static class ReplayPacketMetadataReusePrototype
             }
             catch { File.Dispose(); s_closed++; throw; }
         }
-        public void Dispose() { if (_disposed) { return; } _disposed = true; var handle = File.SafeFileHandle; File.Dispose(); Require(handle.IsClosed, "Reader handle closure uncertain."); s_closed++; }
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+            var handle = File.SafeFileHandle;
+            File.Dispose();
+            Require(handle.IsClosed, "Reader handle closure uncertain.");
+            s_closed++;
+        }
     }
     sealed class Acquisition(Borrow borrow, ReplayTransportIndex parsed, bool hit, double lookupMs, double parseMs, long readBytes) : IDisposable
     {
@@ -171,7 +209,14 @@ internal static class ReplayPacketMetadataReusePrototype
             Require(acquisitionLife.Started && acquisitionLife.Joined && work.Joined && ordinal == sources.Length, "Metadata acquisition did not honestly drain.");
             return (acquired, new { work, perSource }, held);
         }
-        catch { foreach (var b in held) { b.Dispose(); } throw; }
+        catch
+        {
+            foreach (var b in held)
+            {
+                b.Dispose();
+            }
+            throw;
+        }
     }
     sealed class CancelRead(Counted stream, CancellationToken token) : Stream
     {
@@ -227,7 +272,13 @@ internal static class ReplayPacketMetadataReusePrototype
             Require(life.Started && life.Joined && timing.Joined && ordinal == leases.Length, "Packet readers escaped.");
             return (Convert.ToHexString(digest.GetHashAndReset()), new { work = timing, extraction = workers.Select(w => w.Extraction).ToArray() }, workers.Sum(w => w.PeakWorkspaceBytes));
         }
-        finally { foreach (var worker in workers) { worker.Dispose(); } }
+        finally
+        {
+            foreach (var worker in workers)
+            {
+                worker.Dispose();
+            }
+        }
     }
     [StructLayout(LayoutKind.Sequential)] struct Io { public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes; }
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessIoCounters(IntPtr process, out Io io);
@@ -314,7 +365,13 @@ internal static class ReplayPacketMetadataReusePrototype
                     at = Stopwatch.GetTimestamp(); var result = Extract(leases.ToArray(), acquired.Indices, omitLast);
                     payload = result.Digest; extraction = new { result.Timing, peakSumWorkspaceBytes = result.Capacity }; extractMs = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
                 }
-                finally { foreach (var b in acquired.Borrows) { b.Dispose(); } }
+                finally
+                {
+                    foreach (var b in acquired.Borrows)
+                    {
+                        b.Dispose();
+                    }
+                }
             }
             catch (NotSupportedException)
             {
@@ -386,8 +443,15 @@ internal static class ReplayPacketMetadataReusePrototype
         cache.Retire();
         s_controls.Add("fresh unsupported fallback parses all inputs; corruption wins before fallback; full bytes verified");
         var cancel = Fresh("cancel.ts", good); cache = new(); int checks = 0;
-        Require(Fail(() => Build([cancel], cache, () => { if (++checks == 2) { throw new OperationCanceledException("Injected builder cancellation."); } })) is OperationCanceledException
-            && cache.Count == 0 && s_opened == s_closed, "Canceled builder published metadata or escaped a reader."); cache.Retire();
+        Require(Fail(() => Build([cancel], cache, () =>
+        {
+            if (++checks == 2)
+            {
+                throw new OperationCanceledException("Injected builder cancellation.");
+            }
+        })) is OperationCanceledException
+            && cache.Count == 0 && s_opened == s_closed, "Canceled builder published metadata or escaped a reader.");
+        cache.Retire();
         s_controls.Add("builder cancellation drains readers, closes handles and publishes no entry");
         var prune = Fresh("prune.ts", good); cache = new(); Build([prune], cache); var held = cache.Find(Identity(prune));
         File.Delete(prune.Origin); File.Delete(prune.Path); cache.Evict(Identity(prune)); Require(cache.Count == 0 && cache.Outstanding == 1, "Eviction forged reference release.");

@@ -16,7 +16,13 @@ internal static class ReplayProducerRecoveryChecks
     static extern IntPtr OpenJobObject(uint access, bool inherit, string name);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     sealed record Ready(ReplayProducerProof Proof, string Owner, int ChildId, long ChildStartedUtcTicks);
-    static void Require(bool value, string message) { if (!value) { throw new IOException(message); } }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new IOException(message);
+        }
+    }
     static Process Start(params string[] args)
     {
         var info = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };

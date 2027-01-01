@@ -1055,5 +1055,11 @@ internal static class ReplayRetirementChecks
             effects = "Isolated authority, synthetic transport metadata, paused and resumed supervisors with controlled providers, exports and retirement failures. No live capture, engine child, audio devices, model activation, user settings/startup or installation." }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"Retirement checks: {results.Count - failed}/{results.Count} passed."); return failed == 0 ? 0 : 1;
     }
-    static void Require(bool yes, string reason) { if (!yes) { throw new IOException(reason); } }
+    static void Require(bool yes, string reason)
+    {
+        if (!yes)
+        {
+            throw new IOException(reason);
+        }
+    }
 }

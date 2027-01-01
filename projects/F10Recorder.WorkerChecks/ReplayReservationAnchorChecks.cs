@@ -35,11 +35,36 @@ foreach(bool producer in new[]{false,true})
  var scope=new ReplayNativeExportScope(files,request);scope.RegisterReservationObservation(store,owner,8192);
  Exception failure=null;FileStream writer=null;ReplayNativeExportScope.Snapshot snapshot=null;ReplayReservationEvidence evidence=null;bool renameDenied=false,changedAnchorRejected=false,peerFailureRetained=false;string faultError=null;
  try {
-  if(producer){string digest=new('A',64);request.FreezeIntegrity(new ReplayMp4Expectation(60,0,new byte[]{0x67},new byte[]{0x68},Enumerable.Range(0,60).Select(n=>new ReplayExpectedPicture(n==0,digest,digest))));writer=scope.CreateMain();writer.Write(new byte[4096]);writer.Flush();snapshot=scope.Observe();evidence=scope.BorrowReservationEvidence(snapshot,owner);if(evidence==null) { throw new IOException("Missing actual producer evidence"); } }
+  if (producer)
+  {
+      string digest = new('A', 64);
+      request.FreezeIntegrity(new ReplayMp4Expectation(
+          60, 0, new byte[] { 0x67 }, new byte[] { 0x68 },
+          Enumerable.Range(0, 60).Select(n => new ReplayExpectedPicture(n == 0, digest, digest))));
+      writer = scope.CreateMain();
+      writer.Write(new byte[4096]);
+      writer.Flush();
+      snapshot = scope.Observe();
+      evidence = scope.BorrowReservationEvidence(snapshot, owner);
+      if (evidence == null)
+      {
+          throw new IOException("Missing actual producer evidence");
+      }
+  }
   // The rooted capability must still prevent actual ancestor redirection.
   try{Directory.Move(folder,folder+"-moved");}catch(IOException){renameDenied=true;}
   if(!renameDenied){Directory.Move(folder+"-moved",folder);throw new IOException("Protected ancestor unexpectedly moved");}
-  void Refresh(){if(producer) { store.Update(owner,claims,new ReplayFiles(),evidence:evidence); } else { peer.Update(Guid.NewGuid().ToString("N"),[],new ReplayFiles()); } }
+  void Refresh()
+  {
+      if (producer)
+      {
+          store.Update(owner, claims, new ReplayFiles(), evidence: evidence);
+      }
+      else
+      {
+          peer.Update(Guid.NewGuid().ToString("N"), [], new ReplayFiles());
+      }
+  }
   Refresh();
   // Task-owned ledger fault only; no installed authority or user media.
   string ledger=Path.Combine(folder,"authority","replay-volume-reservations.json"),healthy=File.ReadAllText(ledger);var json=JsonNode.Parse(healthy);json["Owners"][0]["Claims"][0]["AnchorIdentity"]="changed-anchor-identity";File.WriteAllText(ledger,json.ToJsonString());
@@ -49,7 +74,21 @@ foreach(bool producer in new[]{false,true})
   {
       throw new IOException("Changed anchor identity was accepted or failed for another cause");
   }
-  if(!producer){try{scope.RequireHealthyPublication();}catch(IOException e){peerFailureRetained=e.Message.Contains("previously failed",StringComparison.Ordinal);}if(!peerFailureRetained) { throw new IOException("Healthy metadata repaired a failed peer owner observation"); } }
+  if (!producer)
+  {
+      try
+      {
+          scope.RequireHealthyPublication();
+      }
+      catch (IOException e)
+      {
+          peerFailureRetained = e.Message.Contains("previously failed", StringComparison.Ordinal);
+      }
+      if (!peerFailureRetained)
+      {
+          throw new IOException("Healthy metadata repaired a failed peer owner observation");
+      }
+  }
  }
  catch(Exception e) {failure=e;failed=true;unexpected=true;}
  finally {evidence?.Dispose();snapshot?.Dispose();writer?.Dispose();store.Release(owner);scope.Dispose();}

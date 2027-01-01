@@ -14,7 +14,13 @@ internal static class ReplayReferenceEnvelopeDiagnostic
         internal override ReplayFileExtent Observe(string path) => observed[Path.GetFullPath(path)];
     }
     static string Hash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
-    static void Require(bool value, string reason) { if (!value) { throw new IOException(reason); } }
+    static void Require(bool value, string reason)
+    {
+        if (!value)
+        {
+            throw new IOException(reason);
+        }
+    }
     internal static int Run(string path, string expectedHash)
     {
         var clock = Stopwatch.StartNew();

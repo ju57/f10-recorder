@@ -9,7 +9,16 @@ internal sealed class ReplayPairedSelectionLease : IDisposable
     // A failed qualification cannot release its extra input owner as proof of
     // producer absence. The bounded controller exits on this first failure.
     internal static void RetainUntilControllerExit(ReplayPairedSelectionLease owner)
-    { if (owner != null) { lock (s_uncertain) if (!s_uncertain.Contains(owner)) { s_uncertain.Add(owner); } } }
+    {
+        if (owner != null)
+        {
+            lock (s_uncertain)
+                if (!s_uncertain.Contains(owner))
+                {
+                    s_uncertain.Add(owner);
+                }
+        }
+    }
     readonly List<FileStream> _inputs = new();
     readonly Segment[] _protectedSegments;
     readonly ReplayExportRequest _original;

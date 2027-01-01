@@ -92,7 +92,13 @@ internal static partial class ReplayCalibrationRun
                 lease.VerifyUnchanged();
                 signal?.VerifyUnchanged();
             }
-            finally { if (absent) { inputs.Dispose(); } }
+            finally
+            {
+                if (absent)
+                {
+                    inputs.Dispose();
+                }
+            }
             using var publisher = new ReplayPublicationLease(partial);
             var owner = new ReplayPublicationLease(partial);
             try
