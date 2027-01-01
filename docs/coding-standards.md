@@ -233,6 +233,45 @@ Run `python -B tests/install_fixture.py resolve <execution> <sha256> "<resolutio
 The original result remains available. A prior removal attempt with a deletion
 log requires separate reconciliation.
 
+## Check PowerShell and C# conventions
+
+Run the [local lint command](development.md#lint-source-files) before a PR.
+The portable CI suite runs the same [checker](../tests/lint.ps1).
+It reads source without running the scripts, building projects or rewriting files.
+
+### Native command results
+
+Check or propagate native exit codes. A later native command can replace
+the result before a failure is noticed. On maintained PowerShell scripts
+and modules, F10PS000 reports parser errors. F10PS001 checks literal
+calls to Git, dotnet, Python, Python 3, pwsh and chmod, including assignments
+and common output filters. It flags a missing status read at script level,
+a second known command that overwrites the result in the same block,
+or an explicit exit with zero before checking.
+
+A read of `$LASTEXITCODE` or `$?` can indicate a check, a saved result or
+propagation. Review whether the read is timely, the saved value is used
+and the expected success codes are correct. Verify process objects through
+their own exit codes. Review dynamic calls, shadowed names, native error
+preferences, complex pipelines, cross-block handling and inline workflow
+commands separately. A preference assignment can make a finding advisory.
+
+### C# source conventions
+
+The checker uses PowerShell's Roslyn syntax parser. Under `projects/` and
+`src/`, paths absent from commit `0285d82` stay covered, including moves
+to new paths. Existing paths retain editor guidance and review.
+
+- F10CS001 requires braces on conditional and loop bodies, allowing `else if`.
+- F10CS002 checks the prefix and lowercase initial of private instance
+  and static fields. Review the rest of the name and declarations with
+  attributes on the field or containing type, where contracts can fix names.
+
+Review interface, constant, method, parameter and local names in context,
+including interop and positional record contracts. Check one statement per
+line during review alongside the formatting check. These rules supplement
+the existing build analyzers and product checks.
+
 ## Run the C# checks
 
 Run from the repository root with the [pinned SDK](../global.json).
@@ -265,7 +304,7 @@ Build the consuming project too. [Project builds](../projects/Directory.Build.pr
 | CA2200 | Lost stack information on rethrow | projects and src |
 | CA2016 | Missed cancellation forwarding | Core, Windows, Desktop and src |
 
-Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Follow the [protected change requirements](../CONTRIBUTING.md#protected-changes). Explain the approved exception in review.
+Keep the editor suggestions for fields and braces alongside the [source checks](#check-powershell-and-c-conventions). Review resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Follow the [protected change requirements](../CONTRIBUTING.md#protected-changes). Explain the approved exception in review.
 
 ## Check product behaviour
 
