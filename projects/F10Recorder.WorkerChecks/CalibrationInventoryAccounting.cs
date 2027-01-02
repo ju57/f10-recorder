@@ -26,31 +26,53 @@ internal sealed class CalibrationInventoryAccounting
         {
             string path = item.Key, name = Path.GetFileName(path);
             bool work = path.Contains(workMarker, StringComparison.OrdinalIgnoreCase);
-            if (retainedPrefixes.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase))) Retained.Add(path, item.Value);
+            if (retainedPrefixes.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+            {
+                Retained.Add(path, item.Value);
+            }
             if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {
-                if (includeCurrent) Current.Add(path, item.Value);
+                if (includeCurrent)
+                {
+                    Current.Add(path, item.Value);
+                }
                 int end = path.IndexOf(Path.DirectorySeparatorChar, prefix.Length);
                 if (end >= 0 && Cells.TryGetValue(path[prefix.Length..end], out var cell))
                 {
-                    if (name.StartsWith("chunk-")) cell.Sources.Add(path, item.Value);
-                    if (path.EndsWith(".mp4") || work) cell.OutputsAndWork.Add(path, item.Value);
+                    if (name.StartsWith("chunk-"))
+                    {
+                        cell.Sources.Add(path, item.Value);
+                    }
+                    if (path.EndsWith(".mp4") || work)
+                    {
+                        cell.OutputsAndWork.Add(path, item.Value);
+                    }
                     string buffer = path[..(end + 1)] + "buffer" + Path.DirectorySeparatorChar;
                     if (path.StartsWith(buffer, StringComparison.OrdinalIgnoreCase)
                         && (name.StartsWith("chunk-", StringComparison.Ordinal) || name == "segments.csv"))
+                    {
                         cell.Capture.Add(path, item.Value);
+                    }
                 }
             }
             if (work)
             {
                 string directory = Path.GetDirectoryName(path);
                 if (!directory.EndsWith(".partial.mp4.work", StringComparison.OrdinalIgnoreCase))
+                {
                     throw new IOException("Nested replay workspace is outside the qualification recipe.");
+                }
                 string output = directory[..^5];
-                if (!Workspaces.TryGetValue(output, out var members)) Workspaces.Add(output, members = new(StringComparer.OrdinalIgnoreCase));
+                if (!Workspaces.TryGetValue(output, out var members))
+                {
+                    Workspaces.Add(output, members = new(StringComparer.OrdinalIgnoreCase));
+                }
                 members.Add(path, item.Value);
             }
-            if (path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) Outputs.Add(path, item.Value);
+            if (path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+            {
+                Outputs.Add(path, item.Value);
+            }
         }
     }
 }

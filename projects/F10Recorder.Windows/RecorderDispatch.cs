@@ -3,23 +3,23 @@ namespace F10Recorder;
 // Owner-thread dispatch and engine lifetime fencing; knows no capture rules.
 internal sealed class RecorderDispatch(Action<Action> post)
 {
-    int generation;
-    bool disposed;
+    int _generation;
+    bool _disposed;
     internal Action<Action> NextGeneration()
     {
-        int current = ++generation;
+        int current = ++_generation;
         return action => post(() =>
         {
-            if (!disposed && generation == current)
+            if (!_disposed && _generation == current)
             {
                 action();
             }
         });
     }
-    internal void Dispose() => disposed = true;
+    internal void Dispose() => _disposed = true;
     internal void PostAcceptedOutcome(Action outcome) => post(() =>
     {
-        if (!disposed)
+        if (!_disposed)
         {
             outcome();
         }

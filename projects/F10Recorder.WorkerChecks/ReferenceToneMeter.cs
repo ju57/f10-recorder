@@ -74,7 +74,7 @@ internal static partial class ReplayCalibrationRun
 
     sealed class MeterSamples
     {
-        readonly ReferenceToneWindow projection = new();
+        readonly ReferenceToneWindow _projection = new();
         internal readonly List<MeterPoint> Points = new(MeterWindows);
         internal long Cursor
         {
@@ -89,8 +89,10 @@ internal static partial class ReplayCalibrationRun
             {
                 double value = samples[i];
                 Require(double.IsFinite(value) && value == samples[i + 1], "Invalid microphone lane.");
-                if (projection.Add(value) is not { } reading)
+                if (_projection.Add(value) is not { } reading)
+                {
                     continue;
+                }
                 int streak = reading.Good ? (Points.LastOrDefault()?.Consecutive ?? 0) + 1 : 0;
                 Points.Add(new(Points.Count + 1, reading.Marker == 0 ? null : 10 * Math.Log10(reading.Marker),
                     reading.Fraction, reading.Left, reading.Right, reading.Loud, reading.Isolated, streak));
@@ -107,7 +109,9 @@ internal static partial class ReplayCalibrationRun
         internal void Check()
         {
             if (cancel())
+            {
                 throw new OperationCanceledException();
+            }
             Require(elapsed().TotalSeconds < 20, "Microphone measurement timed out.");
         }
     }
@@ -135,7 +139,9 @@ internal static partial class ReplayCalibrationRun
             Require(meter.Cursor == start + MeterBlock, "Missing meter samples.");
             limit.Check();
             if (before != meter.Points.Count)
+            {
                 show(meter.Points[^1]);
+            }
         }
         limit.Check();
     }
@@ -174,7 +180,9 @@ internal static partial class ReplayCalibrationRun
             control?.Stop();
             closed = control == null || (!control.Attached && !control.TryAcquire(out _, out _));
             if (failure == null && limit.Stopping())
+            {
                 failure = cancel() ? "Cancelled" : "TimedOut";
+            }
             Write(Path.Combine(root, "meter.json"), new
             {
                 inputHash,

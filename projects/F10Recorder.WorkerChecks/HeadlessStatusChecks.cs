@@ -12,19 +12,36 @@ internal static class HeadlessStatusChecks
         Directory.CreateDirectory(data);
         var report = new Dictionary<string, object>(); var clips = new List<string>();
         Process worker = null;
-        void Require(bool value, string reason) { if (!value) throw new Exception(reason); }
+        void Require(bool value, string reason)
+        {
+            if (!value)
+            {
+                throw new Exception(reason);
+            }
+        }
         Task<WorkerReply> Call(string command = "status", bool value = false, long after = -1) => WorkerProtocol.CallAsync(data, new WorkerRequest { Command = command, Value = value, AfterEvent = after });
         Process Launch()
         {
             var info = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (var arg in new[] { "--worker", data, desktop, "--engine-root", MediaDependency.RootDirectory, "--ownership-root", ProfileOwnership.RootDirectory }) info.ArgumentList.Add(arg);
+            foreach (var arg in new[] { "--worker", data, desktop, "--engine-root", MediaDependency.RootDirectory, "--ownership-root", ProfileOwnership.RootDirectory })
+            {
+                info.ArgumentList.Add(arg);
+            }
             return Process.Start(info);
         }
         async Task<WorkerStatus> Until(Func<WorkerStatus, bool> condition, string reason)
         {
             for (int i = 0; i < 200; i++)
             {
-                try { var reply = await Call(); Require(reply.Error == null, reply.Error); if (condition(reply.Status)) return reply.Status; }
+                try
+                {
+                    var reply = await Call();
+                    Require(reply.Error == null, reply.Error);
+                    if (condition(reply.Status))
+                    {
+                        return reply.Status;
+                    }
+                }
                 catch (Exception ex) when (ex is IOException or OperationCanceledException) { }
                 await Task.Delay(100);
             }
@@ -67,7 +84,20 @@ internal static class HeadlessStatusChecks
         catch (Exception ex) { report["result"] = "failed"; report["error"] = ex.ToString(); }
         finally
         {
-            if (worker != null) { try { Call("quit").GetAwaiter().GetResult(); worker.WaitForExit(15000); } catch { } if (!worker.HasExited) worker.Kill(true); worker.Dispose(); }
+            if (worker != null)
+            {
+                try
+                {
+                    Call("quit").GetAwaiter().GetResult();
+                    worker.WaitForExit(15000);
+                }
+                catch { }
+                if (!worker.HasExited)
+                {
+                    worker.Kill(true);
+                }
+                worker.Dispose();
+            }
             report["clips"] = clips; report["desktopCapture"] = false;
             File.WriteAllText(Path.Combine(data, "verification.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         }

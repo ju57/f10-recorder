@@ -14,7 +14,7 @@ internal static partial class ReplayCalibrationRun
         for (int i = 0; i < samples.Length; i++)
         {
             var source = samples[i].Separate.Hybrid;
-            string label = Order[i % 6];
+            string label = s_order[i % 6];
             Require(source is { Simulated: true } && source.PlanHash == sha && source.HelperHash == schedule.Helper &&
                 source.Label == label && source.ClosureHash == HashFile(Path.Combine(schedule.Root, label, "dual-input.json")) &&
                 (label == "H02" ? source.InputHash == plan.InputHash && source.ObservedInputHash == ControlledDualHash :

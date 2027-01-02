@@ -18,11 +18,23 @@ internal static class ProfileWorkerChecks
         string settings = Path.Combine(profile, "settings.json"), state = Path.Combine(profile, "worker-state.json");
         var config = new Settings { SaveKey = 115, SaveModifiers = 7, OverlayKey = 116, OverlayModifiers = 7, ScreenshotKey = 117, ScreenshotModifiers = 7, SystemAudio = false, DisplayIndex = 0, VideoCodec = "hevc_nvenc", CaptureMode = "window", WindowExecutable = Path.Combine(profile, "unavailable.exe"), WindowClass = "UnavailableSource", OutputDirectory = Path.Combine(profile, "clips"), ScreenshotDirectory = Path.Combine(profile, "pictures") };
         var legacy = JsonSerializer.SerializeToNode(config, WorkerProtocol.Json).AsObject();
-        if (scenario is not ("current-paused" or "current-stopped")) legacy.Remove("SchemaVersion");
-        if (scenario == "part-invalid") legacy["FramesPerSecond"] = 999;
-        if (scenario == "future-settings") legacy["SchemaVersion"] = 999;
+            if (scenario is not ("current-paused" or "current-stopped"))
+            {
+                legacy.Remove("SchemaVersion");
+            }
+            if (scenario == "part-invalid")
+            {
+                legacy["FramesPerSecond"] = 999;
+            }
+            if (scenario == "future-settings")
+            {
+                legacy["SchemaVersion"] = 999;
+            }
         string opaque = scenario == "large-unicode" ? new string('é', 180000) : scenario == "small-opaque" ? "preserve-small" : "";
-        if (scenario is "large-unicode" or "small-opaque" or "near-limit-ascii") legacy["OpaquePreference"] = opaque;
+            if (scenario is "large-unicode" or "small-opaque" or "near-limit-ascii")
+            {
+                legacy["OpaquePreference"] = opaque;
+            }
         var fixtureJson = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
         if (scenario == "near-limit-ascii")
         {
@@ -31,7 +43,10 @@ internal static class ProfileWorkerChecks
         }
         File.WriteAllText(settings, legacy.ToJsonString(fixtureJson));
         File.WriteAllText(state, scenario == "current-paused" ? "{\"SchemaVersion\":1,\"Paused\":true,\"UserStopped\":false,\"ActivationRequired\":false}" : scenario == "current-stopped" ? "{\"SchemaVersion\":1,\"Paused\":false,\"UserStopped\":true,\"ActivationRequired\":false}" : scenario == "future-state" ? "{\"SchemaVersion\":999,\"Paused\":false}" : scenario == "malformed-state" ? "null" : "{\"Paused\":false,\"UserStopped\":true}");
-        if (scenario == "interrupted") File.WriteAllText(Path.Combine(profile, "profile-migration.json"), "{\"phase\":\"settings-written\"}");
+            if (scenario == "interrupted")
+            {
+                File.WriteAllText(Path.Combine(profile, "profile-migration.json"), "{\"phase\":\"settings-written\"}");
+            }
         byte[] originalSettings = File.ReadAllBytes(settings), originalState = File.ReadAllBytes(state);
         report["activeScenario"] = scenario; report["activeInputBytes"] = originalSettings.Length;
         report["activeInputHash"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(originalSettings));
@@ -41,7 +56,10 @@ internal static class ProfileWorkerChecks
         Process Launch()
         {
             var info = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string argument in new[] { "--profile-migration-worker", profile, "--ownership-root", Path.Combine(data, "ownership"), "--engine-root", Path.Combine(data, "missing-engine") }) info.ArgumentList.Add(argument);
+                foreach (string argument in new[] { "--profile-migration-worker", profile, "--ownership-root", Path.Combine(data, "ownership"), "--engine-root", Path.Combine(data, "missing-engine") })
+                {
+                    info.ArgumentList.Add(argument);
+                }
             return Process.Start(info) ?? throw new IOException("Migration worker did not start.");
         }
         try
@@ -63,7 +81,14 @@ internal static class ProfileWorkerChecks
                 Require(window != IntPtr.Zero && ownerPid == worker.Id, "Task-owned shortcut window identity could not be established.");
                 Require(Native.PostMessage(window, 0x0312, new IntPtr(1), IntPtr.Zero) && Native.PostMessage(window, 0x0312, new IntPtr(3), IntPtr.Zero), "Could not dispatch task-owned hidden shortcut messages.");
                 var timeout = Stopwatch.StartNew(); WorkerReply unavailable;
-                do { unavailable = Call().GetAwaiter().GetResult(); if (unavailable.Status.Events.Count(e => e.Title == "Recording profile needs attention") >= 2) break; Thread.Sleep(20); } while (timeout.ElapsedMilliseconds < 3000);
+                    do
+                    {
+                        unavailable = Call().GetAwaiter().GetResult();
+                        if (unavailable.Status.Events.Count(e => e.Title == "Recording profile needs attention") >= 2)
+                        {
+                            break;
+                        }
+                Thread.Sleep(20); } while (timeout.ElapsedMilliseconds < 3000);
                 Require(!worker.HasExited && unavailable.Status.Events.Count(e => e.Title == "Recording profile needs attention") >= 2 && unavailable.Status.Paused && unavailable.Status.Metrics.CaptureProcessId == 0, "Held native save/screenshot dispatch must remain alive with observable unavailable results.");
                 var save = Call("save").GetAwaiter().GetResult();
                 Require(save.Error == null && save.ReplayAccepted == false && save.ReplayRequestId == null
@@ -96,7 +121,14 @@ internal static class ProfileWorkerChecks
             {
                 Call("screenshot").GetAwaiter().GetResult();
                 var timeout = Stopwatch.StartNew(); WorkerReply screenshot;
-                do { screenshot = Call().GetAwaiter().GetResult(); if (screenshot.Status.Events.Any(e => e.Title == "Screenshot not saved")) break; Thread.Sleep(20); } while (timeout.ElapsedMilliseconds < 3000);
+                    do
+                    {
+                        screenshot = Call().GetAwaiter().GetResult();
+                        if (screenshot.Status.Events.Any(e => e.Title == "Screenshot not saved"))
+                        {
+                            break;
+                        }
+                Thread.Sleep(20); } while (timeout.ElapsedMilliseconds < 3000);
                 Require(screenshot.Status.Events.Any(e => e.Title == "Screenshot not saved" && e.Message.Contains("Open the selected application")) && screenshot.Status.Paused && screenshot.Status.Metrics.CaptureProcessId == 0, "Paused window screenshots must resolve the preserved source identity without starting replay.");
             }
             if (scenario is "part-invalid" or "future-settings" or "future-state" or "malformed-state" or "interrupted")
@@ -123,7 +155,10 @@ internal static class ProfileWorkerChecks
         }
         try
         {
-            foreach (string scenario in new[] { "legacy", "current-paused", "current-stopped", "part-invalid", "future-settings", "future-state", "malformed-state", "interrupted", "large-unicode", "small-opaque", "near-limit-ascii" }) Scenario(scenario);
+            foreach (string scenario in new[] { "legacy", "current-paused", "current-stopped", "part-invalid", "future-settings", "future-state", "malformed-state", "interrupted", "large-unicode", "small-opaque", "near-limit-ascii" })
+            {
+                Scenario(scenario);
+            }
             Require(WindowsStartup.Enabled == startupBefore, "Migration changed startup."); report["result"] = "passed";
         }
         catch (Exception ex) { report["result"] = "failed"; report["error"] = ex.ToString(); }
@@ -132,5 +167,11 @@ internal static class ProfileWorkerChecks
         File.WriteAllText(Path.Combine(data, "verification.json"), JsonSerializer.Serialize(report, WorkerProtocol.Json));
         return (string)report["result"] == "passed" ? 0 : 1;
     }
-    static void Require(bool value, string message) { if (!value) throw new Exception(message); }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new Exception(message);
+        }
+    }
 }

@@ -5,10 +5,17 @@ namespace F10Recorder;
 // Native file/observer controls only. No media engine, UI, capture or GPU starts.
 internal static class ReplayCalibrationPhaseChecks
 {
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     internal static int Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Phase controls require fresh evidence.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Phase controls require fresh evidence.");
+        }
         Directory.CreateDirectory(root);
         var results = new List<object>(); int failed = 0;
         void Check(string name, Action<string> run)
@@ -33,12 +40,14 @@ internal static class ReplayCalibrationPhaseChecks
             catch (IOException) { callbackRejected = true; }
             Require(callbackRejected, "Native attribute-policy rejection was ignored.");
             foreach (string name in new[] { "source.ts", "output.mp4", "upper.TS", "upper.MP4" })
+            {
                 foreach (var attributes in new[] { FileAttributes.Compressed, FileAttributes.SparseFile })
                 {
                     bool rejected = false;
                     try { ReplayCalibrationRun.ValidateMediaAttributes(name, attributes); } catch (IOException) { rejected = true; }
                     Require(rejected, "Unsupported media attributes passed the inventory policy.");
                 }
+            }
         });
 
         Check("inspection-frame-positions-match-rounded-duration", path =>
@@ -48,7 +57,10 @@ internal static class ReplayCalibrationPhaseChecks
                 int[] frames = ReplayCalibrationRun.InspectionFrames(seconds);
                 Require(frames.Length == 3 && frames[0] < frames[1] && frames[1] < frames[2] && frames[0] >= 0 && frames[2] < Math.Floor(seconds * 60),
                     "Short rounded duration selected absent or duplicate frames.");
-                if (seconds >= 1) Require(frames.SequenceEqual(new[] { 15, (int)(seconds * 30), (int)(seconds * 60) - 15 }), "Main/ordinary inspection positions drifted.");
+                if (seconds >= 1)
+                {
+                    Require(frames.SequenceEqual(new[] { 15, (int)(seconds * 30), (int)(seconds * 60) - 15 }), "Main/ordinary inspection positions drifted.");
+                }
             }
             Require(ReplayCalibrationRun.InspectionFrames(0.2).SequenceEqual(new[] { 3, 6, 9 }), "T02 twelve-frame regression was not covered.");
             foreach (double seconds in new[] { double.NaN, double.PositiveInfinity, -1.0, 0.0, 0.049, Math.BitIncrement(1800.0) })
@@ -269,7 +281,10 @@ internal static class ReplayCalibrationPhaseChecks
             for (int n = 0; n < 55; n++)
             {
                 string directory = Path.Combine(path, "dir-" + n); Directory.CreateDirectory(directory);
-                for (int file = 0; file < 20; file++) File.WriteAllBytes(Path.Combine(directory, "meta-" + file + ".bin"), []);
+                for (int file = 0; file < 20; file++)
+                {
+                    File.WriteAllBytes(Path.Combine(directory, "meta-" + file + ".bin"), []);
+                }
             }
             using var sampler = new ReplayCalibrationRun.Sampler(Plan(path) with { DirectoryLimit = 56, ReuseCurrentMetadataHandles = true }, active: false);
             sampler.BeginActive(); sampler.EndActive(); sampler.StopAndCheck();
@@ -280,11 +295,20 @@ internal static class ReplayCalibrationPhaseChecks
             for (int n = 0; n < 70; n++)
             {
                 string directory = Path.Combine(path, "dir-" + n); Directory.CreateDirectory(directory);
-                for (int file = 0; file < 68; file++) File.WriteAllBytes(Path.Combine(directory, "meta-" + file + ".bin"), []);
+                for (int file = 0; file < 68; file++)
+                {
+                    File.WriteAllBytes(Path.Combine(directory, "meta-" + file + ".bin"), []);
+                }
             }
             string cell = Path.Combine(path, "T02"); Directory.CreateDirectory(cell);
-            for (int n = 0; n < 350; n++) File.WriteAllBytes(Path.Combine(cell, $"chunk-{n:D9}.ts"), []);
-            for (int n = 0; n < 9; n++) File.WriteAllBytes(Path.Combine(path, "extra-" + n + ".bin"), []);
+            for (int n = 0; n < 350; n++)
+            {
+                File.WriteAllBytes(Path.Combine(cell, $"chunk-{n:D9}.ts"), []);
+            }
+            for (int n = 0; n < 9; n++)
+            {
+                File.WriteAllBytes(Path.Combine(path, "extra-" + n + ".bin"), []);
+            }
             using var sampler = new ReplayCalibrationRun.Sampler(Plan(path) with { DirectoryLimit = 72, FileLimit = 5120, ReuseCurrentMetadataHandles = true }, active: false);
             sampler.BeginActive(); int before = sampler.Observations;
             var wait = System.Diagnostics.Stopwatch.StartNew();

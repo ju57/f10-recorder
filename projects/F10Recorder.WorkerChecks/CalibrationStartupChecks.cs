@@ -9,7 +9,11 @@ internal static class CalibrationStartupChecks
         using var owner = PilotStorageObservation.Create(root);
         var checks = new List<string>();
         var failures = new List<object>();
-        void Require(bool value, string message) { if (!value) throw new IOException(message); }
+        void Require(bool value, string message) { if (!value)
+        {
+            throw new IOException(message);
+        }
+        }
         void Check(string name, Action action)
         {
             try { action(); checks.Add(name); }
@@ -64,7 +68,9 @@ internal static class CalibrationStartupChecks
             Require(CalibrationDesktop.LocalDesktop(local), "Local desktop rejected.");
             foreach (var state in new[] { local with { InputDesktop = "Winlogon" }, local with { RemoteSession = true },
                 local with { ConsoleSessionId = 2 }, local with { InputDesktop = null }, local with { ReceivingInput = false } })
+            {
                 Require(!CalibrationDesktop.LocalDesktop(state), "Unavailable desktop admitted source.");
+            }
         });
         Check("startup-sampler-enforces-private-source-cap", () =>
         {

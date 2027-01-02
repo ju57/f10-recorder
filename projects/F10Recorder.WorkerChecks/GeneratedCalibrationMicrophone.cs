@@ -55,7 +55,7 @@ internal static partial class ReplayCalibrationRun
 
     sealed class GeneratedMixer(WorkerMicrophone control, uint seed, IncrementalHash observed)
     {
-        readonly float[] mono = new float[4800];
+        readonly float[] _mono = new float[4800];
         internal long Cursor
         {
             get; private set;
@@ -75,14 +75,16 @@ internal static partial class ReplayCalibrationRun
             stereo = stereo[(2 * overlap)..];
             while (!stereo.IsEmpty)
             {
-                int n = Math.Min(stereo.Length / 2, mono.Length);
-                var input = mono.AsSpan(0, n);
+                int n = Math.Min(stereo.Length / 2, _mono.Length);
+                var input = _mono.AsSpan(0, n);
                 FillSignal(input, start, seed);
-                Require(control.TryAcquire(out var lease, out var id) && id == ControlledDualMic.Id,
+                Require(control.TryAcquire(out var lease, out var id) && id == s_controlledDualMic.Id,
                     "Expected the offline virtual microphone.");
                 control.Mix(stereo[..(2 * n)], start, input, start, lease);
                 for (int i = 0; i < n; i++)
+                {
                     Require(stereo[2 * i] == input[i] && stereo[2 * i + 1] == input[i], "Virtual microphone mix changed.");
+                }
                 observed.AppendData(MemoryMarshal.AsBytes(input));
                 Frames += n;
                 Cursor = start += n;
@@ -96,7 +98,7 @@ internal static partial class ReplayCalibrationRun
         const int frames = 480, stride = 8;
         var stereo = NamedCalibrationTone.StereoMarkers();
         var packet = new byte[frames * stride];
-        using var input = new DualInput(root, ControlledDualHash, () => [ControlledDualMic], true, signal);
+        using var input = new DualInput(root, ControlledDualHash, () => [s_controlledDualMic], true, signal);
         Require(input.Control.Attach(true), "Virtual microphone could not attach.");
         try
         {

@@ -17,10 +17,10 @@ internal static partial class ReplayCalibrationRun
         string[] args = ["-hide_banner", "-loglevel", "warning", "-f", "rawvideo", "-pixel_format", "gray", "-video_size", "2x2",
             "-framerate", "1", "-i", raw, "-frames:v", "1", "-f", "null", "-"];
         string arguments = Path.Combine(cell, "controlled-arguments.json"); Write(arguments, args);
-        var prior = (nativeChildRoot, nativeChildren, nativeChildLimit);
+        var prior = (nativeChildRoot: s_nativeChildRoot, nativeChildren: s_nativeChildren, nativeChildLimit: s_nativeChildLimit);
         try
         {
-            nativeChildRoot = root; nativeChildren = 0; nativeChildLimit = 1;
+            s_nativeChildRoot = root; s_nativeChildren = 0; s_nativeChildLimit = 1;
             MediaDependency.RootDirectory = plan.EngineRoot;
             AdmitNativeChild("offline-inspection:H02");
             var receipt = ReplayExportProcess.Run(MediaDependency.ResolveExecutable(), args, cell, null, timeoutMilliseconds: 5000);
@@ -31,7 +31,7 @@ internal static partial class ReplayCalibrationRun
                 meaning = "Actual creator emitter over the preserved generated wrapper and one owned joined2x2 raw/null frame. No live capture/audio/UI/playable output/catalog/settings; not qualification." });
             return 0;
         }
-        finally { (nativeChildRoot, nativeChildren, nativeChildLimit) = prior; }
+        finally { (s_nativeChildRoot, s_nativeChildren, s_nativeChildLimit) = prior; }
     }
     static string CreatorPlanHash(CalibrationPlan plan)
     {
@@ -54,7 +54,11 @@ internal static partial class ReplayCalibrationRun
             Require(row.GetProperty("utc").GetDateTime() <= childStarted, "Creator role was not admitted before creation.");
             return row.GetProperty("ordinal").GetInt32();
         }
-        finally { foreach (var row in rows) row.Dispose(); }
+        finally { foreach (var row in rows)
+        {
+            row.Dispose();
+        }
+        }
     }
     // Qualification-only retrospective evidence, emitted after Cache completion.
     // Never participates in product timing or supplies PID-based cleanup power.

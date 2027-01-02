@@ -16,10 +16,14 @@ internal static class CalibrationValidationWork
         internal IDisposable Enter(Action guard) => new Scope(this, guard);
         sealed class Scope : IDisposable
         {
-            readonly GuardContext owner; readonly Action previous; bool disposed;
+            readonly GuardContext _owner; readonly Action _previous; bool _disposed;
             internal Scope(GuardContext owner, Action guard)
-            { this.owner = owner; previous = owner.Current; owner.Current = guard; }
-            public void Dispose() { if (disposed) return; owner.Current = previous; disposed = true; }
+            { this._owner = owner; _previous = owner.Current; owner.Current = guard; }
+            public void Dispose() { if (_disposed)
+            {
+                return;
+            }
+            _owner.Current = _previous; _disposed = true; }
         }
     }
     internal static void Run(Action work, Action guard, Action<CalibrationValidationWorkTiming> observed = null)
@@ -30,7 +34,10 @@ internal static class CalibrationValidationWork
         void Check() { checks++; guard(); }
         try
         {
-            if (guard == null) work();
+            if (guard == null)
+            {
+                work();
+            }
             else
             {
                 Check(); // Reject already-expired evidence; never rebase its clock.
@@ -40,9 +47,14 @@ internal static class CalibrationValidationWork
                     while (!pending.IsCompleted)
                     {
                         Thread.Sleep(25);
-                        if (!pending.IsCompleted) Check();
+                        if (!pending.IsCompleted)
+                        {
+                            Check();
+                        }
                         if (Stopwatch.GetElapsedTime(started).TotalSeconds > 5)
+                        {
                             throw new IOException("Qualification observer exceeded its five-second work deadline.");
+                        }
                     }
                 }
                 catch (Exception error) { failure = error; }
@@ -52,8 +64,13 @@ internal static class CalibrationValidationWork
                 catch (Exception error) { failure ??= error; }
                 finally { joined = pending.IsCompleted; }
                 if (failure == null && Stopwatch.GetElapsedTime(started).TotalSeconds > 5)
+                {
                     failure = new IOException("Qualification observer exceeded its five-second work deadline.");
-                if (failure == null) Check();
+                }
+                if (failure == null)
+                {
+                    Check();
+                }
             }
         }
         catch (Exception error) { failure = error; }
@@ -62,6 +79,9 @@ internal static class CalibrationValidationWork
             try { observed?.Invoke(new(started, Stopwatch.GetTimestamp(), checks, joined, failure?.ToString())); }
             catch (Exception) when (failure != null) { } // Diagnostics never replace the primary guard/observer failure.
         }
-        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
+        if (failure != null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
     }
 }

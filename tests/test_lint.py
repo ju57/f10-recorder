@@ -77,28 +77,6 @@ exit $LASTEXITCODE
     def test_bad_powershell_input_cannot_pass_silently(self):
         self.assertIn("F10PS000", self.lint("if ("))
 
-    def test_default_scope_includes_tracked_and_untracked_sources(self):
-        checker = Path("tests/lint.ps1").resolve()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout", ".", directory], check=True)
-            legacy = root / "projects/F10Recorder.AcceptanceUi/DesktopSave.cs"
-            legacy.parent.mkdir(parents=True)
-            source = "class C { int wrong; }"
-            legacy.write_text(source)
-            (root / "projects/Tracked.cs").write_text(source)
-            subprocess.run(["git", "add", "projects"], cwd=root, check=True)
-            (root / "projects/Local.CS").write_text(source)
-            (root / "script.ps1").write_text("git status")
-            result = subprocess.run(
-                ["pwsh", "-NoProfile", "-File", checker], cwd=root,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            )
-            self.assertEqual(1, result.returncode, result.stdout)
-            self.assertNotIn(legacy.name, result.stdout)
-            for name in ("Tracked.cs", "Local.CS", "script.ps1"):
-                self.assertIn(name + ":1: F10", result.stdout)
-
     def test_writes_and_stale_success_do_not_preserve_a_result(self):
         for source in ("git status; Write-Host done; if (!$?) { throw }",
                        "git status; $LASTEXITCODE = 0; exit 0"):
@@ -110,3 +88,79 @@ exit $LASTEXITCODE
                       "function Other { $PSNativeCommandUseErrorActionPreference = $true }"):
             with self.subTest(setup=setup):
                 self.assertIn("F10PS001", self.lint(setup + "\ngit status; exit 0"))
+
+
+class DiscoveryTests(unittest.TestCase):
+    def git(self, *args):
+        subprocess.run(
+            ["git", "-c", "user.name=Lint", "-c", "user.email=lint@example.org",
+             "-c", "commit.gpgsign=false", *args],
+            cwd=self.root, check=True,
+        )
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.git("init", "-q")
+
+    def write(self, name, source):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+        return path
+
+    def lint(self, status, *paths):
+        result = subprocess.run(
+            ["pwsh", "-NoProfile", "-File", Path("tests/lint.ps1").resolve(), *paths],
+            cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        self.assertEqual(status, result.returncode, result.stdout)
+        return result.stdout.splitlines()
+
+    def test_global_scope_without_adoption_history(self):
+        source = "class C { int wrong; void M() { if (true) return; } }"
+        files = [self.write(name, source) for name in (
+            "tests/IndexedReaderPrototype/Program.cs",
+            "tests/MfDecoderPrototype/Program.cs",
+            "tests/NativeReplayPrototype/Program.cs",
+            "tests/ReplayAcceptanceNative.cs",
+        )]
+        edited = self.write("src/Edited.cs", "class C { int _value; }")
+        self.write("src/Old.cs", source)
+        self.git("add", ".")
+        self.git("commit", "-qm", "Existing sources")
+        edited.write_text(source)
+        files.append(edited)
+        self.git("mv", "src/Old.cs", "src/Moved.cS")
+        files.append(self.root / "src/Moved.cS")
+        files.append(self.write("projects/New file.cs", source))
+        self.git("add", "projects")
+        files.append(self.write("src/Local.CS", source))
+        scripts = [self.write(name, "git status") for name in ("script.PS1", "module.psm1")]
+        self.write(".gitignore", "output/")
+        self.write("output/Generated.cs", source)
+        self.write("output/Generated.ps1", "git status")
+
+        explicit = self.lint(1, *files, *scripts)
+        for path in files:
+            for rule in ("F10CS001", "F10CS002"):
+                self.assertTrue(any(line.startswith(f"{path}:1: {rule}") for line in explicit), path)
+        for path in scripts:
+            self.assertTrue(any(line.startswith(f"{path}:1: F10PS001") for line in explicit), path)
+        self.assertCountEqual(explicit, self.lint(1))
+        for path in files:
+            self.assertEqual(source, path.read_text())
+        for path in scripts:
+            self.assertEqual("git status", path.read_text())
+
+    def test_existing_contracts_and_unstaged_deletion(self):
+        contract = self.write("src/Contract.cs", "[DataContract] class C { int Name; }")
+        obsolete = self.write("src/Old.cs", "class C { int wrong; }")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Existing contract")
+        obsolete.unlink()
+        self.assertEqual([], self.lint(0))
+        self.assertEqual([], self.lint(0, contract))
+        self.assertFalse(obsolete.exists())
+        self.assertEqual("[DataContract] class C { int Name; }", contract.read_text())

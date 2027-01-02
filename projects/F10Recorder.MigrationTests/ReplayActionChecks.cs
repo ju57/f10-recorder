@@ -22,7 +22,10 @@ internal static class ReplayActionChecks
 {
     internal static int Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Fresh replay action root required.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Fresh replay action root required.");
+        }
         Directory.CreateDirectory(root);
         AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
         Application.Current.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
@@ -42,7 +45,17 @@ internal static class ReplayActionChecks
                     return Task.FromResult(response ?? throw new IOException("Unplanned desktop command."));
                 }, root);
                 client.Notification += item => notices.Add((item.Title, item.Message, item.Kind));
-                client.Saved += (_, success) => { if (success) successful++; else failed++; };
+                client.Saved += (_, success) =>
+                {
+                    if (success)
+                    {
+                        successful++;
+                    }
+                    else
+                    {
+                        failed++;
+                    }
+                };
                 var panel = new SettingsPanel(client); client.Changed += panel.UpdateState; panel.UpdateState();
                 var overlay = new OverlayPanel(client, () => { }, () => { });
                 client.Changed += overlay.UpdateState;
@@ -91,7 +104,10 @@ internal static class ReplayActionChecks
                         "Published replay folder action missing.");
                     open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     for (int i = 0; i < 100 && !surface.GetLogicalDescendants().OfType<TextBlock>()
-                        .Any(t => t.Text?.Contains("unavailable") == true); i++) await Task.Delay(10);
+                        .Any(t => t.Text?.Contains("unavailable") == true); i++)
+                    {
+                        await Task.Delay(10);
+                    }
                     Require(surface.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("unavailable") == true),
                         "Missing replay did not report an error.");
                 }
@@ -167,8 +183,14 @@ internal static class ReplayActionChecks
                 {
                     control.ApplyStyling();
                     control.ApplyTemplate();
-                    if (control is Avalonia.Controls.Presenters.ContentPresenter presenter) presenter.UpdateChild();
-                    foreach (var child in control.GetVisualChildren().OfType<Control>()) Prepare(child);
+                    if (control is Avalonia.Controls.Presenters.ContentPresenter presenter)
+                    {
+                        presenter.UpdateChild();
+                    }
+                    foreach (var child in control.GetVisualChildren().OfType<Control>())
+                    {
+                        Prepare(child);
+                    }
                 }
                 Prepare(rows);
                 rows.Measure(new Size(300, 150));
@@ -195,7 +217,10 @@ internal static class ReplayActionChecks
                 Button Promoted() => rows.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Tag, queued.RequestId));
                 Require(!Promoted().IsEnabled, "Promotion lost the pending cancellation.");
                 lostReply.SetException(new IOException("Controlled lost worker reply."));
-                for (int i = 0; i < 50 && !Promoted().IsEnabled; i++) await Task.Delay(10);
+                for (int i = 0; i < 50 && !Promoted().IsEnabled; i++)
+                {
+                    await Task.Delay(10);
+                }
                 Require(Promoted().IsEnabled && restored.Error.Contains("Controlled lost worker reply")
                     && cancelCalls.Count == 1 && reconnected.ReplayRequests.Length == 2, "Lost reply fabricated success or retried.");
                 var canceling = Status(true);
@@ -290,7 +315,10 @@ internal static class ReplayActionChecks
                     Require(deferred && submitted.Count == 1, "Quit or Apply overtook an unconfirmed save.");
                 }
                 firstReply.SetResult(new WorkerReply { ReplayAccepted = true });
-                for (int i = 0; i < 100 && submitted.Count < 3; i++) await Task.Delay(10);
+                for (int i = 0; i < 100 && submitted.Count < 3; i++)
+                {
+                    await Task.Delay(10);
+                }
                 Require(submitted.Count == 3 && submitted.Select((qpc, i) => qpc >= bounds[i].Before && qpc <= bounds[i].After).All(ok => ok),
                     "Delayed acknowledgement changed the order or timestamps of rapid presses.");
                 checks.Add("press-time-and-bounded-ordered-dispatch");
@@ -366,5 +394,11 @@ internal static class ReplayActionChecks
             $"Stale playback or Save hints. Pause={stalePause}, hold={staleHold}, disconnected={staleConnection}.");
     }
 
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason)
+    {
+        if (!value)
+        {
+            throw new IOException(reason);
+        }
+    }
 }

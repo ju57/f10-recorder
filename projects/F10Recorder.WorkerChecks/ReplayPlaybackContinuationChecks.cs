@@ -32,12 +32,15 @@ internal static partial class ReplayCalibrationRun
         Reject("incomplete", () => ledger.Close("T02"));
         ledger.Admit("fixture:T02");
         ledger.Admit("capture:T02");
-        for (int i = 0; i < 3; i++) ledger.Admit("export:T02");
+        for (int i = 0; i < 3; i++)
+        {
+            ledger.Admit("export:T02");
+        }
         Reject("extra-export", () => ledger.Admit("export:T02"));
         using (var root = PilotStorageObservation.Create(p.Root))
         {
             var controller = ContinuationController(p, h, wall);
-            Require(controller.Order.SequenceEqual(Order.Skip(1)) && controller.RetainedChildren == h.Children
+            Require(controller.Order.SequenceEqual(s_order.Skip(1)) && controller.RetainedChildren == h.Children
                 && controller.RetainedOfflineSeconds >= h.Offline && controller.RetainedElapsedSeconds >= h.Elapsed,
                 "Missing cumulative history.");
             using var sampler = new Sampler(controller, active: false);
@@ -61,7 +64,7 @@ internal static partial class ReplayCalibrationRun
             ReplayCalibrationCatalogChecks.ControlledHostFacts.Identity, ReplayStorage.ObserveCapacity(scratch), p.SystemVolume);
         Console.WriteLine("Verified retained T01 and T02 admission. Rejected " + string.Join(", ", cases));
         return RunContinuation(c with { Schedule = controlled }, sha, prior, wall,
-            ReplayCalibrationCatalogChecks.PlaybackFixture(scratch, VideoCell));
+            ReplayCalibrationCatalogChecks.PlaybackFixture(scratch, s_videoCell));
     }
 
     static PlaybackOutput SimulatedOutput(ReplayPlaybackReceipt receipt, int index, bool exact)
@@ -75,14 +78,17 @@ internal static partial class ReplayCalibrationRun
     {
         var (p, sequence, settings) = context;
         string label = sequence.PendingLabel;
-        int i = Array.IndexOf(Order, label);
+        int i = Array.IndexOf(s_order, label);
         string cell = settings.OutputDirectory, buffer = Path.Combine(cell, "buffer");
         string scope = p.Context.Scope(p.Exporter, 1);
         Directory.CreateDirectory(buffer);
         void Admit(string role) => AdmitNativeChild(role + ":" + label);
         sampler.BeginActive();
         Admit("fixture");
-        if (context.DualMicrophone != null) SimulateDualInput(cell, context.DualMicrophone);
+        if (context.DualMicrophone != null)
+        {
+            SimulateDualInput(cell, context.DualMicrophone);
+        }
         Admit("capture");
         var inputs = new List<ReplayOutputInput>();
         for (int n = 0; n < 60; n++)
@@ -128,7 +134,7 @@ internal static partial class ReplayCalibrationRun
             Admit("offline-inspection");
             sampler.EndOffline();
             return SimulatedOutput(receipt, i, exact);
-        }, nativeChildren, context.DualMicrophone);
+        }, s_nativeChildren, context.DualMicrophone);
         Require((sequence.HeldOut != null) == (i >= 2), "Training freeze occurred at the wrong point.");
     }
 }

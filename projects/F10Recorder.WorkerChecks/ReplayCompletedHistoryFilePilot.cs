@@ -9,7 +9,7 @@ namespace F10Recorder;
 // bounded extraction implementations. No writer, codec, capture or Saved claim.
 internal static class ReplayCompletedHistoryFilePilot
 {
-    static readonly JsonSerializerOptions Json=new(){WriteIndented=true,IncludeFields=true};
+    static readonly JsonSerializerOptions s_json=new(){WriteIndented=true,IncludeFields=true};
     sealed record Source(string Path,string Origin,string Session,string Sha256,ReplayFileExtent Extent);
     [StructLayout(LayoutKind.Sequential)]struct Io{public ulong Reads,Writes,Other,ReadBytes,WriteBytes,OtherBytes;}
     [DllImport("kernel32.dll",SetLastError=true)]static extern bool GetProcessIoCounters(IntPtr process,out Io io);
@@ -26,20 +26,26 @@ internal static class ReplayCompletedHistoryFilePilot
         cpuSeconds=after.Cpu-before.Cpu,allocatedBytes=after.Allocated-before.Allocated,heapBefore=before.Heap,heapAfter=after.Heap,
         workingBefore=before.Working,workingAfter=after.Working,privateBefore=before.Private,privateAfter=after.Private,lifetimePeakWorking=after.Peak,
         gc=new[]{after.Gen0-before.Gen0,after.Gen1-before.Gen1,after.Gen2-before.Gen2},logicalReadBytes=after.ReadBytes-before.ReadBytes,logicalWriteBytes=after.WriteBytes-before.WriteBytes};
-    static void Require(bool condition,string reason){if(!condition)throw new IOException(reason);}
+    static void Require(bool condition,string reason){if(!condition)
+    {
+        throw new IOException(reason);
+    }
+    }
     internal static int Run(string planPath,string expectedHash)
     {
         byte[] raw=File.ReadAllBytes(planPath);Require(raw.Length<=262144 && Convert.ToHexString(SHA256.HashData(raw))==expectedHash,"Changed bounded file plan.");
         using var document=JsonDocument.Parse(raw);var plan=document.RootElement;
         Require(plan.GetProperty("kind").GetString()=="f10-completed-history-file-pilot-v1","Wrong file pilot.");
         foreach(var binding in plan.GetProperty("files").EnumerateObject())
+        {
             Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(binding.Name)))==binding.Value.GetString(),"Changed file pilot input: "+binding.Name);
+        }
         string cohortPath=plan.GetProperty("cohortPlan").GetString();
         using var cohort=JsonDocument.Parse(File.ReadAllBytes(cohortPath));
-        var sources=cohort.RootElement.GetProperty("sources").Deserialize<Source[]>(Json);
+        var sources=cohort.RootElement.GetProperty("sources").Deserialize<Source[]>(s_json);
         Require(sources.Length==301 && sources.Sum(s=>s.Extent.Length)<=1000000000 && sources.Select(s=>s.Session).Distinct().Count()==1,"Wrong retained cohort.");
         string rowsPath=cohort.RootElement.GetProperty("provenance").GetProperty("selection").GetString();
-        var rows=File.ReadLines(rowsPath).Select(line=>JsonSerializer.Deserialize<ReplayOutputInput>(line,Json)).ToArray();
+        var rows=File.ReadLines(rowsPath).Select(line=>JsonSerializer.Deserialize<ReplayOutputInput>(line,s_json)).ToArray();
         Require(rows.Length==sources.Length && rows.Select(r=>r.Path).SequenceEqual(sources.Select(s=>s.Path)),"Selection order changed.");
         var segments=sources.Select((s,n)=>new Segment{Path=s.Origin,Start=rows[n].Start,End=rows[n].End}).ToArray();
         string root=plan.GetProperty("output").GetString();using var owner=PilotStorageObservation.Create(root);
@@ -68,14 +74,27 @@ internal static class ReplayCompletedHistoryFilePilot
                 try
                 {
                     registry.Root(info.Directory);
-                    if(useHistory)snapshot=history.Acquire(segments,Check);
+                    if(useHistory)
+                    {
+                        snapshot=history.Acquire(segments,Check);
+                    }
                     snapshotCount=snapshot?.Count??0;
                     var streams=new List<FileStream>();
                     for(int n=0;n<sources.Length;n++)
                     {
-                        if(n%32==0)Check();var source=sources[n];
-                        if(snapshot?.Contains(source.Origin)==true)registry.AdmitPreparedInput(source.Origin,source.Extent,snapshot);
-                        else registry.Admit(source.Origin,source.Extent,false);
+                        if(n%32==0)
+                        {
+                            Check();
+                        }
+                        var source=sources[n];
+                        if(snapshot?.Contains(source.Origin)==true)
+                        {
+                            registry.AdmitPreparedInput(source.Origin,source.Extent,snapshot);
+                        }
+                        else
+                        {
+                            registry.Admit(source.Origin,source.Extent,false);
+                        }
                         var ticket=registry.DirectoryOwner(info.Directory).Native.OpenAsyncRead(Path.GetFileName(source.Origin),source.Extent);
                         tickets.Add(ticket);streams.Add(ticket.Data());
                     }
@@ -86,7 +105,10 @@ internal static class ReplayCompletedHistoryFilePilot
                     Require(acquisition.Complete && acquisition.Hits==expectedHits && acquisition.Misses==301-expectedHits
                         && indexLife.Started==(expectedHits!=301) && indexLife.Joined
                         && snapshotCount==expectedHits,"Retained-file request did not exercise its declared ownership/hit/miss cell.");
-                    for(int n=0;n<indices.Length;n++)Require(indices[n].Sha256==sources[n].Sha256,"Retained source differs from frozen expected bytes.");
+                    for(int n=0;n<indices.Length;n++)
+                    {
+                        Require(indices[n].Sha256==sources[n].Sha256,"Retained source differs from frozen expected bytes.");
+                    }
                     acquiredAt=Stopwatch.GetTimestamp();
                     using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                     var workers=Enumerable.Range(0,4).Select(_=>new ReplayPacketPrepareWorker()).ToArray();
@@ -96,17 +118,31 @@ internal static class ReplayCompletedHistoryFilePilot
                     {
                         Require(indices.All(ReplayPreparedPackets.Eligible),"Retained input cannot use bounded packet preparation.");
                         ReplayPacketWork.Run(jobs,4,16777216,(job,context)=>workers[context.Worker].Prepare(job,context),body=>body.CapacityBytes,
-                            (body,pump)=>{pump();Require(body.SourceHashComplete && body.SourceBytes==indices[ordinal++].Bytes,"Complete source hash omitted.");for(int n=0;n<body.Count;n++)hash.AppendData(body.Payload(body.Event(n)));},
+                            (body,pump)=>{pump();Require(body.SourceHashComplete && body.SourceBytes==indices[ordinal++].Bytes,"Complete source hash omitted.");for(int n=0;n<body.Count;n++)
+                            {
+                                hash.AppendData(body.Payload(body.Event(n)));
+                            }
+                            },
                             Check,work,TimeSpan.FromSeconds(30),packetLife);
                         Require(ordinal==sources.Length && packetLife.Started && packetLife.Joined,"Packet readers did not join every accepted source.");
                         digest=Convert.ToHexString(hash.GetHashAndReset());extractedAt=Stopwatch.GetTimestamp();
                     }
-                    finally{if(packetLife.Joined)foreach(var worker in workers)worker.Dispose();}
+                    finally{if(packetLife.Joined)
+                    {
+                        foreach(var worker in workers)
+                        {
+                            worker.Dispose();
+                        }
+                    }
+                    }
                 }
                 finally
                 {
                     Require(indexLife.Joined && packetLife.Joined,"Unjoined reader owners stay retained.");
-                    foreach(var ticket in tickets)ticket.Dispose();
+                    foreach(var ticket in tickets)
+                    {
+                        ticket.Dispose();
+                    }
                     snapshot?.Dispose();registry.Dispose();
                 }
                 var after=Observe();outputDigest=digest;
@@ -132,11 +168,11 @@ internal static class ReplayCompletedHistoryFilePilot
             var wholeAfter=Observe();
             Require(first==hit1 && hit1==hit2 && hit2==last && first=="B551E00C606057C4911018B573701FF6A1DFCA8F4F6CA1597B0A4A20C5A4535E","Prepared history changed complete ordered coded payloads.");
             File.WriteAllText(Path.Combine(root,"result.json"),JsonSerializer.Serialize(new{result="passed",observations,resources=Difference(wholeBefore,wholeAfter),seconds=whole.Elapsed.TotalSeconds,
-                scope="Retained-file shipping history/admission/acquisition/extraction only; no MP4, actual worker, Saved, percentile, physical-I/O or capture-overhead result."},Json));return 0;
+                scope="Retained-file shipping history/admission/acquisition/extraction only; no MP4, actual worker, Saved, percentile, physical-I/O or capture-overhead result."},s_json));return 0;
         }
         catch(Exception error)
         {
-            File.WriteAllText(Path.Combine(root,"result.json"),JsonSerializer.Serialize(new{result="failed",observations,error=error.ToString(),seconds=whole.Elapsed.TotalSeconds},Json));
+            File.WriteAllText(Path.Combine(root,"result.json"),JsonSerializer.Serialize(new{result="failed",observations,error=error.ToString(),seconds=whole.Elapsed.TotalSeconds},s_json));
             Console.Error.WriteLine(error);return 1;
         }
         finally{history?.Dispose();}

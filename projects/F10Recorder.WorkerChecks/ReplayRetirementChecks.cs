@@ -85,9 +85,18 @@ internal static class ReplayRetirementChecks
         public void Export(IReadOnlyList<string> arguments, string snapshot)
         {
             ExportEntered.Set();
-            if (!ReleaseExport.Wait(TimeSpan.FromSeconds(8))) throw new IOException("Controlled export deadline.");
-            if (Disposed || !Directory.Exists(snapshot)) throw new IOException("Retirement disposed accepted export inputs.");
-            if (failExport) throw new IOException("Controlled accepted export failed truthfully.");
+            if (!ReleaseExport.Wait(TimeSpan.FromSeconds(8)))
+            {
+                throw new IOException("Controlled export deadline.");
+            }
+            if (Disposed || !Directory.Exists(snapshot))
+            {
+                throw new IOException("Retirement disposed accepted export inputs.");
+            }
+            if (failExport)
+            {
+                throw new IOException("Controlled accepted export failed truthfully.");
+            }
             File.WriteAllBytes(arguments[^1], new byte[2048]);
         }
         internal Action DuringDispose { get; set; }
@@ -144,8 +153,8 @@ internal static class ReplayRetirementChecks
     // process is needed to deliver the status read ahead of its next poll.
     internal static Action AttachTestProcess(ReplayEngine engine, bool publishReady)
     {
-        var capture = Field<CaptureLifecycle>(engine, "capture");
-        var generation = typeof(CaptureLifecycle).GetField("generation", BindingFlags.Instance | BindingFlags.NonPublic);
+        var capture = Field<CaptureLifecycle>(engine, "_capture");
+        var generation = typeof(CaptureLifecycle).GetField("_generation", BindingFlags.Instance | BindingFlags.NonPublic);
         var attempt = new CaptureAttempt((long)generation.GetValue(capture));
         bool alive = true;
         Require(capture.AttachProcess(attempt, () => alive), "Missing active attempt.");
@@ -224,12 +233,12 @@ internal static class ReplayRetirementChecks
                 engine.Restart(environmentChange: true);
                 if (pendingReset)
                 {
-                    lostAtQpc = Field<CaptureLifecycle>(engine, "capture").EnvironmentChangeQpc.Value;
+                    lostAtQpc = Field<CaptureLifecycle>(engine, "_capture").EnvironmentChangeQpc.Value;
                     engine.Restart(environmentChange: true);
                 }
             }
             long earliestQpc = Stopwatch.GetTimestamp();
-            var admission = Field<object>(engine, "gate");
+            var admission = Field<object>(engine, "_gate");
             bool notifiedUnderLock = false;
             void ObservePause() => notifiedUnderLock |= Monitor.IsEntered(admission);
             engine.CaptureStatusChanged += ObservePause;
@@ -461,7 +470,7 @@ internal static class ReplayRetirementChecks
         using var releaseHandler = new ManualResetEventSlim();
         var engine = new ReplayEngine(settings, profile, false, false, null, storage, closed: closed);
         Task shutdown = null;
-        var capture = Field<CaptureLifecycle>(engine, "capture");
+        var capture = Field<CaptureLifecycle>(engine, "_capture");
         if (fail)
         {
             engine.CaptureStatusChanged += () =>
@@ -490,7 +499,7 @@ internal static class ReplayRetirementChecks
             {
                 // Exercise both the coordinator's immediate fence and an
                 // independent durable hold before any new usable footage.
-                var admission = Field<object>(engine, "gate");
+                var admission = Field<object>(engine, "_gate");
                 bool readUnderLock = false;
                 int reads = 0;
                 latch.BeforeReadForChecks = () =>
@@ -550,7 +559,7 @@ internal static class ReplayRetirementChecks
             {
                 Require(handling.Wait(4000), "The old source failure never reached the engine.");
                 shutdown = Task.Run(engine.Dispose);
-                Require(Field<Thread>(engine, "worker").Join(4000) && capture.Closing,
+                Require(Field<Thread>(engine, "_worker").Join(4000) && capture.Closing,
                     "The replacement supervisor failed to stop.");
                 Require(!shutdown.Wait(300), "Shutdown escaped the old session's failure handler.");
                 releaseHandler.Set();
@@ -672,8 +681,8 @@ internal static class ReplayRetirementChecks
         var engine = new ReplayEngine(settings, profile, false, false, null, storage, closed: closed);
         try
         {
-            Require(Field<Thread>(engine, "worker").Join(4000), "Controlled supervisor did not finish.");
-            cache = Field<ReplayCache>(engine, "replays");
+            Require(Field<Thread>(engine, "_worker").Join(4000), "Controlled supervisor did not finish.");
+            cache = Field<ReplayCache>(engine, "_replays");
             return engine;
         }
         catch
@@ -702,7 +711,7 @@ internal static class ReplayRetirementChecks
         var source = CompletedSource(profile);
         source.ReleaseExport.Set();
         var id = cache.RegisterSession(source);
-        var capture = Field<CaptureLifecycle>(engine, "capture");
+        var capture = Field<CaptureLifecycle>(engine, "_capture");
         const BindingFlags Methods = BindingFlags.Instance | BindingFlags.NonPublic;
         typeof(ReplayEngine).GetMethod("AttachReplay", Methods).Invoke(engine, [id, null]);
         Require(capture.TryBeginAttempt("Starting", out _) && engine.CanSave, "Missing initial display history.");
@@ -818,7 +827,7 @@ internal static class ReplayRetirementChecks
             throw new IOException("Unexpected discovery while paused.");
         }
         using var engine = new ReplayEngine(settings, profile, true, false, Unavailable);
-        var capture = Field<CaptureLifecycle>(engine, "capture");
+        var capture = Field<CaptureLifecycle>(engine, "_capture");
         engine.Restart(environmentChange: true);
         Require(SpinWait.SpinUntil(() => queried.IsSet || !capture.RestartPending, TimeSpan.FromSeconds(5)),
             "Paused supervisor did not finish the environment reset.");
@@ -893,7 +902,7 @@ internal static class ReplayRetirementChecks
         {
             engine.Pause(false);
         }
-        var capture = Field<CaptureLifecycle>(engine, "capture");
+        var capture = Field<CaptureLifecycle>(engine, "_capture");
         Require(attempted.Wait(TimeSpan.FromSeconds(5)), "No initial window query.");
         bool reported = SpinWait.SpinUntil(() => capture.ReadCaptureStatus() is
             { Phase: CapturePhase.Recovering, Ready: false, Message: Failure } && !retried.IsSet, TimeSpan.FromSeconds(1));
@@ -920,7 +929,7 @@ internal static class ReplayRetirementChecks
         }
 
         using var engine = new ReplayEngine(settings, profile, true, false, Discover);
-        var capture = Field<CaptureLifecycle>(engine, "capture");
+        var capture = Field<CaptureLifecycle>(engine, "_capture");
         engine.Pause(false);
         Require(SpinWait.SpinUntil(() => capture.ReadCaptureStatus().Phase == CapturePhase.Recovering,
             TimeSpan.FromSeconds(5)), "No discovery failure during Resume.");
@@ -932,7 +941,10 @@ internal static class ReplayRetirementChecks
 
     internal static int Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Fresh retirement evidence root required.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Fresh retirement evidence root required.");
+        }
         Directory.CreateDirectory(root);
         string previousAuthority = ProfileOwnership.RootDirectory, previousLog = Log.DirectoryPath;
         var results = new List<object>(); int failed = 0;
@@ -1004,7 +1016,7 @@ internal static class ReplayRetirementChecks
                 string original = Path.Combine(source.ReplayInfo.Directory, "chunk-000000000.ts");
                 File.WriteAllText(original, "Retained nonmedia original");
                 File.WriteAllText(source.ReplayInfo.Manifest, "chunk-000000000.ts,0,2\n");
-                var cache = Field<ReplayCache>(engine, "replays");
+                var cache = Field<ReplayCache>(engine, "_replays");
                 var id = cache.RegisterSession(source);
                 Exception failure = null;
                 try
@@ -1021,7 +1033,7 @@ internal static class ReplayRetirementChecks
                     Require(result.Succeeded == !failExport, "Accepted save lost its truthful outcome: " + result.Error);
                     Require(failExport ? result.Error.Contains("Controlled accepted export failed") : File.Exists(result.File),
                         "Accepted save did not publish or report its controlled failure.");
-                    Require(source.Disposed && Field<Thread>(engine, "worker").IsAlive, "Supervisor did not retain a live paused worker after draining.");
+                    Require(source.Disposed && Field<Thread>(engine, "_worker").IsAlive, "Supervisor did not retain a live paused worker after draining.");
                     Require(latch.Read().Held == (stage != FailureStage.None), "Only failed retirement should latch a storage hold.");
                     Require(File.Exists(original) == (stage != FailureStage.None), "Failed session originals must survive; healthy retirement must still clean up.");
                 }
@@ -1031,7 +1043,10 @@ internal static class ReplayRetirementChecks
                     source.ReleaseExport.Set();
                     try { engine.Dispose(); } catch (Exception ex) { failure ??= ex; }
                 }
-                if (failure != null) failed++;
+                if (failure != null)
+                {
+                    failed++;
+                }
                 results.Add(new { name = Diagnostic(stage) ?? "normal-retirement", failExport, passed = failure == null, error = failure?.ToString() });
             }
         }
@@ -1040,5 +1055,11 @@ internal static class ReplayRetirementChecks
             effects = "Isolated authority, synthetic transport metadata, paused and resumed supervisors with controlled providers, exports and retirement failures. No live capture, engine child, audio devices, model activation, user settings/startup or installation." }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"Retirement checks: {results.Count - failed}/{results.Count} passed."); return failed == 0 ? 0 : 1;
     }
-    static void Require(bool yes, string reason) { if (!yes) throw new IOException(reason); }
+    static void Require(bool yes, string reason)
+    {
+        if (!yes)
+        {
+            throw new IOException(reason);
+        }
+    }
 }

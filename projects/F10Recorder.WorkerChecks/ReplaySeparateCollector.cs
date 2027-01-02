@@ -21,8 +21,8 @@ internal static partial class ReplayCalibrationRun
         var receipt = AssembleSeparate(bytes, expectedHash, host);
         var proofs = receipt.Separate.Proofs;
         return new(proofs[0].Revision, expectedHash, receipt.Measurement.ReceiptHash,
-            receipt.Measurement.Model.Revision, proofs.Take(Order.Length).Select(o => o.Digest ?? throw new IOException("Missing proof digest.")).ToArray(),
-            proofs.Skip(Order.Length).Select(o => o.Digest ?? throw new IOException("Missing proof digest.")).ToArray(), false);
+            receipt.Measurement.Model.Revision, proofs.Take(s_order.Length).Select(o => o.Digest ?? throw new IOException("Missing proof digest.")).ToArray(),
+            proofs.Skip(s_order.Length).Select(o => o.Digest ?? throw new IOException("Missing proof digest.")).ToArray(), false);
     }
 
     internal static int ReviewSeparateFile(string path, string expectedHash, string root, bool assemble = false)

@@ -27,7 +27,10 @@ catch (Exception ex)
     File.WriteAllText(Path.Combine(data, "profile-verification.json"), JsonSerializer.Serialize(new { result = "failed", sensitivityControl = args.Contains("--profile-sensitivity"), error = ex.ToString() }));
     Console.Error.WriteLine(ex); Environment.ExitCode = 1; return;
 }
-if (args.Contains("--profile-only")) return;
+if (args.Contains("--profile-only"))
+{
+    return;
+}
 PortableReplayStorageSafetyChecks.Run();
 ReplayCapacityObservationChecks.Run();
 ReplayStorageObservationChecks.Run();
@@ -43,7 +46,13 @@ ReplayMp4PacketWriterChecks.Run();
 ReplayTransportPacketSampleChecks.Run();
 ReplayTransportBatchChecks.Run(); ReplayWorkerLifetimeChecks.Run();
 ReplayPreparedIndexChecks.Run();
-void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
+void Require(bool condition, string message)
+{
+    if (!condition)
+    {
+        throw new Exception(message);
+    }
+}
 var preferences = new Settings { OutputDirectory = Path.Combine(data, "clips", "..", "clips"), ScreenshotDirectory = Path.Combine(data, "screenshots") };
 preferences.Validate();
 Require(preferences.OutputDirectory == Path.GetFullPath(Path.Combine(data, "clips")), "Preference validation must normalize paths without an engine or platform initialization.");
@@ -97,13 +106,19 @@ foreach (string format in new[] { "u8", "s16le", "s24le", "s32le", "f32le" })
 {
     int bytesPerSample = format == "u8" ? 1 : format == "s16le" ? 2 : format == "s24le" ? 3 : 4;
     var pcm = new byte[480 * 2 * bytesPerSample];
-    for (int i = 0; i < pcm.Length; i++) pcm[i] = format == "f32le" ? BitConverter.GetBytes(.25f)[i % 4] : (byte)(format == "u8" ? 128 : 1);
+    for (int i = 0; i < pcm.Length; i++)
+    {
+        pcm[i] = format == "f32le" ? BitConverter.GetBytes(.25f)[i % 4] : (byte)(format == "u8" ? 128 : 1);
+    }
     File.WriteAllBytes(Path.Combine(data, format + "-expected.pcm"), pcm.Concat(pcm).ToArray());
     foreach (bool delayed in new[] { false, true })
     {
         using var stream = File.Create(Path.Combine(data, format + (delayed ? "-delayed" : "-normal") + ".mka"));
         var transport = new TimestampedAudio(stream, 48_000, 2, format);
-        if (delayed) Thread.Sleep(100);
+        if (delayed)
+        {
+            Thread.Sleep(100);
+        }
         transport.Write(pcm, 0, pcm.Length, 24_000);
         transport.Write(pcm, 0, pcm.Length, 24_480);
     }
@@ -211,7 +226,10 @@ Require(!disconnected.Healthy && !disconnected.CanSave && disconnected.Heading =
     disconnected.Detail.Contains("cannot be confirmed"), "Unconfirmed worker status must override stale storage and save state.");
 var notices = new List<string>();
 var notifications = new RecorderNotifications(item => notices.Add(item.Title));
-for (int i = 0; i < 10; i++) notifications.CaptureChanged(CapturePhase.WaitingForTarget, "No matching window.", false, false, settings, true);
+for (int i = 0; i < 10; i++)
+{
+    notifications.CaptureChanged(CapturePhase.WaitingForTarget, "No matching window.", false, false, settings, true);
+}
 Require(notices.Count == 1, "Polling a missing window must not repeatedly interrupt the user.");
 notifications.CaptureChanged(CapturePhase.Buffering, "", true, false, settings, true);
 notifications.CaptureChanged(CapturePhase.Buffering, "", true, false, settings, true);

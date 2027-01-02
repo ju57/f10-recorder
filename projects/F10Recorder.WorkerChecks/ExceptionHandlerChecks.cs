@@ -128,7 +128,7 @@ internal static partial class ReplayOutputValidationChecks
             var save = f.Save();
             var observed = new ReplaySaveNotifications().Observe(save.Completion, start, finish);
             var result = await Finish(save);
-            await observed.WaitAsync(Deadline);
+            await observed.WaitAsync(s_deadline);
             Require(result.Succeeded && failure.Attempts == 1 && started == 1 && finished == 1 && !f.Cache.Status.Saving,
                 "Observer error altered save completion.");
             Require((await Finish(f.Save())).Succeeded, "Observer failure stranded admission.");

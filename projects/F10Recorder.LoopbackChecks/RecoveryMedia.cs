@@ -72,15 +72,15 @@ public sealed partial class LoopbackAudio
         MicrophoneDevice[] devices = [selected];
         var control = new WorkerMicrophone(() => devices);
         control.Start(RecordingProfile.Load(Path.Combine(path, "fresh")), _ => { });
-        endpoint = new Endpoint(scenario, Invalidated)
+        s_endpoint = new Endpoint(scenario, Invalidated)
         {
             InitialRate = separate ? 44100 : 48000,
             ReturnRate = separate ? 96000 : 44100
         };
         using var audio = new LoopbackAudio(Selected, recording: true);
-        endpoint.Owner = audio;
-        bool crossed = endpoint.CrossedPeriods;
-        mic = new();
+        s_endpoint.Owner = audio;
+        bool crossed = s_endpoint.CrossedPeriods;
+        s_mic = new();
         int periodMs = scenario switch
         {
             Scenario.MillisecondMicrophonePackets => 1,
@@ -94,20 +94,20 @@ public sealed partial class LoopbackAudio
         }
         int backlogMs = shortPackets ? 100 : 300;
         bool deliveredDuringStop = false;
-        using var steps = pipeline = new Pipeline(control) { RecoveryStep = Step };
+        using var steps = s_pipeline = new Pipeline(control) { RecoveryStep = Step };
         string file = Path.Combine(path, name + ".mka");
         using Stream stream = blockedStartMs.HasValue || blockedStop || crossed
             ? new ObservedOutput() : File.Create(file);
         if (stream is ObservedOutput closing && blockedStop)
         {
-            endpoint.OnStop = () =>
+            s_endpoint.OnStop = () =>
             {
-                if (endpoint.Stops == 1)
+                if (s_endpoint.Stops == 1)
                 {
                     bool delivered = true;
                     for (int elapsed = 10; elapsed <= 600; elapsed += 10)
                     {
-                        endpoint.Advance(10);
+                        s_endpoint.Advance(10);
                         if (elapsed % 100 == 0)
                         {
                             int expected = 2000 + elapsed - 100;
@@ -124,7 +124,7 @@ public sealed partial class LoopbackAudio
         {
             bool missingAtProbe = scenario == Scenario.ReturnBeforeStart;
             Require(audio.Unavailable == missingAtProbe, "Wrong initial playback availability.");
-            endpoint.Starting = device =>
+            s_endpoint.Starting = device =>
             {
                 if (device.Starts[^1] != start)
                 {
@@ -146,20 +146,20 @@ public sealed partial class LoopbackAudio
                             audio.Unavailable == warning;
                     }
                 }
-                Require(control.State.Audible && mic.Stops == 0,
+                Require(control.State.Audible && s_mic.Stops == 0,
                     $"Slow playback Start at {start} ms interrupted the healthy microphone.");
                 Require(delivered, $"Delayed playback Start at {start} ms stalled recording or hid the warning.");
             };
         }
         audio.Start(stream, new MediaClock(Origin, Frequency, 0, 0), control, layout);
-        Require(audio.worker.Join(15000) && audio.ProducerAbsent, "Recovery producer did not exit.");
+        Require(audio._worker.Join(15000) && audio.ProducerAbsent, "Recovery producer did not exit.");
         if (audio.Failure != null)
         {
             throw new IOException(name + " failed.", audio.Failure);
         }
-        Require(endpoint.Starts.SequenceEqual([0, 4000, 7000]) && endpoint.Stops == 3 &&
-            endpoint.Conversions == (separate ? 2 : 1) && mic.Starts == 3 && mic.Stops == 3 &&
-            mic.Reads == mic.Releases && control.State.Audible && !control.Attached && !audio.Unavailable,
+        Require(s_endpoint.Starts.SequenceEqual([0, 4000, 7000]) && s_endpoint.Stops == 3 &&
+            s_endpoint.Conversions == (separate ? 2 : 1) && s_mic.Starts == 3 && s_mic.Stops == 3 &&
+            s_mic.Reads == s_mic.Releases && control.State.Audible && !control.Attached && !audio.Unavailable,
             "Recovery selected a replacement, lost user intent or leaked a client.");
         if (stream is ObservedOutput output)
         {
@@ -186,18 +186,18 @@ public sealed partial class LoopbackAudio
             File.WriteAllText(Path.Combine(path, name + ".json"), JsonSerializer.Serialize(new
             {
                 sha256 = Convert.ToHexString(SHA256.HashData(recording)),
-                endpoint.InitialRate,
-                endpoint.ReturnRate,
-                endpoint.Starts,
-                endpoint.Conversions,
-                microphoneStarts = mic.Starts,
-                microphoneReturnRate = mic.DeviceRate,
+                s_endpoint.InitialRate,
+                s_endpoint.ReturnRate,
+                s_endpoint.Starts,
+                s_endpoint.Conversions,
+                microphoneStarts = s_mic.Starts,
+                microphoneReturnRate = s_mic.DeviceRate,
                 audio.ProducerAbsent,
                 AudioPacketClock.ResamplerFilter
             }));
         }
-        pipeline = null;
-        mic = null;
+        s_pipeline = null;
+        s_mic = null;
         control.Stop();
 
         void Change(MicrophoneAction action) =>
@@ -225,19 +225,19 @@ public sealed partial class LoopbackAudio
             // progress outside that native call, before the next retry.
             if (blockedStop && ms == 2610)
             {
-                Require(control.State.Audible && mic.Stops == 0, "Slow playback Stop interrupted the microphone.");
+                Require(control.State.Audible && s_mic.Stops == 0, "Slow playback Stop interrupted the microphone.");
                 Require(deliveredDuringStop, "Slow playback Stop stalled recording or hid the warning.");
             }
             switch (ms)
             {
                 // Revocation drops the 100 ms of undelivered samples as well.
                 case 5100:
-                    mic.Fail = "lost";
+                    s_mic.Fail = "lost";
                     return;
                 case 5110:
                 case 7400:
                 case 8400:
-                    mic.Fail = null;
+                    s_mic.Fail = null;
                     devices = [replacement];
                     control.Refresh();
                     break;
@@ -245,7 +245,7 @@ public sealed partial class LoopbackAudio
                 case 7600:
                 case 8200:
                 case 8600:
-                    mic.DeviceRate = separate ? 44100 : 96000;
+                    s_mic.DeviceRate = separate ? 44100 : 96000;
                     devices = [replacement, selected with { Default = false }];
                     control.Refresh();
                     break;
@@ -300,17 +300,17 @@ public sealed partial class LoopbackAudio
             >= 6000 => 6000,
             _ => 0
         };
-        ulong position = (ulong)(timeMs - originMs) * (uint)mic.DeviceRate / 1000;
-        mic.Packets.Enqueue((timeMs, position, frames, 0, timeMs == 9500 ? 1u : 0));
+        ulong position = (ulong)(timeMs - originMs) * (uint)s_mic.DeviceRate / 1000;
+        s_mic.Packets.Enqueue((timeMs, position, frames, 0, timeMs == 9500 ? 1u : 0));
     }
 
     static bool SupplyCrossedPackets(int ms)
     {
         // The slow side of a 500 ppm clock can still be acquiring a
         // 100 ms render period one sample after the nominal deadline.
-        if (endpoint.PollAfterDeadline(ms))
+        if (s_endpoint.PollAfterDeadline(ms))
         {
-            mic.Now += (Frequency + 47999) / 48000;
+            s_mic.Now += (Frequency + 47999) / 48000;
         }
         // A 100 ms input becomes readable one poll after playback is due.
         // Cover cold start and an ordinary return during playback loss.

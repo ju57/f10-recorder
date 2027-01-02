@@ -6,28 +6,28 @@ namespace F10Recorder;
 // inventories and normalized samples, never a setting or command from the UI.
 internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
 {
-    readonly object gate = new();
-    MicrophoneInput input;
-    long frame;
-    bool closed;
-    bool attached;
+    readonly object _gate = new();
+    MicrophoneInput _input;
+    long _frame;
+    bool _closed;
+    bool _attached;
     // Missing until a usable packet arrives. A fresh physical return can
     // try immediately. A failure on a still-listed endpoint has a deadline.
     long? _retryAtQpc;
     bool _confirmOnAttach;
     bool _accessRevoked;
-    volatile bool pending;
-    Action<MicrophoneChoice> persist;
-    RecordingProfile firstSetup;
-    Dictionary<string, string> setupInputs;
+    volatile bool _pending;
+    Action<MicrophoneChoice> _persist;
+    RecordingProfile _firstSetup;
+    Dictionary<string, string> _setupInputs;
     MicrophoneDevice[] Devices { get; set; } = [];
     internal MicrophoneState State
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return input.State;
+                return _input.State;
             }
         }
     }
@@ -35,9 +35,9 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return attached;
+                return _attached;
             }
         }
     }
@@ -62,14 +62,14 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         }
         return CalibrationMixer;
     }
-    string saveError, inputError;
+    string _saveError, _inputError;
     internal string Error
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return saveError ?? inputError ?? (_accessRevoked ? MicrophoneState.AccessRevoked : null);
+                return _saveError ?? _inputError ?? (_accessRevoked ? MicrophoneState.AccessRevoked : null);
             }
         }
     }
@@ -80,9 +80,9 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     // a list already handed to a previous reply.
     internal (MicrophoneState State, MicrophoneDevice[] Devices, string Error) ReadStatus()
     {
-        lock (gate)
+        lock (_gate)
         {
-            var state = input.State;
+            var state = _input.State;
             var devices = Devices;
             for (int i = 0; i < devices.Length; i++)
             {
@@ -102,43 +102,43 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
 
     internal bool Attach(bool playbackSupported)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (closed || attached)
+            if (_closed || _attached)
             {
                 return false;
             }
             // Report the stream format even when no microphone thread will run.
             // Keep this separate from access and the user's saved preference.
-            frame = 0;
-            input.ResetTimeline(unsupportedPlayback: !playbackSupported);
-            if (_confirmOnAttach && input.State.Audible)
+            _frame = 0;
+            _input.ResetTimeline(unsupportedPlayback: !playbackSupported);
+            if (_confirmOnAttach && _input.State.Audible)
             {
                 // Idle controls can use discovery alone. The recording must
                 // wait for usable audio from the returned client.
                 _confirmOnAttach = false;
-                input.Observe([], frame);
+                _input.Observe([], _frame);
                 _retryAtQpc = 0;
             }
-            attached = true;
+            _attached = true;
             return true;
         }
     }
 
     internal void Detach()
     {
-        lock (gate)
+        lock (_gate)
         {
-            attached = false;
-            frame = 0;
-            input.ResetTimeline();
+            _attached = false;
+            _frame = 0;
+            _input.ResetTimeline();
             if (_retryAtQpc.HasValue)
             {
                 // This recording no longer has an input thread to confirm
                 // a retry. The next inventory can restore idle controls.
                 // Permanent failures and consent revocations stay in force.
                 _retryAtQpc = null;
-                inputError = null;
+                _inputError = null;
             }
         }
     }
@@ -155,29 +155,29 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     // selector and meter stay unavailable until the new client supplies audio.
     internal bool TryGetOpenLease(out MicrophoneRevision revision, out string id, out long? retryAtQpc)
     {
-        lock (gate)
+        lock (_gate)
         {
-            var state = input.State;
+            var state = _input.State;
             revision = state.Revision;
             id = state.Choice.Id;
             retryAtQpc = CanRecover(state) ? _retryAtQpc : null;
-            return !closed && !pending && (state.Audible || retryAtQpc.HasValue);
+            return !_closed && !_pending && (state.Audible || retryAtQpc.HasValue);
         }
     }
 
     internal bool ConfirmRecovery(ref MicrophoneRevision revision)
     {
-        lock (gate)
+        lock (_gate)
         {
-            var state = input.State;
-            if (closed || pending || !_retryAtQpc.HasValue || state.Revision != revision || !CanRecover(state))
+            var state = _input.State;
+            if (_closed || _pending || !_retryAtQpc.HasValue || state.Revision != revision || !CanRecover(state))
             {
                 return false;
             }
             _retryAtQpc = null;
-            inputError = null;
-            input.Observe([new(state.Choice.Id, state.Choice.Name, MicrophoneAccess.Available)], frame);
-            revision = input.State.Revision;
+            _inputError = null;
+            _input.Observe([new(state.Choice.Id, state.Choice.Name, MicrophoneAccess.Available)], _frame);
+            revision = _input.State.Revision;
             return true;
         }
     }
@@ -187,17 +187,17 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     internal void Lost(MicrophoneRevision revision, string id, MicrophoneAccess access, string error,
         long? retryAtQpc = null)
     {
-        lock (gate)
+        lock (_gate)
         {
-            var state = input.State;
-            if (closed || state.Choice.Id != id || revision.Session != state.Revision.Session)
+            var state = _input.State;
+            if (_closed || state.Choice.Id != id || revision.Session != state.Revision.Session)
             {
                 return;
             }
             // A denial applies to the selected device even across a concurrent
             // mute. A stale packet or transport fault carries no such authority.
             if (access != MicrophoneAccess.Denied &&
-                (pending || revision != state.Revision || !state.Audible && !_retryAtQpc.HasValue))
+                (_pending || revision != state.Revision || !state.Audible && !_retryAtQpc.HasValue))
             {
                 return;
             }
@@ -205,25 +205,25 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             // A native client can be denied while the next inventory still
             // says Available. Preserve the reason for the disabled choice.
             _accessRevoked |= access == MicrophoneAccess.Denied;
-            inputError = error;
-            input.Observe([new(state.Choice.Id, state.Choice.Name, access)], frame);
-            pending = access == MicrophoneAccess.Denied;
+            _inputError = error;
+            _input.Observe([new(state.Choice.Id, state.Choice.Name, access)], _frame);
+            _pending = access == MicrophoneAccess.Denied;
         }
     }
 
     internal void Start(RecordingProfile profile, Action<MicrophoneChoice> save)
     {
-        persist = save;
+        _persist = save;
         if (profile.IsFirstSetup)
         {
-            firstSetup = profile;
-            setupInputs = new(StringComparer.Ordinal);
+            _firstSetup = profile;
+            _setupInputs = new(StringComparer.Ordinal);
         }
         UpdateDevices(MicrophoneChoice.From(profile.Settings));
         var choice = MicrophoneChoice.Load(profile, Devices);
-        input = new MicrophoneInput(choice);
-        input.Observe(Devices, 0);
-        _accessRevoked = input.State.Access == MicrophoneAccess.Denied &&
+        _input = new MicrophoneInput(choice);
+        _input.Observe(Devices, 0);
+        _accessRevoked = _input.State.Access == MicrophoneAccess.Denied &&
             profile.Status.ExistingProfile && profile.Settings.MicrophoneMode != choice.Mode;
         // Never create a profile from a poll of the setup screen.
         if (profile.Status.Outcome == "current" && profile.Status.ExistingProfile && profile.Status.CanWrite &&
@@ -272,14 +272,14 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     void UpdateDevices(MicrophoneChoice selected)
     {
         Devices = ReadDevices(selected);
-        if (firstSetup == null)
+        if (_firstSetup == null)
         {
             return;
         }
-        if (!firstSetup.IsFirstSetup)
+        if (!_firstSetup.IsFirstSetup)
         {
-            firstSetup = null;
-            setupInputs = null;
+            _firstSetup = null;
+            _setupInputs = null;
             return;
         }
 
@@ -287,48 +287,48 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         // identities the worker offered, never an old access grant.
         foreach (var device in Devices)
         {
-            if (setupInputs.Count >= 64 && !setupInputs.ContainsKey(device.Id))
+            if (_setupInputs.Count >= 64 && !_setupInputs.ContainsKey(device.Id))
             {
-                var absent = setupInputs.Keys.FirstOrDefault(id => !Devices.Any(d => d.Id == id));
+                var absent = _setupInputs.Keys.FirstOrDefault(id => !Devices.Any(d => d.Id == id));
                 if (absent == null)
                 {
                     continue;
                 }
-                setupInputs.Remove(absent);
+                _setupInputs.Remove(absent);
             }
-            setupInputs[device.Id] = device.Name;
+            _setupInputs[device.Id] = device.Name;
         }
     }
 
     internal void Refresh()
     {
-        if (closed)
+        if (_closed)
         {
             return;
         }
         UpdateDevices(State.Choice);
         bool revoke;
-        lock (gate)
+        lock (_gate)
         {
-            var before = input.State;
-            bool returning = attached && CalibrationMixer == null && CanRecover(before);
-            if (inputError != null || _retryAtQpc.HasValue || returning)
+            var before = _input.State;
+            bool returning = _attached && CalibrationMixer == null && CanRecover(before);
+            if (_inputError != null || _retryAtQpc.HasValue || returning)
             {
                 // Inventory can keep listing an invalidated client. Only the
                 // input owner retries. Physical removal or denial supersedes it.
-                int index = Array.FindIndex(Devices, d => d.Id == input.State.Choice.Id);
+                int index = Array.FindIndex(Devices, d => d.Id == _input.State.Choice.Id);
                 if (index < 0 || Devices[index].Access != MicrophoneAccess.Available)
                 {
-                    inputError = null;
+                    _inputError = null;
                     _retryAtQpc = null;
                 }
                 else
                 {
-                    if (returning && inputError == null && !_retryAtQpc.HasValue)
+                    if (returning && _inputError == null && !_retryAtQpc.HasValue)
                     {
                         // Keep the gate shut while a physically returned input
                         // opens. An older client may still be leaving Start.
-                        input.InvalidateSamples(frame);
+                        _input.InvalidateSamples(_frame);
                         _retryAtQpc = 0;
                     }
                     Devices[index] = Devices[index] with
@@ -337,16 +337,16 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
                     };
                 }
             }
-            input.Observe(Devices, frame);
-            if (CalibrationMixer == null && (!attached || before.UnsupportedPlayback))
+            _input.Observe(Devices, _frame);
+            if (CalibrationMixer == null && (!_attached || before.UnsupportedPlayback))
             {
-                _confirmOnAttach = input.State.CanMute &&
+                _confirmOnAttach = _input.State.CanMute &&
                     (_confirmOnAttach || before.Access == MicrophoneAccess.Missing);
             }
-            revoke = before.Choice.Mode != input.State.Choice.Mode;
+            revoke = before.Choice.Mode != _input.State.Choice.Mode;
             _accessRevoked |= revoke;
         }
-        if (revoke || pending)
+        if (revoke || _pending)
         {
             Save();
         }
@@ -359,29 +359,29 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             while (true)
             {
                 var choice = State.Choice;
-                persist(choice);
-                lock (gate)
+                _persist(choice);
+                lock (_gate)
                 {
                     // A denial during the write supersedes its old preference.
                     // The input thread can only revoke, never enable.
-                    if (choice != input.State.Choice)
+                    if (choice != _input.State.Choice)
                     {
                         continue;
                     }
-                    pending = !releasing;
-                    saveError = null;
+                    _pending = !releasing;
+                    _saveError = null;
                     return;
                 }
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            lock (gate)
+            lock (_gate)
             {
-                input.Apply(new(input.State.Revision, MicrophoneAction.Disable), frame);
+                _input.Apply(new(_input.State.Revision, MicrophoneAction.Disable), _frame);
             }
-            pending = true;
-            saveError = "Microphone disabled. Could not save the microphone preference.";
+            _pending = true;
+            _saveError = "Microphone disabled. Could not save the microphone preference.";
         }
     }
 
@@ -391,21 +391,21 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     {
         _retryAtQpc = null;
         _confirmOnAttach = false;
-        inputError = null;
-        pending = true;
+        _inputError = null;
+        _pending = true;
     }
 
     internal void Change(MicrophoneCommand command, long issued, CancellationToken token)
     {
         Refresh();
         RequireReady(issued, token);
-        lock (gate)
+        lock (_gate)
         {
-            if (input.State.UnsupportedPlayback && command?.TargetMode == "enabled")
+            if (_input.State.UnsupportedPlayback && command?.TargetMode == "enabled")
             {
                 throw new InvalidOperationException(MicrophoneState.PlaybackRequirement);
             }
-            if (!input.Apply(command, frame))
+            if (!_input.Apply(command, _frame))
             {
                 throw new InvalidOperationException("Microphone state changed. Check the current device.");
             }
@@ -413,9 +413,9 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         }
         bool opening = command.TargetMode == "enabled";
         Save(releasing: !opening);
-        if (saveError != null)
+        if (_saveError != null)
         {
-            throw new IOException(saveError);
+            throw new IOException(_saveError);
         }
         if (!opening)
         {
@@ -425,18 +425,18 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         // The disk write may have outlived the request or the access grant.
         // Keep the sample gate shut until both have been checked again.
         UpdateDevices(State.Choice);
-        lock (gate)
+        lock (_gate)
         {
-            input.Observe(Devices, frame);
-            _accessRevoked |= input.State.Access == MicrophoneAccess.Denied;
-            if (input.State.Audible && Current(issued, token))
+            _input.Observe(Devices, _frame);
+            _accessRevoked |= _input.State.Access == MicrophoneAccess.Denied;
+            if (_input.State.Audible && Current(issued, token))
             {
-                input.InvalidateSamples(frame);
+                _input.InvalidateSamples(_frame);
                 _accessRevoked = false;
-                pending = false;
+                _pending = false;
                 return;
             }
-            input.Apply(new(input.State.Revision, MicrophoneAction.Disable), frame);
+            _input.Apply(new(_input.State.Revision, MicrophoneAction.Disable), _frame);
         }
         Save();
         throw new InvalidOperationException("The microphone could not be enabled. Check access and try again.");
@@ -447,15 +447,15 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     {
         Refresh();
         RequireReady(issued, token);
-        lock (gate)
+        lock (_gate)
         {
             var choices = Devices;
-            if (setup && id != null && setupInputs != null && setupInputs.TryGetValue(id, out var name) &&
+            if (setup && id != null && _setupInputs != null && _setupInputs.TryGetValue(id, out var name) &&
                 !Devices.Any(d => d.Id == id))
             {
                 choices = [new(id, name, MicrophoneAccess.Missing)];
             }
-            if (!input.Select(expected, id, choices, frame))
+            if (!_input.Select(expected, id, choices, _frame))
             {
                 throw new InvalidOperationException("Microphone selection changed. Choose an available input.");
             }
@@ -463,7 +463,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             BeginChoiceSave();
         }
         Save();
-        if (pending)
+        if (_pending)
         {
             throw new IOException(Error);
         }
@@ -472,7 +472,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     void RequireReady(long issued, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (closed || pending || !Current(issued, token))
+        if (_closed || _pending || !Current(issued, token))
         {
             throw new InvalidOperationException(Error ?? "The microphone request expired.");
         }
@@ -488,28 +488,28 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     internal void Mix(Span<float> stereo, long start, ReadOnlySpan<float> mono, long acquiredAt,
         MicrophoneRevision lease)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (closed)
+            if (_closed)
             {
                 return;
             }
-            input.Mix(stereo, start, mono, acquiredAt, pending ? default : lease);
-            if (attached)
+            _input.Mix(stereo, start, mono, acquiredAt, _pending ? default : lease);
+            if (_attached)
             {
                 CalibrationSamples?.Invoke(stereo, start);
             }
-            frame = checked(start + stereo.Length / 2);
+            _frame = checked(start + stereo.Length / 2);
         }
     }
 
     internal void Stop()
     {
-        lock (gate)
+        lock (_gate)
         {
-            closed = true;
+            _closed = true;
         }
-        if (pending)
+        if (_pending)
         {
             Save();
         }

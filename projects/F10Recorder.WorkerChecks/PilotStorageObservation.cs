@@ -15,7 +15,10 @@ internal sealed record PilotStorageSnapshot(bool Complete, string Origin, string
 {
     internal object ToPreparationObservation(PilotStorageBinding supplied)
     {
-        if (supplied != SuppliedBinding) throw new IOException("Snapshot supplied binding changed during preparation conversion.");
+        if (supplied != SuppliedBinding)
+        {
+            throw new IOException("Snapshot supplied binding changed during preparation conversion.");
+        }
         var binding = new { source_manifest_sha256 = supplied.SourceManifestSha256, cutoff = supplied.Cutoff,
             destination = Root, volume = Capacity?.Volume, allocation_unit = Capacity?.AllocationUnit };
         return new { provenance = "caller-supplied-unverified", plan_sha256 = supplied.PlanSha256,
@@ -34,17 +37,27 @@ internal sealed class PilotStorageObservation : IDisposable
     internal static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, WriteIndented = true };
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool CreateDirectory(string path, IntPtr security);
-    readonly List<SafeFileHandle> anchors = [];
-    readonly ReplayFiles files;
-    string identity;
-    PilotStorageBinding suppliedBinding;
-    ReplayVolumeCapacity destination;
-    bool disposed;
+    readonly List<SafeFileHandle> _anchors = [];
+    readonly ReplayFiles _files;
+    string _identity;
+    PilotStorageBinding _suppliedBinding;
+    ReplayVolumeCapacity _destination;
+    bool _disposed;
     internal string Root { get; }
 
-    PilotStorageObservation(string root, ReplayFiles files) { Root = root; this.files = files; }
+    PilotStorageObservation(string root, ReplayFiles files)
+    {
+        Root = root;
+        this._files = files;
+    }
 
-    static void Require(bool condition, string message) { if (!condition) throw new IOException(message); }
+    static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new IOException(message);
+        }
+    }
     static void ValidateBinding(PilotStorageBinding binding)
     {
         bool Hash(string value) => value?.Length == 64 && value.All(Uri.IsHexDigit);
@@ -74,14 +87,17 @@ internal sealed class PilotStorageObservation : IDisposable
         var session = new PilotStorageObservation(full, files ?? new ReplayFiles());
         try
         {
-            PinParents(Path.GetDirectoryName(full), session.anchors);
+            PinParents(Path.GetDirectoryName(full), session._anchors);
             // Atomic failure on preexisting directory/file, including creation races.
-            if (!CreateDirectory(full, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error(), "Fresh root creation failed; prior material is retained.");
-            session.anchors.Insert(0, Native.AnchorDirectory(full));
-            Require(string.Equals(Native.FinalDirectoryPath(session.anchors[0]), full, StringComparison.OrdinalIgnoreCase), "Created root is an unsupported alias.");
-            session.identity = Native.DirectoryIdentity(session.anchors[0]);
+            if (!CreateDirectory(full, IntPtr.Zero))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Fresh root creation failed; prior material is retained.");
+            }
+            session._anchors.Insert(0, Native.AnchorDirectory(full));
+            Require(string.Equals(Native.FinalDirectoryPath(session._anchors[0]), full, StringComparison.OrdinalIgnoreCase), "Created root is an unsupported alias.");
+            session._identity = Native.DirectoryIdentity(session._anchors[0]);
             using (var marker = new FileStream(Path.Combine(full, Marker), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
-                JsonSerializer.Serialize(marker, new { kind = "task-owned-storage-fixture", root_identity = session.identity, nonce = Guid.NewGuid() });
+                JsonSerializer.Serialize(marker, new { kind = "task-owned-storage-fixture", root_identity = session._identity, nonce = Guid.NewGuid() });
             return session;
         }
         catch { session.Dispose(); throw; }
@@ -89,13 +105,15 @@ internal sealed class PilotStorageObservation : IDisposable
 
     internal PilotStorageSnapshot Observe(PilotStorageBinding binding, IReadOnlyList<string> declared)
     {
-        Require(!disposed, "Session is disposed.");
+        Require(!_disposed, "Session is disposed.");
         ValidateBinding(binding);
         Require(declared != null && declared.Count <= 31, "At most31declared files plus owned marker.");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Marker };
         foreach (string name in declared)
+        {
             Require(!string.IsNullOrWhiteSpace(name) && name.Length <= 128 && name != "." && name != ".."
                 && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !name.Contains('/') && !name.Contains('\\') && names.Add(name), "Invalid or duplicate retained leaf path.");
+        }
         void ValidateInventory()
         {
             var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -112,45 +130,55 @@ internal sealed class PilotStorageObservation : IDisposable
         var pinned = new List<FileStream>();
         var inventory = new Dictionary<string, ReplayFileExtent>(StringComparer.OrdinalIgnoreCase);
         ReplayVolumeCapacity capacity = null;
-        string origin = files.GetType() == typeof(ReplayFiles) ? "native-storage" : "controlled-system-boundary";
+        string origin = _files.GetType() == typeof(ReplayFiles) ? "native-storage" : "controlled-system-boundary";
         try
         {
-            suppliedBinding ??= binding;
-            Require(suppliedBinding == binding, "Supplied plan/source/cutoff binding changed.");
-            Require(Native.DirectoryIdentity(Root) == identity, "Owned root identity changed.");
+            _suppliedBinding ??= binding;
+            Require(_suppliedBinding == binding, "Supplied plan/source/cutoff binding changed.");
+            Require(Native.DirectoryIdentity(Root) == _identity, "Owned root identity changed.");
             ValidateInventory();
-            capacity = ReplayStorage.ValidateCapacity(files.ObserveCapacity(Root));
+            capacity = ReplayStorage.ValidateCapacity(_files.ObserveCapacity(Root));
             Require(capacity.AllocationUnit <= 1_048_576 && (capacity.AllocationUnit & (capacity.AllocationUnit - 1)) == 0, "Unsupported allocation unit for the preparation contract.");
-            destination ??= capacity;
-            Require(capacity.Volume.Equals(destination.Volume, StringComparison.OrdinalIgnoreCase) && capacity.AllocationUnit == destination.AllocationUnit, "Destination volume/unit binding changed.");
+            _destination ??= capacity;
+            Require(capacity.Volume.Equals(_destination.Volume, StringComparison.OrdinalIgnoreCase) && capacity.AllocationUnit == _destination.AllocationUnit, "Destination volume/unit binding changed.");
             foreach (string name in new[] { Marker }.Concat(declared))
             {
                 string path = Path.Combine(Root, name);
                 pinned.Add(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read));
-                var extent = ReplayStorage.Validate(files.Observe(path));
+                var extent = ReplayStorage.Validate(_files.Observe(path));
                 Require(pinned[^1].Length <= 1_048_576 && extent.Length <= 1_048_576, "Retained extent exceeds the current1MiB tiny-file scope.");
                 Require(extent.Volume.Equals(capacity.Volume, StringComparison.OrdinalIgnoreCase) && extent.AllocationUnit == capacity.AllocationUnit, "Retained extent volume/unit differs from destination.");
                 inventory.Add(name, extent);
             }
             foreach (var entry in inventory)
-                Require(files.Observe(Path.Combine(Root, entry.Key)) == entry.Value, "Retained extent changed during observation.");
+            {
+                Require(_files.Observe(Path.Combine(Root, entry.Key)) == entry.Value, "Retained extent changed during observation.");
+            }
             ValidateInventory();
-            var final = ReplayStorage.ValidateCapacity(files.ObserveCapacity(Root));
-            Require(final.Volume.Equals(capacity.Volume, StringComparison.OrdinalIgnoreCase) && final.AllocationUnit == capacity.AllocationUnit && Native.DirectoryIdentity(Root) == identity, "Destination identity/volume/unit changed.");
+            var final = ReplayStorage.ValidateCapacity(_files.ObserveCapacity(Root));
+            Require(final.Volume.Equals(capacity.Volume, StringComparison.OrdinalIgnoreCase) && final.AllocationUnit == capacity.AllocationUnit && Native.DirectoryIdentity(Root) == _identity, "Destination identity/volume/unit changed.");
             Require(timer.ElapsedMilliseconds <= 2000, "Storage observation exceeded2seconds.");
             foreach (var aliases in inventory.Values.GroupBy(value => (value.Volume.ToUpperInvariant(), value.Identity.ToUpperInvariant())))
+            {
                 Require(aliases.All(value => value.Length == aliases.First().Length && value.AllocationUnit == aliases.First().AllocationUnit), "Shared extent EOF/unit observations contradict each other.");
-            return new(true, origin, Root, identity,
+            }
+            return new(true, origin, Root, _identity,
                 final, inventory, ReplayStorage.Bytes(inventory), null, start, DateTime.UtcNow, timer.ElapsedMilliseconds,
-                Stopwatch.GetTimestamp(), suppliedBinding);
+                Stopwatch.GetTimestamp(), _suppliedBinding);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or OverflowException)
         {
             // Never convert a missing second member to a smaller complete sum.
-            return new(false, origin, Root, identity, capacity, inventory, null, error.Message,
-                start, DateTime.UtcNow, timer.ElapsedMilliseconds, Stopwatch.GetTimestamp(), suppliedBinding);
+            return new(false, origin, Root, _identity, capacity, inventory, null, error.Message,
+                start, DateTime.UtcNow, timer.ElapsedMilliseconds, Stopwatch.GetTimestamp(), _suppliedBinding);
         }
-        finally { foreach (var file in pinned) file.Dispose(); }
+        finally
+        {
+            foreach (var file in pinned)
+            {
+                file.Dispose();
+            }
+        }
     }
 
     sealed record Request(string Root, string PlanSha256, string SourceManifestSha256, string Cutoff);
@@ -181,12 +209,20 @@ internal sealed class PilotStorageObservation : IDisposable
                 && !Path.EndsInDirectorySeparator(supplied.Root), "Use a canonical absolute Windows root without a trailing separator before generating the preview.");
             using var session = Create(supplied.Root);
             foreach (var fixture in new[] { ("first.txt", "first\n"), ("second.txt", "second\n") })
+            {
                 using (var file = new StreamWriter(new FileStream(Path.Combine(session.Root, fixture.Item1), FileMode.CreateNew, FileAccess.Write, FileShare.Read))) file.Write(fixture.Item2);
+            }
             var result = session.Observe(binding, new[] { "first.txt", "second.txt" });
             Console.WriteLine(SerializeBounded(result.ToPreparationObservation(binding)));
             return result.Complete ? 0 : 1;
         }
-        finally { foreach (var parent in parents) parent.Dispose(); }
+        finally
+        {
+            foreach (var parent in parents)
+            {
+                parent.Dispose();
+            }
+        }
     }
     internal static int Dispatch(string[] args)
     {
@@ -194,8 +230,14 @@ internal sealed class PilotStorageObservation : IDisposable
         {
             Require(args.Length == 2 && args[1].Length <= 4096, "Storage-only command requires exactly one bounded path argument.");
             Require(!args[1].Replace('\\', '/').Split('/').Contains(".."), "Lexical input escape is unsupported.");
-            if (args[0] == "--pilot-storage-checks") return PilotStorageObservationChecks.Run(Path.GetFullPath(args[1]));
-            if (args[0] == "--pilot-storage-observe") return Run(args[1]);
+            if (args[0] == "--pilot-storage-checks")
+            {
+                return PilotStorageObservationChecks.Run(Path.GetFullPath(args[1]));
+            }
+            if (args[0] == "--pilot-storage-observe")
+            {
+                return Run(args[1]);
+            }
             throw new IOException("Unknown storage-only entry point.");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or ArgumentException or NotSupportedException or JsonException or OverflowException)
@@ -206,8 +248,11 @@ internal sealed class PilotStorageObservation : IDisposable
     }
     public void Dispose()
     {
-        disposed = true;
-        foreach (var anchor in anchors) anchor.Dispose();
-        anchors.Clear();
+        _disposed = true;
+        foreach (var anchor in _anchors)
+        {
+            anchor.Dispose();
+        }
+        _anchors.Clear();
     }
 }

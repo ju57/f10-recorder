@@ -7,43 +7,43 @@ internal static partial class ReplayCalibrationRun
     // input are mutually exclusive. Never recover one by opening the other.
     sealed class DualCase(DualLivePlan plan, string label, string planHash, bool simulated)
     {
-        readonly GeneratedSignal? signal = SignalFor(plan, label);
-        internal bool Physical => signal == null;
-        DualInput? input;
-        HybridSource? closed;
+        readonly GeneratedSignal? _signal = SignalFor(plan, label);
+        internal bool Physical => _signal == null;
+        DualInput? _input;
+        HybridSource? _closed;
 
         internal DualInput Open(string root)
         {
-            Require(input == null, "A microphone case cannot reopen.");
-            input = Physical && !simulated
+            Require(_input == null, "A microphone case cannot reopen.");
+            _input = Physical && !simulated
                 ? new DualInput(root, plan.InputHash, LoopbackAudio.MicrophoneDevices, false)
-                : new DualInput(root, ControlledDualHash, () => [ControlledDualMic], simulated, signal);
-            return input;
+                : new DualInput(root, ControlledDualHash, () => [s_controlledDualMic], simulated, _signal);
+            return _input;
         }
 
         internal void Finish(string root)
         {
-            Require(input != null && closed == null, "Missing or repeated microphone closure.");
-            input.Finish();
+            Require(_input != null && _closed == null, "Missing or repeated microphone closure.");
+            _input.Finish();
             string digest = HashFile(Path.Combine(root, "dual-input.json"));
-            Require(digest == input.ClosureHash && (input.GeneratedHash != null) == !Physical,
+            Require(digest == _input.ClosureHash && (_input.GeneratedHash != null) == !Physical,
                 "Microphone closure or source changed.");
-            closed = new(label, Physical ? ReplayCalibrationCatalog.PhysicalMarker : GeneratedRevision,
+            _closed = new(label, Physical ? ReplayCalibrationCatalog.PhysicalMarker : GeneratedRevision,
                 planHash, plan.Schedule.Helper, null, Physical ? plan.InputHash : null,
-                Physical ? input.VerifiedInputHash : null, signal?.Seed ?? 0,
-                signal?.MonoFloatSha256, input.GeneratedHash, input.Observed, input.Cursor, digest, simulated);
+                Physical ? _input.VerifiedInputHash : null, _signal?.Seed ?? 0,
+                _signal?.MonoFloatSha256, _input.GeneratedHash, _input.Observed, _input.Cursor, digest, simulated);
         }
 
         internal PlaybackOutput Bind(PlaybackOutput output)
         {
-            Require(closed != null && output.Sample.Label == label && output.Separate is
+            Require(_closed != null && output.Sample.Label == label && output.Separate is
             { Revision: ReplayCalibrationCatalog.SeparateRevision, Hybrid: null },
                 "Missing microphone closure or wrong calibration output.");
             ReplayCalibrationCatalog.RequireSeparateOutput(output.Sample, output.Inventory, output.Separate);
             var proof = output.Separate with
             {
                 Revision = ReplayCalibrationCatalog.HybridProofRevision,
-                Hybrid = closed with
+                Hybrid = _closed with
                 {
                     Acquisition = output.Sample.AcquisitionIdentity
                 },
@@ -69,7 +69,9 @@ internal static partial class ReplayCalibrationRun
             plan.Signals.Select(s => s.Case).SequenceEqual(["T01", "T02", "T03", "H01", "H03"]),
             "Wrong hybrid source order or physical hold-out.");
         if (label == "H02")
+        {
             return null;
+        }
         var expected = ReplayCalibrationCatalog.HybridSignal(label);
         var signal = plan.Signals.Single(s => s.Case == label);
         Require(signal == new GeneratedSignal(label, GeneratedRevision, expected.Seed, GeneratedFrames, expected.Hash),

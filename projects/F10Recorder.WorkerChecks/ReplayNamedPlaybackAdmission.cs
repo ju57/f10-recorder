@@ -25,11 +25,18 @@ internal static partial class ReplayCalibrationRun
                 "meter, playback, recording, worker, account installation or settings changes.");
             return 0;
         }
-        if (args is ["--playback-named-prepare", var folder]) return PrepareNamed(Path.GetFullPath(folder));
+        if (args is ["--playback-named-prepare", var folder])
+        {
+            return PrepareNamed(Path.GetFullPath(folder));
+        }
         if (args is ["--playback-named-check", var plan, var sha, var scratch])
+        {
             return CheckNamed(Path.GetFullPath(plan), sha, Path.GetFullPath(scratch), null);
+        }
         if (args is ["--playback-named-verify", var file, var digest, var id, var receipt, var hash, var target])
+        {
             return CheckNamed(Path.GetFullPath(file), digest, Path.GetFullPath(target), new(id, Path.GetFullPath(receipt), hash));
+        }
         return 2;
     }
 
@@ -106,10 +113,12 @@ internal static partial class ReplayCalibrationRun
         var eligible = plan.Devices.Where(d => d.Eligible && (input == null || d.IdHash == input.IdHash)).ToArray();
         Require(eligible.Length > 0, "No reviewed endpoint matches the requested ID hash.");
         if (input != null)
+        {
             Require(input.Receipt.StartsWith(artifacts, StringComparison.OrdinalIgnoreCase)
                 && Path.GetFileName(input.Receipt) == eligible.Single().FileName
                 && !scratch.StartsWith(Path.GetDirectoryName(input.Receipt) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
                 "Expected a separate private receipt for the exact endpoint.");
+        }
         FreshPlaybackFolder(scratch);
         Require(plan == NamedEnvironment(scratch, plan.Devices), "Scratch volume or current environment changed.");
         foreach (var endpoint in eligible)
@@ -197,7 +206,7 @@ internal static partial class ReplayCalibrationRun
             applicable: (m, path) => ReplayCalibrationCatalog.IsApplicableToDestination(m, path, host), playbackCatalog: Read);
         guard.RequireAdmission(cache, output, settings);
         guard.RequireResume(cache, output, key);
-        guard.RequirePlaybackChange(CaptureSession.ReferenceRecipe(VideoCell, plan.DisplayOutput), settings);
+        guard.RequirePlaybackChange(CaptureSession.ReferenceRecipe(s_videoCell, plan.DisplayOutput), settings);
         controls.Passed.AddRange(["admission", "resume", "apply-from-video-only"]);
         settings.PlaybackEndpointName = "Renamed";
         guard.RequireAdmission(cache, output, settings);
@@ -221,7 +230,9 @@ internal static partial class ReplayCalibrationRun
         reject("no-video-only-reuse", () => guard.RequireAdmission(cache, output, settings));
         settings.SystemAudio = true;
         foreach (int duration in new[] { 5, 30 })
+        {
             reject("wrong-duration-" + duration, () => guard.RequireResume(cache, output, key with { Minutes = duration }));
+        }
         if (ReplayStorage.ObserveCapacity(Environment.SystemDirectory).Volume != model.Volume)
         {
             reject("other-cache-volume", () => guard.RequireAdmission(Environment.SystemDirectory, output, settings));
@@ -235,7 +246,7 @@ internal static partial class ReplayCalibrationRun
         check("named-demand", Estimate(endpoint.Scope) == ReplayOutputEvidenceKind.CalibratedEstimate);
         check("no-other-endpoint-demand", Estimate(CaptureSession.ReferenceRecipe(other, plan.DisplayOutput)
             .Scope(plan.Exporter, 1)) == ReplayOutputEvidenceKind.Unmeasured);
-        check("no-cross-scope-demand", Estimate(CaptureSession.ReferenceRecipe(VideoCell, plan.DisplayOutput)
+        check("no-cross-scope-demand", Estimate(CaptureSession.ReferenceRecipe(s_videoCell, plan.DisplayOutput)
             .Scope(plan.Exporter, 1)) == ReplayOutputEvidenceKind.Unmeasured);
         var (stops, stopReason) = controls.ExerciseGuard(guard, settings, cache, copy, recipe, model,
             () => Estimate(endpoint.Scope) == ReplayOutputEvidenceKind.Unmeasured);

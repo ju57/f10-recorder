@@ -344,7 +344,7 @@ namespace F10Recorder
         }
         internal sealed class ProcessJob : IDisposable
         {
-            IntPtr handle;
+            IntPtr _handle;
             internal string Name
             {
                 get;
@@ -352,15 +352,15 @@ namespace F10Recorder
             public ProcessJob(bool recoverable = false)
             {
                 Name = recoverable ? ReplayProducerProof.JobPrefix + Guid.NewGuid().ToString("N") : null;
-                handle = CreateJobObject(IntPtr.Zero, Name);
-                if (handle == IntPtr.Zero)
+                _handle = CreateJobObject(IntPtr.Zero, Name);
+                if (_handle == IntPtr.Zero)
                 {
                     throw new System.ComponentModel.Win32Exception();
                 }
                 if (Name != null && Marshal.GetLastWin32Error() == 183)
                 {
-                    CloseHandle(handle);
-                    handle = IntPtr.Zero;
+                    CloseHandle(_handle);
+                    _handle = IntPtr.Zero;
                     throw new System.IO.IOException("Producer job name already exists.");
                 }
                 var info = new ExtendedLimit();
@@ -369,15 +369,15 @@ namespace F10Recorder
                 try
                 {
                     Marshal.StructureToPtr(info, p, false);
-                    if (!SetInformationJobObject(handle, 9, p, (uint)Marshal.SizeOf(info)))
+                    if (!SetInformationJobObject(_handle, 9, p, (uint)Marshal.SizeOf(info)))
                     {
                         throw new System.ComponentModel.Win32Exception();
                     }
                 }
                 catch
                 {
-                    CloseHandle(handle);
-                    handle = IntPtr.Zero;
+                    CloseHandle(_handle);
+                    _handle = IntPtr.Zero;
                     throw;
                 }
                 finally
@@ -387,17 +387,17 @@ namespace F10Recorder
             }
             public void Add(Process process)
             {
-                if (!AssignProcessToJobObject(handle, process.Handle))
+                if (!AssignProcessToJobObject(_handle, process.Handle))
                 {
                     throw new System.ComponentModel.Win32Exception();
                 }
             }
             public void Dispose()
             {
-                if (handle != IntPtr.Zero)
+                if (_handle != IntPtr.Zero)
                 {
-                    CloseHandle(handle);
-                    handle = IntPtr.Zero;
+                    CloseHandle(_handle);
+                    _handle = IntPtr.Zero;
                 }
             }
         }

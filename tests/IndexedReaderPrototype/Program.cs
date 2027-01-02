@@ -30,7 +30,9 @@ internal static class Program
         {
             PutPts(data.Slice(pes.row * 188 + pes.offset, 5), pes.pts + shift);
             if (pes.dts_offset is int offset && pes.dts is long dts)
+            {
                 PutPts(data.Slice(pes.row * 188 + offset, 5), dts + shift);
+            }
         }
         foreach (Pcr pcr in chunk.pcr)
         {
@@ -57,11 +59,17 @@ internal static class Program
                 0 => true, 1 => pid != 256 && pid != 257,
                 2 => pid == 256, 3 => pid == 257, _ => false
             };
-            if (!selected) continue;
+            if (!selected)
+            {
+                continue;
+            }
             bool payload = (packet[3] & 0x10) != 0;
             int cc = payload ? counters[pid]++ : counters[pid] - 1;
             packet[3] = (byte)((packet[3] & 0xf0) | (cc & 15));
-            if (mode != 0) packet.CopyTo(scratch.Slice(count, 188));
+            if (mode != 0)
+            {
+                packet.CopyTo(scratch.Slice(count, 188));
+            }
             count += 188;
         }
         output.Write(mode == 0 ? data : scratch[..count]);
@@ -72,7 +80,9 @@ internal static class Program
     {
         using FileStream input = File.OpenRead(path);
         if (input.Length != chunk.bytes || chunk.bytes % 188 != 0)
+        {
             throw new InvalidDataException("Pinned fixture chunk size changed");
+        }
         input.ReadExactly(destination[..chunk.bytes]);
     }
 
@@ -83,7 +93,9 @@ internal static class Program
         string target = Path.GetFullPath(request.target);
         if (!target.StartsWith(allowedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             || request.first < 0 || request.last < request.first || request.last - request.first >= 108000)
+        {
             throw new InvalidDataException("Invalid fixture request");
+        }
         Dictionary<string, Chunk> chunks = index[request.kind];
         int capacity = Math.Max(chunks.Values.Max(x => x.bytes), request.boundaries.Values.Select(x => x.bytes).DefaultIfEmpty().Max());
         byte[] main = ArrayPool<byte>.Shared.Rent(capacity);
@@ -105,7 +117,9 @@ internal static class Program
                 Rewrite(data, chunk, Epoch + second * 90000L - request.first * 1500L - chunk.origin);
                 int left = Math.Max(request.first, second * 60), right = Math.Min(request.last + 1, (second + 1) * 60);
                 if (left == second * 60 && right == (second + 1) * 60)
+                {
                     sent += Emit(data, scratch, 0, counters, output);
+                }
                 else
                 {
                     sent += Emit(data, scratch, 1, counters, output);
@@ -144,7 +158,10 @@ internal static class Program
             Console.WriteLine(JsonSerializer.Serialize(new { status = "ready", pid = Environment.ProcessId, startup_seconds = startup.Elapsed.TotalSeconds }));
             for (string? line; (line = Console.ReadLine()) != null;)
             {
-                if (line == "quit") return 0;
+                if (line == "quit")
+                {
+                    return 0;
+                }
                 Request request = JsonSerializer.Deserialize<Request>(line)!;
                 Console.WriteLine(JsonSerializer.Serialize(Serve(request, root, index)));
             }

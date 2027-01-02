@@ -32,7 +32,10 @@ internal static class ReplayNoticeChecks
 
     internal static int Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("A fresh replay notice root is required.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("A fresh replay notice root is required.");
+        }
         Directory.CreateDirectory(root);
         AppBuilder.Configure<Application>().UsePlatformDetect()
             .With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software] }).SetupWithoutStarting();
@@ -52,10 +55,14 @@ internal static class ReplayNoticeChecks
                 await Task.Delay(250);
                 string name = AutomationProperties.GetName(window);
                 if (!name.Contains("1.25 s of 1800 s") || !name.Contains("Earlier history unavailable"))
+                {
                     throw new IOException("Warm-up feedback omitted available/requested duration or unavailable history.");
+                }
                 var body = window.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Text != null && c.Text.StartsWith("Saved 1.25"));
                 if (body.TextLayout.TextLines.Count > body.MaxLines || body.Bounds.Height < body.TextLayout.Height - 1)
+                {
                     throw new IOException("Warm-up disclosure is clipped in the actual notification.");
+                }
                 using (var image = new RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height), new Vector(96, 96)))
                 { image.Render(window); image.Save(Path.Combine(root, "warm-up.png"), PngBitmapEncoderOptions.Default); }
                 passed = true;

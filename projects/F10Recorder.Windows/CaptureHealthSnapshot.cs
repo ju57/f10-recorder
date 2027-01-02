@@ -6,8 +6,8 @@ internal sealed class CaptureVideoProgress
 {
     // Leave time for the UI to poll and present the loss warning.
     internal const double StallSeconds = 1.5;
-    long frames = -1;
-    double advancedAt;
+    long _frames = -1;
+    double _advancedAt;
     long _pendingLaunchQpc;
     internal long? LastAdvanceQpc
     {
@@ -27,11 +27,11 @@ internal sealed class CaptureVideoProgress
     // Called under the session lock, on FFmpeg's 250 ms progress stream.
     internal void Observe(long count, double elapsed)
     {
-        if (count <= frames)
+        if (count <= _frames)
         {
             return;
         }
-        if (frames <= 0 && count > 0)
+        if (_frames <= 0 && count > 0)
         {
             Volatile.Write(ref _pendingLaunchQpc, 0);
         }
@@ -39,8 +39,8 @@ internal sealed class CaptureVideoProgress
         {
             LastAdvanceQpc = System.Diagnostics.Stopwatch.GetTimestamp();
         }
-        frames = count;
-        advancedAt = elapsed;
+        _frames = count;
+        _advancedAt = elapsed;
     }
 
     // The launch predicate also reads this while the audio pipe is connecting.
@@ -74,7 +74,7 @@ internal sealed class CaptureVideoProgress
     // Before the first progress report the encoder may still be starting.
     // A first report of zero starts the deadline. More zeros cannot extend it.
     internal bool Stalled(double elapsedSeconds) =>
-        WindowInputLost || frames >= 0 && elapsedSeconds - advancedAt >= StallSeconds;
+        WindowInputLost || _frames >= 0 && elapsedSeconds - _advancedAt >= StallSeconds;
 
     // Wake for the deadline even when it falls between regular target polls.
     // The next health read decides whether output actually stopped.
@@ -85,11 +85,11 @@ internal sealed class CaptureVideoProgress
         {
             return 0;
         }
-        if (frames < 0)
+        if (_frames < 0)
         {
             return IntervalMilliseconds;
         }
-        double remaining = StallSeconds - (elapsedSeconds - advancedAt);
+        double remaining = StallSeconds - (elapsedSeconds - _advancedAt);
         return (int)Math.Clamp(Math.Ceiling(remaining * 1000), 0, IntervalMilliseconds);
     }
 }

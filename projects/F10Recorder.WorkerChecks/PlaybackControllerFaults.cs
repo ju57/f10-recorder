@@ -61,7 +61,10 @@ internal static partial class ReplayCalibrationRun
             delivery.ThrowIfCancellationRequested();
             if (request.Command == "status")
             {
-                if (!pending) drains++;
+                if (!pending)
+                {
+                    drains++;
+                }
                 return new() { Status = new() { Instance = saved.Instance, Metrics = new() { WorkerProcessId = Environment.ProcessId },
                     Saving = pending || drains == 1, ReplayRequests = pending
                         ? [new(saved.Request, saved.Session, saved.Requested, saved.End, "Saving")] : [] } };

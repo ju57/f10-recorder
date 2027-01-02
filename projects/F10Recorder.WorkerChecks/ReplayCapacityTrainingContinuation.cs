@@ -24,12 +24,17 @@ internal static partial class ReplayCalibrationRun
         string controllerFile = bound.Keys.Single(file => Path.GetFileName(file) == "controller.json");
         string priorAdmission = Path.GetDirectoryName(controllerFile);
         foreach (var item in bound)
+        {
             Require((Path.GetFullPath(item.Key).StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || Path.GetDirectoryName(item.Key).Equals(priorAdmission, StringComparison.OrdinalIgnoreCase))
                 && File.Exists(item.Key) && new FileInfo(item.Key).Length <= (Path.GetFileName(item.Key) == "storage.csv" ? 67_108_864 : 4_194_304)
                 && HashFile(item.Key) == item.Value, "Retained current-training evidence changed: " + item.Key);
+        }
         void Bound(string file) => Require(bound.ContainsKey(Path.GetFullPath(file)), "Missing complete-training evidence: " + file);
-        foreach (string name in new[] { "admitted-plan.json", "frozen-training-model.json", "storage.csv", "child-admissions.jsonl", "failure.json" }) Bound(Path.Combine(root, name));
+        foreach (string name in new[] { "admitted-plan.json", "frozen-training-model.json", "storage.csv", "child-admissions.jsonl", "failure.json" })
+        {
+            Bound(Path.Combine(root, name));
+        }
         using var controller = JsonDocument.Parse(File.ReadAllText(controllerFile)); var c = controller.RootElement;
         Require(c.GetProperty("absent").GetBoolean() && c.GetProperty("exitCode").GetInt32() == 1
             && c.GetProperty("collectorCleanupError").ValueKind == JsonValueKind.Null
@@ -54,12 +59,15 @@ internal static partial class ReplayCalibrationRun
         using var failed = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "failure.json"))); var failure = failed.RootElement;
         Require(failure.GetProperty("result").GetString() == "failed-no-retry"
             && failure.GetProperty("error").GetString().StartsWith("System.IO.IOException: Controlled fixture foreground deadline or clock failed; no capture admitted.", StringComparison.Ordinal)
-            && failure.GetProperty("samples").EnumerateArray().Select(row => row.GetProperty("Label").GetString()).SequenceEqual(Order.Take(3))
+            && failure.GetProperty("samples").EnumerateArray().Select(row => row.GetProperty("Label").GetString()).SequenceEqual(s_order.Take(3))
             && failure.GetProperty("model").GetProperty("Revision").GetString() == "5E8AAAE710C6675314A78E9D2D69032023B91D42CB848A59196B74D4B08F6B91",
             "Only the exact completed T01/T02/T03 foreground-timeout failure may continue.");
         string h02 = Path.Combine(root, "H02");
         foreach (string name in new[] { "primary-failure.json", "failure-context-after-drain.json", "fixture-exit.json", "fixture-display-exit.json",
-            "foreground-handoff-ready.json", "computer-use-ready.json" }) Bound(Path.Combine(h02, name));
+            "foreground-handoff-ready.json", "computer-use-ready.json" })
+        {
+            Bound(Path.Combine(h02, name));
+        }
         Require(!File.Exists(Path.Combine(h02, "capture-arguments.json")) && !File.Exists(Path.Combine(h02, "capture-exit.json"))
             && !File.Exists(Path.Combine(h02, "acceptance-demand.json")) && !File.Exists(Path.Combine(h02, "sample.json"))
             && !File.Exists(Path.Combine(h02, "qualification-source.json")) && !File.Exists(Path.Combine(h02, "primary-normal-sample.json")),
@@ -89,7 +97,7 @@ internal static partial class ReplayCalibrationRun
                 && !admissions.RootElement.EnumerateArray().Any(row => row.GetProperty("role").GetString() == "capture:H02"),
                 "H02 capture admission changed or was present.");
         var old = admitted.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>();
-        Require(old.FreshCandidateAdmission == CapacityAdmission && old.CompositeTrainingRoot == null && old.Order.SequenceEqual(Order)
+        Require(old.FreshCandidateAdmission == CapacityAdmission && old.CompositeTrainingRoot == null && old.Order.SequenceEqual(s_order)
             && old.ReplayExporterRecipe == ReplaySaveExport.PolicyIdentity
             && old.Files.Any(f => Path.GetFileName(f.Key) == "F10Recorder.Windows.dll" && f.Value == ReplayReferenceModel.AssemblyHash)
             && old.Files.Any(f => Path.GetFileName(f.Key) == "F10Recorder.Core.dll" && f.Value == ReplayReferenceModel.CoreHash)
@@ -97,12 +105,12 @@ internal static partial class ReplayCalibrationRun
             "Complete training belongs to different product/engine/policy bytes.");
         var target = ReplayStorage.ObserveCapacity(Path.GetDirectoryName(plan.Root));
         var samples = new List<Sample>(); var primary = new List<ReplayCalibrationSourceReceipt>(); var legacy = new List<ReplayCalibrationSourceReceipt>();
-        foreach (string label in Order.Take(3))
+        foreach (string label in s_order.Take(3))
         {
             string cell = Path.Combine(root, label), other = Path.Combine(cell, "legacy");
             string sampleFile = Path.Combine(cell, "sample.json"), pairedFile = Path.Combine(other, "sample.json"); Bound(sampleFile); Bound(pairedFile);
-            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(sampleFile), Json);
-            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(pairedFile), Json);
+            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(sampleFile), s_json);
+            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(pairedFile), s_json);
             var q = ReadBoundCompositeVariant(sample, cell, label, bound, target.Volume, target.AllocationUnit);
             var lq = ReadBoundCompositeVariant(paired, other, label, bound, target.Volume, target.AllocationUnit);
             RequireCompositePair(sample, paired, q, lq);

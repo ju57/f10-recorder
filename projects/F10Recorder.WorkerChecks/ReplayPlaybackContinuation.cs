@@ -70,7 +70,10 @@ internal static partial class ReplayCalibrationRun
         string label = Path.GetFileName(root);
         if (!Guid.TryParseExact(challenge, "N", out _) || Environment.GetEnvironmentVariable(T01Challenge) != challenge
             || !root.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || !Order.Skip(1).Contains(label) || Path.GetFileName(Path.GetDirectoryName(root)) != "continuation") return 2;
+            || !s_order.Skip(1).Contains(label) || Path.GetFileName(Path.GetDirectoryName(root)) != "continuation")
+        {
+            return 2;
+        }
         return CalibrationPattern.Run(root, label, manualHandoff: true,
             lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true, automatic: automatic);
     }
@@ -80,7 +83,7 @@ internal static partial class ReplayCalibrationRun
         var p = prior.Plan with { Root = Path.Combine(folder, "continuation") };
         var capacity = ReplayStorage.ObserveCapacity(folder);
         Require(capacity.Volume == p.Volume && capacity.AllocationUnit == p.AllocationUnit
-            && prior.History.Charge <= p.Limits.ExistingBytes && p.Labels.SequenceEqual(Order),
+            && prior.History.Charge <= p.Limits.ExistingBytes && p.Labels.SequenceEqual(s_order),
             "Continuation volume, history or order changed.");
         CheckPlaybackPlan(p, p, capacity.AvailableBytes, ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes);
         return new("issue22-video-continuation-v1", parent, manifest, digest, prior.History, p, automatic ? AutomaticContinuation : ContinuationEffects);
@@ -146,7 +149,7 @@ internal static partial class ReplayCalibrationRun
         Require(bytes <= l.ExistingBytes && retained.Count + 2 == h.Files, "Retained allocation or namespace changed.");
         double preflight = wall.Elapsed.TotalSeconds;
         return T01Controller(p) with {
-            Environment = "issue22-video-only-continuation", Order = Order.Skip(1).ToArray(),
+            Environment = "issue22-video-only-continuation", Order = s_order.Skip(1).ToArray(),
             RetainedRoots = [h.Root], MetadataHandleRoots = [h.Root], RetainedChildren = h.Children,
             RetainedElapsedSeconds = h.Elapsed + preflight, RetainedOfflineSeconds = h.Offline + preflight,
             RetainedBudgetBytes = l.ExistingBytes, OutsideBuildAllowanceBytes = l.BuildBytes,
@@ -181,35 +184,41 @@ internal static partial class ReplayCalibrationRun
 
     // Every actual admission passes through the native launch gate, including
     // both independent inspections. Never spend the next case's slots.
-    static PlaybackAdmissions playbackAdmissions;
+    static PlaybackAdmissions s_playbackAdmissions;
     sealed class PlaybackAdmissions(PlaybackLimits limits, PlaybackHistory history)
     {
         internal int Validations { get; private set; } = history?.Validations ?? 0;
         internal int Probes { get; private set; } = history?.Probes ?? 0;
-        int index = history == null ? 0 : 1, exports, stage;
+        int _index = history == null ? 0 : 1, _exports, _stage;
         internal void Admit(string role)
         {
-            Require(index < Order.Length, "Continuation already closed.");
-            string suffix = ":" + Order[index];
-            if (stage == 2 && role == "export" + suffix)
+            Require(_index < s_order.Length, "Continuation already closed.");
+            string suffix = ":" + s_order[_index];
+            if (_stage == 2 && role == "export" + suffix)
             {
-                Require(++exports <= 3, "Too many export launches.");
+                Require(++_exports <= 3, "Too many export launches.");
                 return;
             }
-            string expected = stage switch {
-                0 => "fixture", 1 => "capture", 2 when exports > 0 => "runtime-validation",
+            string expected = _stage switch {
+                0 => "fixture", 1 => "capture", 2 when _exports > 0 => "runtime-validation",
                 3 or 5 => "offline-playback-inventory", 4 or 6 => "offline-inspection", _ => null
             };
             Require(expected != null && role == expected + suffix, "Unexpected playback admission " + role);
-            if (stage >= 2) Require(++Validations <= limits.ValidationChildren, "Validation ceiling reached.");
-            if (stage is 3 or 5) Require(++Probes <= limits.Probes, "Probe ceiling reached.");
-            stage++;
+            if (_stage >= 2)
+            {
+                Require(++Validations <= limits.ValidationChildren, "Validation ceiling reached.");
+            }
+            if (_stage is 3 or 5)
+            {
+                Require(++Probes <= limits.Probes, "Probe ceiling reached.");
+            }
+            _stage++;
         }
         internal void Close(string label)
         {
-            Require(index < Order.Length && label == Order[index] && stage == 7, "Incomplete playback admissions.");
-            index++;
-            stage = exports = 0;
+            Require(_index < s_order.Length && label == s_order[_index] && _stage == 7, "Incomplete playback admissions.");
+            _index++;
+            _stage = _exports = 0;
         }
     }
 
@@ -222,7 +231,7 @@ internal static partial class ReplayCalibrationRun
             return new { path = Path.GetRelativePath(cell, path), bytes = new FileInfo(path).Length, sha256 = HashFile(path) };
         }).ToArray();
         Write(Path.Combine(p.Root, label + "-manifest.json"), new { sha, label, p.Helper, p.Exporter, entries,
-            nativeChildren, playbackAdmissions.Validations, playbackAdmissions.Probes, sampler.PeakUsed }, 4_000_000);
+            nativeChildren = s_nativeChildren, s_playbackAdmissions.Validations, s_playbackAdmissions.Probes, sampler.PeakUsed }, 4_000_000);
         sampler.EndOffline();
     }
 
@@ -237,16 +246,22 @@ internal static partial class ReplayCalibrationRun
             && (endpoint == null || endpoint.Id == p.Key.Endpoint), "Playback batch history or endpoint mismatch.");
         bool synthetic = controlled != null;
         var dual = contract as DualLivePlan;
-        if (dual != null) CheckDualContract(dual, p, endpoint, synthetic, dualConsent);
-        else Require(p.Key.TrackLayout == AudioTrackLayout.Mixed || (synthetic && contract is DualPlan
+        if (dual != null)
+        {
+            CheckDualContract(dual, p, endpoint, synthetic, dualConsent);
+        }
+        else
+        {
+            Require(p.Key.TrackLayout == AudioTrackLayout.Mixed || (synthetic && contract is DualPlan
             && p.Key.TrackLayout == AudioTrackLayout.Separate && p.Revision == DualPlanRevision
             && !p.CaptureAuthorized && prior == null && controlled.Separate != null),
             "The two-track rehearsal cannot start capture.");
+        }
         var host = synthetic ? ReplayCalibrationCatalogChecks.ControlledHostFacts : ReplayCalibrationCatalog.CaptureHostFacts();
         Require(host.Identity == p.Host, "Playback host changed.");
         using var root = PilotStorageObservation.Create(p.Root);
         using var owner = TrustedStorage.Acquire(p.Root);
-        var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit, playbackAdmissions);
+        var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot: s_nativeChildRoot, nativeChildren: s_nativeChildren, nativeChildLimit: s_nativeChildLimit, s_playbackAdmissions);
         var held = new Dictionary<string, ReplayPublicationLease>(StringComparer.OrdinalIgnoreCase);
         var processes = new List<object>();
         try
@@ -258,7 +273,7 @@ internal static partial class ReplayCalibrationRun
             double preflight = wall.Elapsed.TotalSeconds;
             var controller = h != null ? ContinuationController(p, h, wall) : T01Controller(p) with {
                 Environment = p.Key.TrackLayout == AudioTrackLayout.Separate ? p.Revision : "issue22-named-audio",
-                Order = Order.ToArray(), RetainedElapsedSeconds = preflight,
+                Order = s_order.ToArray(), RetainedElapsedSeconds = preflight,
                 RetainedOfflineSeconds = preflight, OutsideBuildAllowanceBytes = p.Limits.BuildBytes
             };
             if (contract is ContinuationPlan video && video.Automatic)
@@ -268,39 +283,72 @@ internal static partial class ReplayCalibrationRun
             }
             Write(Path.Combine(p.Root, "admitted-plan.json"), new { planHash = sha, synthetic, c = contract, controller.Order });
             Require(CreatorPlanHash(controller) == sha, "Continuation creator binding changed.");
-            (nativeChildRoot, nativeChildren, nativeChildLimit) = (p.Root, h?.Children ?? 0, p.Limits.Children);
+            (s_nativeChildRoot, s_nativeChildren, s_nativeChildLimit) = (p.Root, h?.Children ?? 0, p.Limits.Children);
             AdmitNativeChild("collector");
-            playbackAdmissions = new(p.Limits, h);
+            s_playbackAdmissions = new(p.Limits, h);
             using var sampler = new Sampler(controller, active: false);
             var sequence = new PlaybackSequence(p, host);
             if (h != null)
             {
-                if (synthetic) sequence.ImportFirst(SimulatedOutput(controlled, 0, false), SimulatedOutput(controlled, 0, true));
-                else sequence.ImportFirst(prior.Packet, prior.Exact);
+                if (synthetic)
+                {
+                    sequence.ImportFirst(SimulatedOutput(controlled, 0, false), SimulatedOutput(controlled, 0, true));
+                }
+                else
+                {
+                    sequence.ImportFirst(prior.Packet, prior.Exact);
+                }
             }
             foreach (string label in controller.Order)
             {
-                if (dual != null) CheckT01Stop(p.Root);
-                if (!synthetic) Require(ReplayCalibrationCatalog.HostIdentity == p.Host && Native.PrimaryOutputIndex() == p.DisplayOutput
+                if (dual != null)
+                {
+                    CheckT01Stop(p.Root);
+                }
+                if (!synthetic)
+                {
+                    Require(ReplayCalibrationCatalog.HostIdentity == p.Host && Native.PrimaryOutputIndex() == p.DisplayOutput
                     && Native.DisplayBounds(IntPtr.Zero) is { Width: 1920, Height: 1080 }, "Primary display or host changed.");
-                if (endpoint != null && !synthetic) RequireNamedMix(endpoint.Id);
-                var context = BeginContinuationCase(p, sequence, label, sampler, nativeChildren, (h?.Elapsed ?? 0) + wall.Elapsed.TotalSeconds);
+                }
+                if (endpoint != null && !synthetic)
+                {
+                    RequireNamedMix(endpoint.Id);
+                }
+                var context = BeginContinuationCase(p, sequence, label, sampler, s_nativeChildren, (h?.Elapsed ?? 0) + wall.Elapsed.TotalSeconds);
                 if (dual != null)
                 {
                     var source = new DualCase(dual, label, sha, synthetic);
-                    if (source.Physical && !synthetic) SelectMic(LoopbackAudio.MicrophoneDevices(), dual.InputHash);
+                    if (source.Physical && !synthetic)
+                    {
+                        SelectMic(LoopbackAudio.MicrophoneDevices(), dual.InputHash);
+                    }
                     context = context with { DualMicrophone = source };
                 }
-                if (endpoint != null) context.Settings.PlaybackEndpointName = endpoint.Name;
-                if (synthetic) SimulateContinuationPair(context, controlled, sampler);
-                else CollectPlaybackPair(controller, label, context, sampler, processes, held);
-                if (context.DualMicrophone?.Physical == true && !synthetic) SelectMic(LoopbackAudio.MicrophoneDevices(), dual.InputHash);
-                if (endpoint != null && !synthetic) RequireNamedMix(endpoint.Id);
-                playbackAdmissions.Close(label);
+                if (endpoint != null)
+                {
+                    context.Settings.PlaybackEndpointName = endpoint.Name;
+                }
+                if (synthetic)
+                {
+                    SimulateContinuationPair(context, controlled, sampler);
+                }
+                else
+                {
+                    CollectPlaybackPair(controller, label, context, sampler, processes, held);
+                }
+                if (context.DualMicrophone?.Physical == true && !synthetic)
+                {
+                    SelectMic(LoopbackAudio.MicrophoneDevices(), dual.InputHash);
+                }
+                if (endpoint != null && !synthetic)
+                {
+                    RequireNamedMix(endpoint.Id);
+                }
+                s_playbackAdmissions.Close(label);
                 sampler.SealClosedCase(label);
                 IndexCase(p, label, sha, sampler);
             }
-            Require(playbackAdmissions.Validations == p.Limits.ValidationChildren && playbackAdmissions.Probes == p.Limits.Probes,
+            Require(s_playbackAdmissions.Validations == p.Limits.ValidationChildren && s_playbackAdmissions.Probes == p.Limits.Probes,
                 "Incomplete playback validation coverage.");
             sampler.RequireTime(FinalizationSeconds);
             Require(sampler.OfflineSeconds + FinalizationSeconds <= p.Limits.OfflineSeconds,
@@ -325,7 +373,7 @@ internal static partial class ReplayCalibrationRun
             Require(elapsed < p.Limits.WholeSeconds && offline < p.Limits.OfflineSeconds && tail.Elapsed.TotalSeconds < FinalizationSeconds
                 && ReplayStorage.ObserveCapacity(p.Root).AvailableBytes >= p.Limits.OutputReserve, "Finalization exceeded the run bounds.");
             Write(Path.Combine(p.Root, "result.json"), new { result = synthetic ? "controlled-only" : "private-readback",
-                synthetic, activated = false, sha, processes, nativeChildren, playbackAdmissions.Validations, playbackAdmissions.Probes,
+                synthetic, activated = false, sha, processes, nativeChildren = s_nativeChildren, s_playbackAdmissions.Validations, s_playbackAdmissions.Probes,
                 elapsed, offline, active, capacity, sampler.PeakUsed, observation, admission, evidenceHash = HashFile(file) });
             Console.WriteLine(synthetic ? "Simulated batch passed private readback. No children, windows or capture."
                 : "Six pairs passed private readback. No activation.");
@@ -333,14 +381,17 @@ internal static partial class ReplayCalibrationRun
         }
         catch (Exception error)
         {
-            WriteFailure(p.Root, error, new { result = "failed-no-retry", sha, synthetic, error = error.ToString(), processes, nativeChildren });
+            WriteFailure(p.Root, error, new { result = "failed-no-retry", sha, synthetic, error = error.ToString(), processes, nativeChildren = s_nativeChildren });
             Console.Error.WriteLine(error);
             return 1;
         }
         finally
         {
-            (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit, playbackAdmissions) = previous;
-            foreach (var lease in held.Values) lease.Dispose();
+            (MediaDependency.RootDirectory, Log.DirectoryPath, s_nativeChildRoot, s_nativeChildren, s_nativeChildLimit, s_playbackAdmissions) = previous;
+            foreach (var lease in held.Values)
+            {
+                lease.Dispose();
+            }
         }
     }
 }

@@ -11,19 +11,23 @@ namespace F10Recorder;
 // RecorderHost, encoder, window, shortcut or dependency provisioning is started.
 internal static class ReplayOwnershipChecks
 {
-    static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
-    static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    static readonly TimeSpan s_deadline = TimeSpan.FromSeconds(10);
+    static void Require(bool condition, string message) { if (!condition)
+    {
+        throw new InvalidOperationException(message);
+    }
+    }
     static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     static async Task<ReplaySaveResult> Finish(SaveSubmission save)
     {
         Require(save.Accepted, save.Rejection);
-        return await save.Completion.WaitAsync(Deadline);
+        return await save.Completion.WaitAsync(s_deadline);
     }
 
     sealed class Source : IReplaySessionSource
     {
         internal readonly long Epoch;
-        readonly ReplaySaveClock clock;
+        readonly ReplaySaveClock _clock;
         public ReplaySessionInfo ReplayInfo { get; }
         public bool Stopped { get; private set; }
         public string Diagnostics => "controlled source";
@@ -36,7 +40,7 @@ internal static class ReplayOwnershipChecks
         internal double ConcatReadMilliseconds, ContentReadMilliseconds, MaximumContentReadMilliseconds,
             ExportWaitMilliseconds, ExportHookMilliseconds, OutputWriteMilliseconds, MaximumStorageIdleMilliseconds, MaximumStorageWorkMilliseconds;
         internal string ExportStage = "not-started";
-        long storageObserved;
+        long _storageObserved;
         internal object ExportObservation => new { ExportStage, ContentReads, StorageChecks, ConcatReadMilliseconds,
             ContentReadMilliseconds, MaximumContentReadMilliseconds, ExportWaitMilliseconds, ExportHookMilliseconds,
             OutputWriteMilliseconds, MaximumStorageIdleMilliseconds, MaximumStorageWorkMilliseconds };
@@ -49,7 +53,7 @@ internal static class ReplayOwnershipChecks
         internal string Contents;
         internal int OutputBytes = 2048;
         internal bool MissingOutput;
-        Action storageCheck;
+        Action _storageCheck;
         internal Func<ReplayOutputSelection, ReplayOutputDemand> OutputEstimate;
         internal string ExporterIdentity = "controlled-exporter-v1";
         public string OutputDemandIdentity => ExporterIdentity;
@@ -61,7 +65,11 @@ internal static class ReplayOwnershipChecks
             ValidationAction?.Invoke();
             return new("ControlledNonmedia", (long)Math.Round(interval.Seconds * ReplayInfo.FramesPerSecond), 0);
         }
-        internal void StorageBurst(int count) { for (int n = 0; n < count; n++) ObserveExportStorage(); }
+        internal void StorageBurst(int count) { for (int n = 0; n < count; n++)
+        {
+            ObserveExportStorage();
+        }
+        }
         public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection) => OutputEstimate?.Invoke(selection)
             ?? ReplayOutputDemand.Unmeasured("Controlled source has no qualified estimate.");
 
@@ -71,7 +79,7 @@ internal static class ReplayOwnershipChecks
             string extension = codec == "av1_nvenc" ? ".mkv" : ".ts";
             ReplayInfo = new(directory, Path.Combine(directory, "segments.csv"), replaySeconds, 5, 60, codec, extension, audio, audio);
             Epoch = Stopwatch.GetTimestamp() - (long)(Stopwatch.Frequency * age);
-            clock = new(new MediaClock(Epoch, Stopwatch.Frequency, 0, 0));
+            _clock = new(new MediaClock(Epoch, Stopwatch.Frequency, 0, 0));
         }
         internal long Trigger(double seconds) => Epoch + (long)(seconds * Stopwatch.Frequency);
         internal string Chunk(int number) => Path.Combine(ReplayInfo.Directory, "chunk-" + number.ToString("D9") + ReplayInfo.Extension);
@@ -86,26 +94,29 @@ internal static class ReplayOwnershipChecks
             }
             File.WriteAllText(ReplayInfo.Manifest, string.Join("\n", lines) + (finalNewline ? "\n" : ""));
         }
-        public double SaveCutoffAt(long timestamp) => clock.PositionAt(timestamp);
-        public void FreezeAt(long timestamp) => clock.StopAt(timestamp);
+        public double SaveCutoffAt(long timestamp) => _clock.PositionAt(timestamp);
+        public void FreezeAt(long timestamp) => _clock.StopAt(timestamp);
         public void StopCapture()
         {
             StopEntered.TrySetResult();
-            StopRelease?.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
+            StopRelease?.Task.WaitAsync(s_deadline).GetAwaiter().GetResult();
             Stopped = true;
         }
         public void CheckCaptureHealth(double end) { Require(!Disposed, "Maintenance reached a disposed source."); }
         void ObserveExportStorage()
         {
-            if (storageCheck == null) return;
+            if (_storageCheck == null)
+            {
+                return;
+            }
             long started = Stopwatch.GetTimestamp(); StorageChecks++;
-            MaximumStorageIdleMilliseconds = Math.Max(MaximumStorageIdleMilliseconds, Stopwatch.GetElapsedTime(storageObserved, started).TotalMilliseconds);
-            try { storageCheck(); }
+            MaximumStorageIdleMilliseconds = Math.Max(MaximumStorageIdleMilliseconds, Stopwatch.GetElapsedTime(_storageObserved, started).TotalMilliseconds);
+            try { _storageCheck(); }
             finally
             {
                 long completed = Stopwatch.GetTimestamp();
                 MaximumStorageWorkMilliseconds = Math.Max(MaximumStorageWorkMilliseconds, Stopwatch.GetElapsedTime(started, completed).TotalMilliseconds);
-                storageObserved = completed;
+                _storageObserved = completed;
             }
         }
         string ReadContent(string path)
@@ -120,13 +131,13 @@ internal static class ReplayOwnershipChecks
         }
         public void Export(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> producerChanged, Action checkStorage)
         {
-            storageCheck = checkStorage;
-            storageObserved = Stopwatch.GetTimestamp(); ExportStage = "entry";
+            _storageCheck = checkStorage;
+            _storageObserved = Stopwatch.GetTimestamp(); ExportStage = "entry";
             ContentReads = StorageChecks = 0;
             ConcatReadMilliseconds = ContentReadMilliseconds = MaximumContentReadMilliseconds = ExportWaitMilliseconds
                 = ExportHookMilliseconds = OutputWriteMilliseconds = MaximumStorageIdleMilliseconds = MaximumStorageWorkMilliseconds = 0;
             try { ObserveExportStorage(); Export(arguments, snapshot); ObserveExportStorage(); }
-            finally { storageCheck = null; }
+            finally { _storageCheck = null; }
         }
         public void Export(IReadOnlyList<string> arguments, string snapshot)
         {
@@ -156,7 +167,7 @@ internal static class ReplayOwnershipChecks
                 var waiting = Stopwatch.StartNew();
                 while (!ExportRelease.Task.Wait(100))
                 {
-                    Require(waiting.Elapsed < Deadline, "Controlled export wait expired.");
+                    Require(waiting.Elapsed < s_deadline, "Controlled export wait expired.");
                     ObserveExportStorage();
                 }
             }
@@ -195,15 +206,24 @@ internal static class ReplayOwnershipChecks
         {
             BeforeLink?.Invoke();
             LinkAttempts++;
-            if (!RealHardLinks) return false;
+            if (!RealHardLinks)
+            {
+                return false;
+            }
             bool linked = base.TryHardLink(copy, original);
-            if (!linked) LinkError = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+            if (!linked)
+            {
+                LinkError = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+            }
             return linked;
         }
         internal override void Copy(string original, string copy) { Copies++; BeforeCopy?.Invoke(original, copy); base.Copy(original, copy); }
         internal override void Publish(string partial, string final)
         {
-            if (FailPublish) throw new IOException("controlled publication failure");
+            if (FailPublish)
+            {
+                throw new IOException("controlled publication failure");
+            }
             base.Publish(partial, final);
             Published?.Invoke();
         }
@@ -211,20 +231,29 @@ internal static class ReplayOwnershipChecks
         {
             BeforeRename?.Invoke();
             if (request.ValidatedOutput == null) { base.Publish(request, final); return; }
-            if (FailPublish) throw new IOException("controlled publication failure");
+            if (FailPublish)
+            {
+                throw new IOException("controlled publication failure");
+            }
             base.Publish(request, final); Published?.Invoke();
         }
         internal override void DeleteFile(string path)
         {
             Cleaned.Enqueue(path);
-            if (FailCleanup) throw new IOException("controlled cleanup failure");
+            if (FailCleanup)
+            {
+                throw new IOException("controlled cleanup failure");
+            }
             base.DeleteFile(path);
             DeletedFile?.Invoke(path);
         }
         internal override void DeleteDirectory(string path, string workspacePartial = null)
         {
             Cleaned.Enqueue(path);
-            if (FailCleanup) throw new UnauthorizedAccessException("controlled directory cleanup failure");
+            if (FailCleanup)
+            {
+                throw new UnauthorizedAccessException("controlled directory cleanup failure");
+            }
             base.DeleteDirectory(path, workspacePartial);
             DeletedDirectory?.Invoke(path);
         }
@@ -232,10 +261,10 @@ internal static class ReplayOwnershipChecks
 
     sealed class ManualTime : TimeProvider
     {
-        long ticks = 1;
+        long _ticks = 1;
         public override long TimestampFrequency => 1000;
-        public override long GetTimestamp() => ticks;
-        internal void Advance() => ticks += 1000;
+        public override long GetTimestamp() => _ticks;
+        internal void Advance() => _ticks += 1000;
     }
 
     sealed class Fixture : IDisposable
@@ -286,26 +315,33 @@ internal static class ReplayOwnershipChecks
         bool published = false; f.Files.Published = () => published = true;
         f.Source.BeforeContentRead = () => Thread.Sleep(readMilliseconds);
         var accepted = f.Save(6); Require(accepted.Accepted, accepted.Rejection);
-        var saved = await accepted.Completion.WaitAsync(Deadline);
+        var saved = await accepted.Completion.WaitAsync(s_deadline);
         File.WriteAllText(Path.Combine(path, "read-cadence.json"), JsonSerializer.Serialize(new {
             stalled, readMilliseconds, coverageMilliseconds, published, saved, f.Source.ExportObservation
         }, new JsonSerializerOptions { IncludeFields = true }));
         if (stalled)
+        {
             Require(!saved.Succeeded && saved.Error.Contains(coverageMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms")
                 && f.Source.ContentReads == 1 && f.Source.MaximumContentReadMilliseconds > coverageMilliseconds && !published
                 && !Directory.GetFiles(f.Destination, "Replay-*.mp4").Any(file => !file.EndsWith(".partial.mp4", StringComparison.Ordinal)),
                 "One over-horizon read must reject stale storage before publication: " + saved.Error);
+        }
         else
+        {
             Require(saved.Succeeded && published && f.Source.ContentReads == 6 && f.Source.ContentReadMilliseconds >= 600
                 && f.Source.MaximumContentReadMilliseconds < coverageMilliseconds
                 && (cooperativeReadMilliseconds <= 500 || f.Source.MaximumContentReadMilliseconds > 500)
                 && f.Source.StorageChecks >= 3 && saved.Timing.StorageChecks.CapacityCompletions > 0
                 && f.Source.Contents == "picture-0|picture-1|picture-2|picture-3|picture-4|picture-5",
                 "Aggregate slow reads must preserve contents and real storage freshness: " + saved.Error);
+        }
     }
     internal static int RunExportCadence(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Export cadence checks require fresh evidence.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Export cadence checks require fresh evidence.");
+        }
         Directory.CreateDirectory(root); Log.DirectoryPath = root;
         int failed = 0;
         foreach (bool stalled in new[] { false, true })
@@ -438,7 +474,10 @@ internal static class ReplayOwnershipChecks
 
     internal static int RunContention(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Contention checks require fresh evidence.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Contention checks require fresh evidence.");
+        }
         Directory.CreateDirectory(root); Log.DirectoryPath = root;
         var results = new List<object>(); int failures = 0;
         foreach (bool persistent in new[] { false, true })
@@ -465,12 +504,17 @@ internal static class ReplayOwnershipChecks
                 coordinator.BeginCapture(scope, f.Source.ReplayInfo.Directory, f.Destination, () => stopped = true);
                 f.Files.BeforeLink = () =>
                 {
-                    if (injected != 0) return;
+                    if (injected != 0)
+                    {
+                        return;
+                    }
                     ledgerLock = TrustedStorage.AcquireLock(Path.Combine(path, "private"), "replay-volume-reservations");
                     injected++;
                     coordinator.StartSupervision();
                     if (!persistent)
+                    {
                         releaseLock = Task.Run(async () => { await Task.Delay(80); Interlocked.Exchange(ref ledgerLock, null)?.Dispose(); });
+                    }
                 };
                 var submission = f.Save(300);
                 Require(submission.Accepted, "Controlled initial admission rejected: " + submission.Rejection);
@@ -484,8 +528,11 @@ internal static class ReplayOwnershipChecks
                         "Persistent contention must reject bounded accepted work and retain inputs before export/publication.");
                     Require(clock.Elapsed.TotalSeconds < 5, "Persistent contention did not terminate promptly.");
                 }
-                else Require(saved.Succeeded && f.Source.ExportCount == 1 && !stopped && File.Exists(saved.File),
+                else
+                {
+                    Require(saved.Succeeded && f.Source.ExportCount == 1 && !stopped && File.Exists(saved.File),
                     "Transient accepted-work contention failed: " + saved.Error);
+                }
             }
             catch (Exception ex) { failure = ex; failures++; }
             finally
@@ -542,11 +589,19 @@ internal static class ReplayOwnershipChecks
             {
                 held = TrustedStorage.AcquireLock(authority, "replay-volume-reservations");
                 var entered = Signal();
-                mutation = Task.Run(() => { entered.SetResult(); if (sealing) store.SetProducer(owner, proof with { Sealed = true }, acceptedWork: true); else store.Release(owner, acceptedWork: true); });
-                entered.Task.WaitAsync(Deadline).GetAwaiter().GetResult(); Thread.Sleep(80);
+                mutation = Task.Run(() => { entered.SetResult(); if (sealing)
+                {
+                    store.SetProducer(owner, proof with { Sealed = true }, acceptedWork: true);
+                }
+                else
+                {
+                    store.Release(owner, acceptedWork: true);
+                }
+                });
+                entered.Task.WaitAsync(s_deadline).GetAwaiter().GetResult(); Thread.Sleep(80);
                 Require(!mutation.IsCompleted, "Controlled accepted mutation bypassed a held ledger lock.");
                 held.Dispose(); held = null;
-                mutation.WaitAsync(Deadline).GetAwaiter().GetResult();
+                mutation.WaitAsync(s_deadline).GetAwaiter().GetResult();
                 using var ledger = JsonDocument.Parse(File.ReadAllText(Path.Combine(authority, "replay-volume-reservations.json")));
                 var owners = ledger.RootElement.GetProperty("Owners");
                 Require(sealing ? owners.GetArrayLength() == 1 && owners[0].GetProperty("Producer").GetProperty("Sealed").GetBoolean()
@@ -556,7 +611,10 @@ internal static class ReplayOwnershipChecks
             finally
             {
                 held?.Dispose();
-                if (mutation != null) try { mutation.WaitAsync(Deadline).GetAwaiter().GetResult(); } catch { }
+                if (mutation != null)
+                {
+                    try { mutation.WaitAsync(s_deadline).GetAwaiter().GetResult(); } catch { }
+                }
                 store.Release(owner);
             }
             results.Add(new { name = sealing ? "accepted-producer-sealing-recovers-transient-contention" : "accepted-claim-release-recovers-transient-contention", passed = failure == null, error = failure?.ToString() });
@@ -592,7 +650,10 @@ internal static class ReplayOwnershipChecks
         int failed = 0;
         async Task Check(string name, Func<string, Task> check)
         {
-            if (queueOnly && !name.StartsWith("fifo-", StringComparison.Ordinal)) return;
+            if (queueOnly && !name.StartsWith("fifo-", StringComparison.Ordinal))
+            {
+                return;
+            }
             try { await check(Path.Combine(root, name)); results.Add(new { name, result = "passed" }); }
             catch (Exception ex) { failed++; results.Add(new { name, result = "failed", error = ex.ToString() }); }
         }
@@ -613,7 +674,10 @@ internal static class ReplayOwnershipChecks
             var elapsed = Stopwatch.StartNew();
             var accepted = f.Save(300); Require(accepted.Accepted, accepted.Rejection);
             var saved = await accepted.Completion.WaitAsync(TimeSpan.FromSeconds(60));
-            if (!saved.Succeeded) File.WriteAllText(Path.Combine(path, "failed-save-diagnostics.json"), JsonSerializer.Serialize(new { saved, diagnostics = f.Diagnostics.TakeLast(8).ToArray(), f.Source.ExportObservation }));
+            if (!saved.Succeeded)
+            {
+                File.WriteAllText(Path.Combine(path, "failed-save-diagnostics.json"), JsonSerializer.Serialize(new { saved, diagnostics = f.Diagnostics.TakeLast(8).ToArray(), f.Source.ExportObservation }));
+            }
             Require(saved.Succeeded, saved.Error);
             File.WriteAllText(Path.Combine(path, "full-selection-cost.json"), JsonSerializer.Serialize(new { elapsedMilliseconds = elapsed.Elapsed.TotalMilliseconds, f.Files.InventoryLeafReads, f.Files.Copies, f.Source.ExportObservation }));
             var metrics = new RecorderMetrics(); f.Cache.Status.OutputDemand.WriteMetrics(metrics);
@@ -647,14 +711,17 @@ internal static class ReplayOwnershipChecks
             }
             first.Source.ExportRelease = Signal();
             var accepted = first.Save(1);
-            await first.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await first.Source.ExportEntered.Task.WaitAsync(s_deadline);
             try
             {
                 // First snapshot has materialized; its output still needs 4096.
                 // Second's own 12288 fits, but 4096 + 12288 cannot fit 12288.
                 free = 12288;
                 var rejected = second.Save(1);
-                if (rejected.Accepted) await Finish(rejected);
+                if (rejected.Accepted)
+                {
+                    await Finish(rejected);
+                }
                 Require(!rejected.Accepted && second.Files.Copies == 0 && second.Source.ExportCount == 0,
                     "Another profile's remaining output promise must reject this otherwise exact-fit ordinary replay.");
             }
@@ -669,7 +736,7 @@ internal static class ReplayOwnershipChecks
             var authority = new ReplayVolumeReservations(Path.Combine(path, "authority"));
             using var f = fixture = new Fixture(path, reservations: authority, wait: async () =>
             {
-                entered.TrySetResult(); await release.Task.WaitAsync(Deadline); fixture.Source.Segments(0, 2);
+                entered.TrySetResult(); await release.Task.WaitAsync(s_deadline); fixture.Source.Segments(0, 2);
             });
             f.Source.Segments(0, 1);
             var target = ReplayStorage.ObserveCapacity(f.Destination);
@@ -680,7 +747,7 @@ internal static class ReplayOwnershipChecks
             try
             {
                 var accepted = f.Save(2); Require(accepted.Accepted, accepted.Rejection);
-                await entered.Task.WaitAsync(Deadline);
+                await entered.Task.WaitAsync(s_deadline);
                 Require(authority.ObserveUnreserved(f.Destination, f.Files).Bytes == 4_000_000_000 - 6 * target.AllocationUnit,
                     "Accepted unfinished-tail work must charge the entire copy/concat plus output envelope, before any copying.");
                 Require(f.Files.Copies == 0 && f.Source.ExportCount == 0, "Tail waiting must not copy or export incomplete input.");
@@ -711,21 +778,31 @@ internal static class ReplayOwnershipChecks
             f.Files.CapacityObservation = _ =>
             {
                 long sample = Volatile.Read(ref free);
-                if (sample == coveredFree && Interlocked.Increment(ref coveredQueries) >= 2) coveredSamples.TrySetResult();
-                if (sample == promise - 1) Interlocked.Increment(ref pressureQueries);
+                if (sample == coveredFree && Interlocked.Increment(ref coveredQueries) >= 2)
+                {
+                    coveredSamples.TrySetResult();
+                }
+                if (sample == promise - 1)
+                {
+                    Interlocked.Increment(ref pressureQueries);
+                }
                 return target with { AvailableBytes = sample };
             };
-            f.Cache.StorageObservedForChecks = trace => { if (trace.Scope == "Callback") Interlocked.Increment(ref callbacks); };
+            f.Cache.StorageObservedForChecks = trace => { if (trace.Scope == "Callback")
+            {
+                Interlocked.Increment(ref callbacks);
+            }
+            };
             f.Source.OutputEstimate = s => new(ReplayOutputEvidenceKind.CalibratedEstimate, "controlled-pressure", s.Identity,
                 s.ExporterIdentity, target.Volume, target.AllocationUnit, promise, false, null);
             bool published = false; f.Files.Published = () => published = true;
             f.Source.ExportRelease = Signal();
-            var accepted = f.Save(1); await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var accepted = f.Save(1); await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             // Capture's acquisition floor is distinct from accepted-work cover.
             // Two queries prove the single pending observer consumed the first
             // below-floor sample and continued polling while export remained held.
             Volatile.Write(ref free, coveredFree);
-            await coveredSamples.Task.WaitAsync(Deadline);
+            await coveredSamples.Task.WaitAsync(s_deadline);
             Require(!accepted.Completion.IsCompleted && Volatile.Read(ref callbacks) >= 2,
                 "Covered stopped-capture export must remain active and guarded below the acquisition floor.");
             Volatile.Write(ref free, promise - 1);
@@ -750,7 +827,7 @@ internal static class ReplayOwnershipChecks
                 s.ExporterIdentity, target.Volume, target.AllocationUnit, 2 * target.AllocationUnit, false, null);
             bool published = false; f.Files.Published = () => published = true;
             f.Source.ExportRelease = Signal();
-            var accepted = f.Save(1); await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var accepted = f.Save(1); await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             // Still covers the complete accepted promise, but final allocation
             // validation must preserve the configured minimum-unreserved floor.
             Volatile.Write(ref free, ReplayStorageSafety.MinimumBytes - 1);
@@ -786,7 +863,7 @@ internal static class ReplayOwnershipChecks
                 : new(ReplayOutputEvidenceKind.CalibratedEstimate, "controlled-withdrawal", s.Identity,
                     s.ExporterIdentity, target.Volume, target.AllocationUnit, 2 * target.AllocationUnit, false, null);
             f.Source.ExportRelease = Signal();
-            var accepted = f.Save(1); await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var accepted = f.Save(1); await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             Volatile.Write(ref withdrawn, true);
             var result = await Finish(accepted);
             Require(!result.Succeeded && result.Error.Contains("calibration changed") && File.Exists(f.Source.Chunk(0))
@@ -809,7 +886,11 @@ internal static class ReplayOwnershipChecks
                 observations++;
             }
             f.Files.Published = ObserveOtherProfile;
-            f.Files.DeletedDirectory = p => { if (Path.GetFileName(p).StartsWith("save-")) ObserveOtherProfile(); };
+            f.Files.DeletedDirectory = p => { if (Path.GetFileName(p).StartsWith("save-"))
+            {
+                ObserveOtherProfile();
+            }
+            };
             var saved = await Finish(f.Save());
             Require(saved.Succeeded && observations == 2 && string.IsNullOrEmpty(f.Cache.Status.StorageError),
                 "Publication and snapshot cleanup must not leave durable claims naming disappeared paths.");
@@ -893,7 +974,10 @@ internal static class ReplayOwnershipChecks
             {
                 Require(trace.Error == null && trace.CompletedQpc >= trace.StartedQpc && trace.Phases.All(s => s.StartedQpc >= trace.StartedQpc
                     && s.CompletedQpc >= s.StartedQpc && s.CompletedQpc <= trace.CompletedQpc), "Invalid trace clock/error.");
-                if (trace.ParentOrdinal != 0) Require(traces.Any(t => t.Ordinal == trace.ParentOrdinal), "Missing trace parent.");
+                if (trace.ParentOrdinal != 0)
+                {
+                    Require(traces.Any(t => t.Ordinal == trace.ParentOrdinal), "Missing trace parent.");
+                }
             }
             f.Cache.StorageObservedForChecks = null;
         });
@@ -906,7 +990,10 @@ internal static class ReplayOwnershipChecks
             var traces = new List<ReplayStorageTrace>();
             f.Cache.StorageObservedForChecks = trace => {
                 traces.Add(trace);
-                if (trace.Error != null) throw new IOException("diagnostic observer sentinel");
+                if (trace.Error != null)
+                {
+                    throw new IOException("diagnostic observer sentinel");
+                }
             };
             f.Source.OutputWritten = _ => f.Files.CapacityObservation = _ => throw new IOException("primary storage sentinel");
             try
@@ -920,6 +1007,7 @@ internal static class ReplayOwnershipChecks
             finally { f.Files.CapacityObservation = null; f.Cache.StorageObservedForChecks = null; }
         });
         foreach (bool duringValidation in new[] { false, true })
+        {
             await Check("output-storage-forced-check-detects-fast-" + (duringValidation ? "validation" : "export") + "-demand-change", async path =>
             {
                 using var f = new Fixture(path);
@@ -927,8 +1015,14 @@ internal static class ReplayOwnershipChecks
                 f.Source.OutputEstimate = s => new(ReplayOutputEvidenceKind.CalibratedEstimate, changed ? "controlled-new" : "controlled-original",
                     s.Identity, s.ExporterIdentity, capacity.Volume, capacity.AllocationUnit,
                     ReplayReferenceModel.Round(16384, capacity.AllocationUnit), false, null);
-                if (duringValidation) f.Source.ValidationAction = () => changed = true;
-                else f.Source.OutputWritten = _ => changed = true;
+                if (duringValidation)
+                {
+                    f.Source.ValidationAction = () => changed = true;
+                }
+                else
+                {
+                    f.Source.OutputWritten = _ => changed = true;
+                }
                 var saved = await Finish(f.Save());
                 Require(!saved.Succeeded && saved.Error.Contains("calibration", StringComparison.OrdinalIgnoreCase)
                     && !Directory.GetFiles(f.Destination, "Replay-*.mp4").Any(file => !file.EndsWith(".partial.mp4", StringComparison.Ordinal)),
@@ -936,6 +1030,7 @@ internal static class ReplayOwnershipChecks
                 Require(Directory.GetDirectories(f.Source.ReplayInfo.Directory, "save-*").Length == 1,
                     "Forced storage-evidence rejection must retain its protected snapshot.");
             });
+        }
         await Check("output-reservation-actual-volume-tracer", async path =>
         {
             using var f = new Fixture(path);
@@ -949,7 +1044,10 @@ internal static class ReplayOwnershipChecks
                 p, Path.GetFileName(p).StartsWith("chunk-") ? 1024 : p.EndsWith(".ts") || p.EndsWith("concat.txt") ? 4096 : 0,
                 new FileInfo(p).Length, Path.GetFileName(p).StartsWith("chunk-") ? 1024 : 4096);
             var rejected = f.Save(1);
-            if (rejected.Accepted) await Finish(rejected);
+            if (rejected.Accepted)
+            {
+                await Finish(rejected);
+            }
             Require(!rejected.Accepted && rejected.Rejection.Contains("output", StringComparison.OrdinalIgnoreCase)
                 && f.Files.Copies == 0 && f.Source.ExportCount == 0,
                 "One byte short on output volume B must reject before copies/export despite spare cache volume A.");
@@ -969,7 +1067,10 @@ internal static class ReplayOwnershipChecks
                 Path.GetFileName(p).StartsWith("chunk-") || p.EndsWith(".ts") || p.EndsWith("concat.txt") || p.EndsWith(".partial.mp4") ? 4096 : 0,
                 new FileInfo(p).Length, 4096);
             var rejected = f.Save(1);
-            if (rejected.Accepted) await Finish(rejected);
+            if (rejected.Accepted)
+            {
+                await Finish(rejected);
+            }
             Require(!rejected.Accepted, "Shared-volume 8192 input/concat plus 4096 output must reject 12287 free bytes.");
             free = 12288;
             f.Files.BeforeCopy = (_, _) => free = 8192;
@@ -1011,7 +1112,10 @@ internal static class ReplayOwnershipChecks
             f.Source.OutputEstimate = s => new(ReplayOutputEvidenceKind.CalibratedEstimate, "fixture-only-r1", "stale-selection",
                 s.ExporterIdentity, "not-consulted", 4096, 4096, false, null);
             var stale = f.Save();
-            if (stale.Accepted) await Finish(stale);
+            if (stale.Accepted)
+            {
+                await Finish(stale);
+            }
             Require(!stale.Accepted && stale.Rejection.Contains("stale") && f.Source.ExportCount == 0, "Stale selection evidence must fail before export.");
             f.Source.OutputEstimate = null;
             Require((await Finish(f.Save())).Succeeded && f.Cache.Status.OutputDemand.Kind == ReplayOutputEvidenceKind.Unmeasured,
@@ -1044,7 +1148,10 @@ internal static class ReplayOwnershipChecks
                 ? new("source-volume", p, 1024, 1000, 1024)
                 : new("target-volume", p, p.EndsWith(".ts") || p.EndsWith("concat.txt") ? 4096 : 0, new FileInfo(p).Length, 4096);
             var rejected = f.Save(1);
-            if (rejected.Accepted) await Finish(rejected);
+            if (rejected.Accepted)
+            {
+                await Finish(rejected);
+            }
             Require(!rejected.Accepted && rejected.Rejection.Contains("capacity", StringComparison.OrdinalIgnoreCase)
                 && f.Files.Copies == 0 && f.Source.ExportCount == 0 && !Directory.GetDirectories(f.Source.ReplayInfo.Directory, "save-*").Any(),
                 "One 1000-byte input and concat need 8192 target bytes; 8191 must reject before responsibility or writes.");
@@ -1097,8 +1204,11 @@ internal static class ReplayOwnershipChecks
                 var result = await Finish(f.Save(1));
                 Require(result.Succeeded == enough && f.Files.Copies == 1 && f.Source.ExportCount == (enough ? 1 : 0),
                     "Remaining600 + exact concat55 must fit655, reject654, without crediting materialization against pre-write free.");
-                if (enough) Require(Encoding.UTF8.GetByteCount(string.Join(Environment.NewLine, f.Source.Concat) + Environment.NewLine) == 55,
+                if (enough)
+                {
+                    Require(Encoding.UTF8.GetByteCount(string.Join(Environment.NewLine, f.Source.Concat) + Environment.NewLine) == 55,
                     "The Windows one-input concat including its explicit inpoint must be55 bytes.");
+                }
             }
         });
 
@@ -1222,12 +1332,12 @@ internal static class ReplayOwnershipChecks
             var entered = Signal(); var release = Signal();
             f.Files.CapacityObservation = _ => new("volume-V", 4096, available);
             f.Files.Observation = p => new("volume-V", p, p.EndsWith(".ts") ? 4096 : 0, p.EndsWith(".ts") ? 1000 : 0, 4096);
-            f.Files.BeforeCopy = (_, _) => { entered.TrySetResult(); release.Task.WaitAsync(Deadline).GetAwaiter().GetResult(); };
+            f.Files.BeforeCopy = (_, _) => { entered.TrySetResult(); release.Task.WaitAsync(s_deadline).GetAwaiter().GetResult(); };
             var accepted = f.Save(1);
             Task retirement = null;
             try
             {
-                await entered.Task.WaitAsync(Deadline);
+                await entered.Task.WaitAsync(s_deadline);
                 string otherDestination = Path.Combine(path, "different-destination");
                 var replacement = new Source(Path.Combine(path, "buffer", "session-replacement")); replacement.Segments(0, 3);
                 var id = f.Cache.RegisterSession(replacement);
@@ -1238,7 +1348,10 @@ internal static class ReplayOwnershipChecks
             }
             finally { release.TrySetResult(); }
             var saved = await Finish(accepted);
-            if (retirement != null) await retirement.WaitAsync(Deadline);
+            if (retirement != null)
+            {
+                await retirement.WaitAsync(s_deadline);
+            }
             Require(saved.Succeeded && Path.GetDirectoryName(saved.File) == f.Destination && f.Source.Disposed
                 && f.Source.Concat[1] == "duration 1.000000" && !f.Cache.IsSaving,
                 "Concurrent/retired save lost its original destination, cutoff or completion lifetime.");
@@ -1312,11 +1425,11 @@ internal static class ReplayOwnershipChecks
             f.Files.CapacityObservation = _ => new("volume-C", 1, long.MaxValue);
             var entered = Signal(); var release = Signal();
             f.Files.Observation = p => new("volume-C", p, p == f.Source.Chunk(0) ? 30_000_000 : 0, p == f.Source.Chunk(0) ? 30_000_000 : 0, 1);
-            f.Files.BeforeCopy = (_, _) => { entered.TrySetResult(); release.Task.WaitAsync(Deadline).GetAwaiter().GetResult(); };
+            f.Files.BeforeCopy = (_, _) => { entered.TrySetResult(); release.Task.WaitAsync(s_deadline).GetAwaiter().GetResult(); };
             var accepted = f.Save();
             try
             {
-                await entered.Task.WaitAsync(Deadline);
+                await entered.Task.WaitAsync(s_deadline);
                 bool rejected = false; try { f.Cache.ValidateBudget(50_000_000); } catch (IOException) { rejected = true; }
                 Require(rejected && f.Cache.Status.Saving, "Pending copy demand was ignored or an accepted save was displaced.");
             }
@@ -1371,7 +1484,7 @@ internal static class ReplayOwnershipChecks
             f.Files.Observation = p => new("volume-C", p, p.EndsWith(".ts") ? 1000 : 0, p.EndsWith(".ts") ? 1000 : 0, 1);
             f.Source.ExportRelease = Signal();
             var accepted = f.Save(); Require(accepted.Accepted, accepted.Rejection);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             Require(f.Cache.Status.CacheBytes == 6000, "E02: three originals plus three copied snapshot extents must count as 6,000 bytes.");
             var retirement = f.Cache.RetireSessionAsync(f.Id);
             var next = new Source(Path.Combine(path, "buffer", "session-new")); next.Segments(0, 3);
@@ -1383,7 +1496,7 @@ internal static class ReplayOwnershipChecks
             f.Files.FailCleanup = true;
             f.Source.ExportRelease.SetResult();
             Require((await Finish(accepted)).Succeeded, "T02: cleanup failure reversed final publication success.");
-            await retirement.WaitAsync(Deadline);
+            await retirement.WaitAsync(s_deadline);
             Require(f.Cache.Status.CacheBytes == 9000, "E05: failed cleanup fabricated free cache capacity.");
             Require(!f.Cache.TrySave(id, next.Trigger(3), f.Destination).Accepted, "Failed-cleanup extents were omitted from subsequent admission.");
         });
@@ -1435,7 +1548,10 @@ internal static class ReplayOwnershipChecks
             f.Files.Observation = p => new("volume-C", p, p.EndsWith(".ts") ? 1000 : 0, p.EndsWith(".ts") ? 1000 : 0, 1);
             f.Files.BeforeCopy = (_, copy) =>
             {
-                if (f.Files.Copies != 1) return;
+                if (f.Files.Copies != 1)
+                {
+                    return;
+                }
                 File.WriteAllText(copy, "modeled partial copy");
                 try { f.Cache.Maintain(f.Id); }
                 finally { File.Delete(copy); }
@@ -1454,40 +1570,53 @@ internal static class ReplayOwnershipChecks
             int armed = 0, entered = 0, observing = 0, deletedDuringObservation = 0;
             f.Source.ExportRelease = Signal();
             f.Files.Published = () => published.TrySetResult();
-            f.Files.DeletedFile = p => { if (p.EndsWith(".partial.mp4")) cleanupRequested.TrySetResult(); };
+            f.Files.DeletedFile = p => { if (p.EndsWith(".partial.mp4"))
+            {
+                cleanupRequested.TrySetResult();
+            }
+            };
             f.Files.DeletedDirectory = p =>
             {
-                if (!Path.GetFileName(p).StartsWith("save-")) return;
-                if (Volatile.Read(ref observing) != 0) Volatile.Write(ref deletedDuringObservation, 1);
+                if (!Path.GetFileName(p).StartsWith("save-"))
+                {
+                    return;
+                }
+                if (Volatile.Read(ref observing) != 0)
+                {
+                    Volatile.Write(ref deletedDuringObservation, 1);
+                }
                 deleted.Set();
             };
             f.Files.Observation = p =>
             {
-                if (Volatile.Read(ref armed) == 0 || Path.GetFileName(p) != "000000.ts" || !Path.GetFileName(Path.GetDirectoryName(p)).StartsWith("save-") || Interlocked.Exchange(ref entered, 1) != 0) return null;
+                if (Volatile.Read(ref armed) == 0 || Path.GetFileName(p) != "000000.ts" || !Path.GetFileName(Path.GetDirectoryName(p)).StartsWith("save-") || Interlocked.Exchange(ref entered, 1) != 0)
+                {
+                    return null;
+                }
                 long bytes = new FileInfo(p).Length;
                 Volatile.Write(ref observing, 1);
                 observed.Set();
-                try { Require(resume.Wait(Deadline), "Inventory observation was not released."); }
+                try { Require(resume.Wait(s_deadline), "Inventory observation was not released."); }
                 finally { Volatile.Write(ref observing, 0); }
                 return new("controlled-volume", p, bytes, bytes, 1);
             };
             var save = f.Save();
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             Volatile.Write(ref armed, 1);
             Exception maintenanceError = null;
             var maintenance = Task.Run(() => { try { f.Cache.Maintain(f.Id); } catch (Exception ex) { maintenanceError = ex; } });
             try
             {
-                Require(observed.Wait(Deadline), "Inventory did not reach the protected snapshot.");
+                Require(observed.Wait(s_deadline), "Inventory did not reach the protected snapshot.");
                 f.Source.ExportRelease.SetResult();
-                await published.Task.WaitAsync(Deadline);
-                await cleanupRequested.Task.WaitAsync(Deadline);
+                await published.Task.WaitAsync(s_deadline);
+                await cleanupRequested.Task.WaitAsync(s_deadline);
                 // Allow the old ungated deletion to finish, or the corrected
                 // deletion to defer. Never require cleanup while inventory owns it.
                 deleted.Wait(TimeSpan.FromSeconds(1));
             }
             finally { resume.Set(); }
-            await maintenance.WaitAsync(Deadline);
+            await maintenance.WaitAsync(s_deadline);
             var result = await Finish(save);
             Require(result.Succeeded && maintenanceError == null && deletedDuringObservation == 0 && deleted.IsSet && f.Cache.Status.StorageError == null,
                 "R01: snapshot deletion overlapped its held observation or broke continuing maintenance: " + maintenanceError);
@@ -1504,20 +1633,29 @@ internal static class ReplayOwnershipChecks
             Task retirement = null;
             f.Files.DeletedDirectory = p =>
             {
-                if (p != f.Source.ReplayInfo.Directory) return;
-                if (Volatile.Read(ref observing) != 0) Volatile.Write(ref deletedDuringObservation, 1);
+                if (p != f.Source.ReplayInfo.Directory)
+                {
+                    return;
+                }
+                if (Volatile.Read(ref observing) != 0)
+                {
+                    Volatile.Write(ref deletedDuringObservation, 1);
+                }
                 deleted.Set();
             };
             f.Files.Observation = p =>
             {
-                if (p != f.Source.Chunk(0) || Interlocked.Exchange(ref entered, 1) != 0) return null;
+                if (p != f.Source.Chunk(0) || Interlocked.Exchange(ref entered, 1) != 0)
+                {
+                    return null;
+                }
                 long bytes = new FileInfo(p).Length;
                 Volatile.Write(ref observing, 1);
                 // Reentrant public retirement starts the independent cleanup
                 // while this unrelated session owns a stable inventory scan.
                 retirement = f.Cache.RetireSessionAsync(f.Id);
                 observed.Set();
-                try { Require(resume.Wait(Deadline), "Retirement inventory observation was not released."); }
+                try { Require(resume.Wait(s_deadline), "Retirement inventory observation was not released."); }
                 finally { Volatile.Write(ref observing, 0); }
                 return new("controlled-volume", p, bytes, bytes, 1);
             };
@@ -1525,16 +1663,16 @@ internal static class ReplayOwnershipChecks
             var maintenance = Task.Run(() => { try { f.Cache.Maintain(nextId); } catch (Exception ex) { maintenanceError = ex; } });
             try
             {
-                Require(observed.Wait(Deadline), "Inventory did not reach the retiring session.");
+                Require(observed.Wait(s_deadline), "Inventory did not reach the retiring session.");
                 // Disposal must remain outside the inventory gate, even though
                 // directory removal must wait until the observation is released.
-                await f.Source.DisposeEntered.Task.WaitAsync(Deadline);
+                await f.Source.DisposeEntered.Task.WaitAsync(s_deadline);
                 deleted.Wait(TimeSpan.FromSeconds(1));
             }
             finally { resume.Set(); }
-            await maintenance.WaitAsync(Deadline);
+            await maintenance.WaitAsync(s_deadline);
             Require(retirement != null, "Retirement was not requested.");
-            await retirement.WaitAsync(Deadline);
+            await retirement.WaitAsync(s_deadline);
             Require(maintenanceError == null && deletedDuringObservation == 0 && deleted.IsSet && f.Source.Disposed
                 && f.Cache.GetStatus(nextId).BufferedSeconds > 0 && f.Cache.Status.StorageError == null,
                 "R02: retirement deletion overlapped its held observation or broke unrelated maintenance: " + maintenanceError);
@@ -1545,13 +1683,13 @@ internal static class ReplayOwnershipChecks
             using var f = new Fixture(path);
             f.Source.ExportRelease = Signal();
             var save = f.Save();
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             f.Cache.PreserveSession(f.Id);
             var retirement = f.Cache.RetireSessionAsync(f.Id);
             Require(!retirement.IsCompleted && !f.Source.Disposed, "A storage stop must leave accepted export ownership intact.");
             f.Source.ExportRelease.SetResult();
             var result = await Finish(save);
-            await retirement.WaitAsync(Deadline);
+            await retirement.WaitAsync(s_deadline);
             Require(result.Succeeded && File.Exists(result.File) && f.Source.Disposed,
                 "Accepted output must finish before source disposal during a storage stop.");
             Require(Directory.Exists(f.Source.ReplayInfo.Directory) && File.Exists(f.Source.Chunk(0)),
@@ -1565,21 +1703,21 @@ internal static class ReplayOwnershipChecks
             using var f = new Fixture(path);
             var copying = Signal(); var resume = Signal();
             f.Source.ExportRelease = Signal();
-            f.Files.BeforeCopy = (_, _) => { if (f.Files.Copies == 1) { copying.TrySetResult(); resume.Task.WaitAsync(Deadline).GetAwaiter().GetResult(); } };
+            f.Files.BeforeCopy = (_, _) => { if (f.Files.Copies == 1) { copying.TrySetResult(); resume.Task.WaitAsync(s_deadline).GetAwaiter().GetResult(); } };
             var save = f.Save();
             try
             {
-                await copying.Task.WaitAsync(Deadline);
+                await copying.Task.WaitAsync(s_deadline);
                 f.Source.Segments(100, 3); f.Cache.Maintain(f.Id);
                 Require(Enumerable.Range(0, 3).All(i => File.Exists(f.Source.Chunk(i))), "Pruning removed pinned originals during copy.");
-                resume.SetResult(); await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+                resume.SetResult(); await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
                 f.Cache.Maintain(f.Id);
                 Require(Enumerable.Range(0, 3).All(i => !File.Exists(f.Source.Chunk(i))), "Original pins leaked after snapshot creation.");
                 var retirement = f.Cache.RetireSessionAsync(f.Id);
-                await f.Source.StopEntered.Task.WaitAsync(Deadline);
+                await f.Source.StopEntered.Task.WaitAsync(s_deadline);
                 Require(!retirement.IsCompleted && !f.Source.Disposed && Directory.Exists(f.Source.ReplayInfo.Directory), "Retirement did not wait for export.");
                 Require(!f.Save().Accepted, "Retiring session accepted another save.");
-                f.Source.ExportRelease.SetResult(); var result = await Finish(save); await retirement.WaitAsync(Deadline);
+                f.Source.ExportRelease.SetResult(); var result = await Finish(save); await retirement.WaitAsync(s_deadline);
                 Require(result.Succeeded && File.Exists(result.File), "Protected export failed.");
                 Require(f.Source.Contents == "picture-0|picture-1|picture-2", "Export lost its original snapshot.");
                 Require(f.Source.Disposed && !Directory.Exists(f.Source.ReplayInfo.Directory), "Retirement did not reclaim the session.");
@@ -1590,7 +1728,11 @@ internal static class ReplayOwnershipChecks
         await Check("copy-failure-recovery", async path =>
         {
             using var f = new Fixture(path);
-            f.Files.BeforeCopy = (_, _) => { if (f.Files.Copies == 2) throw new IOException("controlled second copy failure"); };
+            f.Files.BeforeCopy = (_, _) => { if (f.Files.Copies == 2)
+            {
+                throw new IOException("controlled second copy failure");
+            }
+            };
             var result = await Finish(f.Save());
             Require(!result.Succeeded && f.Source.ExportCount == 0 && !f.Cache.Status.Saving, "Copy failure left a save active or started export.");
             Require(!Directory.GetDirectories(f.Source.ReplayInfo.Directory, "save-*").Any(), "Failed snapshot was not cleaned.");
@@ -1601,16 +1743,29 @@ internal static class ReplayOwnershipChecks
         });
 
         foreach (string failure in new[] { "start", "timeout", "exit", "missing", "short", "publish" })
+        {
             await Check("export-failure-" + failure, async path =>
             {
                 using var f = new Fixture(path);
                 f.Source.ExportAction = () =>
                 {
                     File.WriteAllBytes(f.Source.Arguments[^1], new byte[2048]);
-                    if (failure == "start") throw new IOException("controlled start failure");
-                    if (failure == "timeout") throw new TimeoutException("controlled export timeout");
-                    if (failure == "exit") throw new IOException("controlled nonzero exit");
-                    if (failure == "missing") File.Delete(f.Source.Arguments[^1]);
+                    if (failure == "start")
+                    {
+                        throw new IOException("controlled start failure");
+                    }
+                    if (failure == "timeout")
+                    {
+                        throw new TimeoutException("controlled export timeout");
+                    }
+                    if (failure == "exit")
+                    {
+                        throw new IOException("controlled nonzero exit");
+                    }
+                    if (failure == "missing")
+                    {
+                        File.Delete(f.Source.Arguments[^1]);
+                    }
                 };
                 f.Source.MissingOutput = failure == "missing"; f.Source.OutputBytes = failure == "short" ? 10 : 2048;
                 f.Files.FailPublish = failure == "publish";
@@ -1621,6 +1776,7 @@ internal static class ReplayOwnershipChecks
                 f.Source.ExportAction = null; f.Source.MissingOutput = false; f.Source.OutputBytes = 2048; f.Files.FailPublish = false;
                 Require((await Finish(f.Save())).Succeeded, "Failure prevented a new save.");
             });
+        }
 
         await Check("cleanup-separate-from-result", async path =>
         {
@@ -1643,8 +1799,8 @@ internal static class ReplayOwnershipChecks
             var save = f.Save(3.5);
             try
             {
-                await waiting.Task.WaitAsync(Deadline);
-                await f.Cache.StopAcquisitionAsync(f.Id).WaitAsync(Deadline);
+                await waiting.Task.WaitAsync(s_deadline);
+                await f.Cache.StopAcquisitionAsync(f.Id).WaitAsync(s_deadline);
                 resume.SetResult(); var result = await Finish(save);
                 Require(!result.Succeeded && !f.Source.Disposed && f.Source.ExportCount == 0
                     && result.Error.Contains("requested", StringComparison.OrdinalIgnoreCase)
@@ -1665,15 +1821,15 @@ internal static class ReplayOwnershipChecks
             f.Source.Segments(0, 2); var save = f.Save(4);
             try
             {
-                await waiting.Task.WaitAsync(Deadline);
+                await waiting.Task.WaitAsync(s_deadline);
                 f.Source.Segments(0, 4); // Close the entire accepted endpoint before retirement.
                 var retirement = f.Cache.RetireSessionAsync(f.Id);
-                await f.Source.StopEntered.Task.WaitAsync(Deadline);
+                await f.Source.StopEntered.Task.WaitAsync(s_deadline);
                 Require(!f.Source.Disposed && !retirement.IsCompleted, "Retirement removed waiting save inputs.");
                 resume.SetResult(); Require((await Finish(save)).Succeeded, "Accepted waiting save did not finish.");
                 int trim = Array.IndexOf(f.Source.Arguments, "-vf");
                 Require(f.Source.Arguments[trim + 1].Contains("trim=start=0:end=4,"), "Retirement shortened the accepted request.");
-                await retirement.WaitAsync(Deadline);
+                await retirement.WaitAsync(s_deadline);
             }
             finally { resume.TrySetResult(); }
         });
@@ -1685,7 +1841,7 @@ internal static class ReplayOwnershipChecks
             var save = f.Save(4);
             try
             {
-                await waiting.Task.WaitAsync(Deadline);
+                await waiting.Task.WaitAsync(s_deadline);
                 // The current GOP closes while the save task remains suspended.
                 f.Source.Segments(0, 4); f.Cache.Maintain(f.Id);
                 // Manifest rotation must not erase metadata for the reserved inputs.
@@ -1701,15 +1857,15 @@ internal static class ReplayOwnershipChecks
         {
             using var f = new Fixture(path);
             var copying = Signal(); var resume = Signal();
-            f.Files.BeforeCopy = (_, _) => { copying.TrySetResult(); resume.Task.WaitAsync(Deadline).GetAwaiter().GetResult(); };
+            f.Files.BeforeCopy = (_, _) => { copying.TrySetResult(); resume.Task.WaitAsync(s_deadline).GetAwaiter().GetResult(); };
             var save = f.Save();
             try
             {
-                await copying.Task.WaitAsync(Deadline); var retirement = f.Cache.RetireSessionAsync(f.Id);
-                await f.Source.StopEntered.Task.WaitAsync(Deadline);
+                await copying.Task.WaitAsync(s_deadline); var retirement = f.Cache.RetireSessionAsync(f.Id);
+                await f.Source.StopEntered.Task.WaitAsync(s_deadline);
                 Require(!retirement.IsCompleted && !f.Source.Disposed, "Retirement removed copy inputs.");
                 resume.SetResult(); Require((await Finish(save)).Succeeded, "Accepted copying save did not finish.");
-                await retirement.WaitAsync(Deadline);
+                await retirement.WaitAsync(s_deadline);
             }
             finally { resume.TrySetResult(); }
         });
@@ -1717,18 +1873,18 @@ internal static class ReplayOwnershipChecks
         await Check("busy-new-session-and-close", async path =>
         {
             using var f = new Fixture(path); f.Source.ExportRelease = Signal();
-            var save = f.Save(); await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var save = f.Save(); await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var replacement = new Source(Path.Combine(path, "buffer", "session-replacement"), age: 0); replacement.Segments(0, 3);
             var next = f.Cache.RegisterSession(replacement);
             Require(f.Cache.ReadSnapshot(next, false) is { Saving: true, HasCapacity: false, EligibleSeconds: 3 },
                 "An active export without reservation support advertised a waiting slot.");
             Require(f.Cache.TrySave(next, replacement.Trigger(3), f.Destination).Rejection.Contains("already"), "Busy exclusion did not span sessions.");
             var close = f.Cache.CloseAsync();
-            await f.Source.StopEntered.Task.WaitAsync(Deadline);
+            await f.Source.StopEntered.Task.WaitAsync(s_deadline);
             Require(!close.IsCompleted && !f.Source.Disposed, "Close abandoned an accepted save.");
             Require(!f.Save().Accepted, "Close accepted another save.");
             f.Source.ExportRelease.SetResult(); Require((await Finish(save)).Succeeded, "Close interrupted save.");
-            await close.WaitAsync(Deadline); Require(replacement.Disposed && f.Source.Disposed, "Close leaked source resources.");
+            await close.WaitAsync(s_deadline); Require(replacement.Disposed && f.Source.Disposed, "Close leaked source resources.");
         });
 
         await Check("admission-versus-retirement", async path =>
@@ -1739,9 +1895,12 @@ internal static class ReplayOwnershipChecks
                 var go = Signal();
                 var saving = Task.Run(async () => { await go.Task; return f.Save(); });
                 var retiring = Task.Run(async () => { await go.Task; await f.Cache.RetireSessionAsync(f.Id); });
-                go.SetResult(); var submission = await saving.WaitAsync(Deadline);
-                if (submission.Accepted) Require((await Finish(submission)).Succeeded, "Accepted save lost the admission race.");
-                await retiring.WaitAsync(Deadline);
+                go.SetResult(); var submission = await saving.WaitAsync(s_deadline);
+                if (submission.Accepted)
+                {
+                    Require((await Finish(submission)).Succeeded, "Accepted save lost the admission race.");
+                }
+                await retiring.WaitAsync(s_deadline);
                 Require(f.Source.Disposed && !f.Cache.Status.Saving, "Admission race leaked ownership.");
             }
         });
@@ -1962,11 +2121,11 @@ internal static class ReplayOwnershipChecks
             var stop = f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
             try
             {
-                await f.Source.StopEntered.Task.WaitAsync(Deadline);
+                await f.Source.StopEntered.Task.WaitAsync(s_deadline);
                 Require(!f.Save(5).Accepted && f.Cache.GetStatus(f.Id).BufferedSeconds == 0, "A draining source appeared savable.");
             }
             finally { f.Source.StopRelease.TrySetResult(); }
-            await stop.WaitAsync(Deadline);
+            await stop.WaitAsync(s_deadline);
             Require(!f.Save(5).Accepted && f.Cache.GetStatus(f.Id).BufferedSeconds == 0,
                 "Process exit alone reopened Save before storage closure.");
             f.Cache.ConfirmStoppedHistory(f.Id);
@@ -2034,7 +2193,7 @@ internal static class ReplayOwnershipChecks
             var save = f.Save(3.125);
             try
             {
-                await waiting.Task.WaitAsync(Deadline);
+                await waiting.Task.WaitAsync(s_deadline);
                 await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
                 f.Cache.ConfirmStoppedHistory(f.Id);
                 resume.SetResult();
@@ -2090,7 +2249,7 @@ internal static class ReplayOwnershipChecks
         {
             using var f = new Fixture(path);
             f.Source.Segments(0, 3, ["fullscreen-game", "browser", "files"]);
-            f.Source.ExportRelease = Signal(); var save = f.Save(); await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            f.Source.ExportRelease = Signal(); var save = f.Save(); await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             f.Source.Segments(0, 4, ["fullscreen-game", "browser", "files", "after-trigger"]);
             f.Source.ExportRelease.SetResult(); var result = await Finish(save);
             Require(result.Succeeded && Path.GetDirectoryName(result.File) == f.Destination, "Save destination changed.");
@@ -2098,6 +2257,7 @@ internal static class ReplayOwnershipChecks
         });
 
         foreach (string codec in new[] { "h264_nvenc", "hevc_nvenc", "av1_nvenc" })
+        {
             await Check("manifest-and-export-" + codec, async path =>
             {
                 using var f = new Fixture(path, codec, audio: true);
@@ -2113,6 +2273,7 @@ internal static class ReplayOwnershipChecks
                 Require(f.Source.Arguments.Contains(codec) && f.Source.Arguments.Contains("passthrough") && !f.Source.Arguments.Contains("copy"), "Precise export must encode actual trimmed frames without CFR padding.");
                 Require(!Directory.GetFiles(f.Destination, "*.partial.mp4").Any(), "Successful save left a partial output.");
             });
+        }
 
         await Check("hard-links-and-fallback", async path =>
         {
@@ -2173,7 +2334,7 @@ internal static class ReplayOwnershipChecks
             finish += (_, success) => { Require(success, "Observer saw an incorrect result."); finished++; };
             var save = f.Save();
             var observed = new ReplaySaveNotifications().Observe(save.Completion, start, finish);
-            var result = await Finish(save); await observed.WaitAsync(Deadline);
+            var result = await Finish(save); await observed.WaitAsync(s_deadline);
             Require(result.Succeeded && started == 1 && finished == 1 && !f.Cache.Status.Saving, "Observer error altered save completion.");
             Require((await Finish(f.Save())).Succeeded, "Observer failure stranded admission.");
         });
@@ -2191,7 +2352,7 @@ internal static class ReplayOwnershipChecks
         {
             using var f = new Fixture(path, age: 2);
             f.Source.Segments(0, 10);
-            using var deadline = new CancellationTokenSource(Deadline);
+            using var deadline = new CancellationTokenSource(s_deadline);
             var request = new WorkerRequest { Command = "save" };
             long previous = 0;
             for (int i = 0; i < 2; i++)
@@ -2249,7 +2410,10 @@ internal static class ReplayOwnershipChecks
             owner.PostAcceptedOutcome(() => events.Add(WorkerEvent.Saved(published.File, published.Succeeded, published.Request)));
             owner.NextGeneration();
             owner.PostAcceptedOutcome(() => events.Add(WorkerEvent.Saved(failed.Error, failed.Succeeded, failed.Request)));
-            while (queue.TryDequeue(out var callback)) callback();
+            while (queue.TryDequeue(out var callback))
+            {
+                callback();
+            }
             using var wire = new MemoryStream();
             await WorkerProtocol.WriteAsync(wire, WorkerReply.FromAdmission(second,
                 new WorkerStatus { Events = events.ToArray() }), CancellationToken.None);
@@ -2312,12 +2476,15 @@ internal static class ReplayOwnershipChecks
             f.Source.ExportRelease = Signal();
             var first = f.Save(1);
             Require(first.Accepted, first.Rejection);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var contents = new List<string>();
             f.Source.ExportAction = () =>
             {
                 contents.Add(f.Source.Contents);
-                if (contents.Count == 1) throw new IOException("controlled predecessor failure");
+                if (contents.Count == 1)
+                {
+                    throw new IOException("controlled predecessor failure");
+                }
             };
             var second = f.Save(2);
             var third = f.Save(3);
@@ -2332,12 +2499,12 @@ internal static class ReplayOwnershipChecks
             var retired = f.Cache.RetireSessionAsync(f.Id);
             Require(!retired.IsCompleted, "Retirement overtook accepted work.");
             f.Source.ExportRelease.SetResult();
-            var outcomes = await Task.WhenAll(first.Completion, second.Completion, third.Completion).WaitAsync(Deadline);
+            var outcomes = await Task.WhenAll(first.Completion, second.Completion, third.Completion).WaitAsync(s_deadline);
             Require(!outcomes[0].Succeeded && outcomes[1].Succeeded && outcomes[2].Succeeded,
                 string.Join(" / ", outcomes.Select(x => x.Error ?? "Saved")));
             Require(contents.SequenceEqual(new[] { "picture-0", "picture-0|picture-1", "picture-0|picture-1|picture-2" })
                 && outcomes.Skip(1).All(r => r.Timing.QueueMilliseconds > 0 && File.Exists(r.File)), "FIFO footage, timing or publication changed.");
-            await retired.WaitAsync(Deadline);
+            await retired.WaitAsync(s_deadline);
             using var closed = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(path, "authority", "replay-volume-reservations.json")));
             Require(closed.RootElement.GetProperty("Owners").GetArrayLength() == 0, "Completed requests leaked a reservation.");
         });
@@ -2352,7 +2519,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var first = f.Save(1);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             long activeGrowth = free - ledger.ObserveUnreserved(f.Destination, f.Files).Bytes;
             Require(f.Cache.ReadSnapshot(f.Id, false).HasCapacity, "A waiting slot should be available before storage changes.");
             // Two one-unit copies, one concat and the eight-unit output.
@@ -2373,7 +2540,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var first = f.Save(1);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var waiting = f.NewFootage(2);
             Require(waiting.Queued, waiting.Rejection);
             f.Source.Segments(80, 2);
@@ -2396,7 +2563,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var first = f.Save(1.5);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var skip = f.NewFootage(2);
             var next = f.NewFootage(3);
             Require(skip.Queued && next.Queued, "Could not queue the two new-footage requests.");
@@ -2420,7 +2587,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var first = f.Save(1);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var old = f.NewFootage(3);
             Require(old.Queued, old.Rejection);
             var retired = f.Cache.RetireSessionAsync(f.Id);
@@ -2441,8 +2608,8 @@ internal static class ReplayOwnershipChecks
                 && mixed.Requests.Select(r => r.SessionId).SequenceEqual([f.Id.Value, f.Id.Value, nextId.Value]),
                 "Replacement mixed old durations with new requests.");
             f.Source.ExportRelease.SetResult();
-            var results = await Task.WhenAll(first.Completion, old.Completion, fresh.Completion).WaitAsync(Deadline);
-            await retired.WaitAsync(Deadline);
+            var results = await Task.WhenAll(first.Completion, old.Completion, fresh.Completion).WaitAsync(s_deadline);
+            await retired.WaitAsync(s_deadline);
             Require(results.All(r => r.Succeeded) && results[1].Interval.Start == 1 && results[2].Interval.Start == 0
                 && Path.GetDirectoryName(results[1].File) == f.Destination && Path.GetDirectoryName(results[2].File) == folder
                 && replacement.Contents == "replacement-0|replacement-1", "Source replacement mixed checkpoints, destination or footage.");
@@ -2453,7 +2620,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var first = f.Save(1);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var second = f.NewFootage(3);
             Require(second.Queued, "Missing waiter during worker failure.");
             f.Source.ExportAction = () =>
@@ -2480,7 +2647,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var job = f.Save(2);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             f.Source.ValidationAction = () =>
             {
                 f.Files.FailCleanup = true;
@@ -2500,7 +2667,7 @@ internal static class ReplayOwnershipChecks
             Require(f.Cache.Cancel(Guid.Empty) != null && f.Cache.Cancel(Guid.NewGuid()) != null, "Unknown request canceled.");
             f.Source.ExportRelease = Signal();
             var job = f.Save(2);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var next = f.NewFootage(3);
             string response = "no callback";
             f.Files.BeforeRename = () =>
@@ -2520,7 +2687,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var job = f.Save(2);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             string response = null;
             f.Files.Published = () => response = f.Cache.Cancel(job.Request.RequestId);
             f.Source.ExportRelease.SetResult();
@@ -2534,7 +2701,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var first = f.Save(1);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var discarded = f.Save(2);
             var kept = f.NewFootage(3);
             Require(discarded.Queued && kept.Queued && f.Cache.Cancel(discarded.Request.RequestId) == null,
@@ -2568,7 +2735,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var job = f.Save(2);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             string cleanup = null, notification = null;
             f.Files.DeletedFile = _ => cleanup = f.Cache.Cancel(job.Request.RequestId);
             var notices = new ReplaySaveNotifications();
@@ -2581,7 +2748,7 @@ internal static class ReplayOwnershipChecks
             });
             f.Source.ExportRelease.SetResult();
             var saved = await Finish(job);
-            await delivered.WaitAsync(Deadline);
+            await delivered.WaitAsync(s_deadline);
             Require(cleanup != null && notification != null && seen == 1 && saved.Succeeded
                 && File.Exists(saved.File) && !f.NewFootage(2).Accepted, "Late cancellation or notification changed publication.");
         });
@@ -2593,7 +2760,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var first = f.Save(1);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var second = f.Save(3);
             Require(second.Queued, second.Rejection);
             f.Source.Segments(2, 1);
@@ -2614,13 +2781,16 @@ internal static class ReplayOwnershipChecks
             f.Files.RealHardLinks = true;
             f.Source.ExportRelease = Signal();
             var first = f.Save(2);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var next = f.Save(3);
             Require(next.Queued, next.Rejection);
             bool nativeRetired = false;
             f.Source.ExportAction = () =>
             {
-                if (nativeRetired) return;
+                if (nativeRetired)
+                {
+                    return;
+                }
                 string directory = f.Source.ReplayInfo.Directory, original = f.Source.Chunk(0);
                 using var native = new ReplayRootedFiles();
                 native.Root(directory);
@@ -2632,11 +2802,11 @@ internal static class ReplayOwnershipChecks
                 nativeRetired = !Directory.Exists(snapshot);
             };
             f.Source.ExportRelease.SetResult();
-            var results = await Task.WhenAll(first.Completion, next.Completion).WaitAsync(Deadline);
+            var results = await Task.WhenAll(first.Completion, next.Completion).WaitAsync(s_deadline);
             Require(nativeRetired && results.All(r => r.Succeeded && File.Exists(r.File)) && f.Files.Copies == 0 && f.Files.LinkAttempts >= 5
                 && !Directory.EnumerateDirectories(f.Source.ReplayInfo.Directory, "save-*").Any(),
                 $"Overlapping hard-link snapshots failed to retire: copies={f.Files.Copies}, links={f.Files.LinkAttempts}.");
-            await f.Cache.RetireSessionAsync(f.Id).WaitAsync(Deadline);
+            await f.Cache.RetireSessionAsync(f.Id).WaitAsync(s_deadline);
             Require(!Directory.Exists(f.Source.ReplayInfo.Directory) && results.All(r => File.Exists(r.File)),
                 "Session retirement lost a published output or retained a source unexpectedly.");
         });
@@ -2646,7 +2816,7 @@ internal static class ReplayOwnershipChecks
             f.EnableQueueDemand();
             f.Source.ExportRelease = Signal();
             var first = f.Save(1);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var second = f.Save(2);
             var third = f.NewFootage(3);
             Require(second.Queued && third.Queued, "Missing promotion candidates.");
@@ -2675,7 +2845,7 @@ internal static class ReplayOwnershipChecks
             Thread pollThread = null, cancelThread = null;
             async Task<T> AtPromotionAsync<T>(Action<Thread> register, Func<T> operation)
             {
-                await promoting.Task.WaitAsync(Deadline);
+                await promoting.Task.WaitAsync(s_deadline);
                 register(Thread.CurrentThread);
                 return operation();
             }
@@ -2694,13 +2864,13 @@ internal static class ReplayOwnershipChecks
                     static bool Waiting(Thread thread) =>
                         thread != null && (thread.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0;
                     overlapped = SpinWait.SpinUntil(() => poll.IsCompleted || cancel.IsCompleted ||
-                        Waiting(Volatile.Read(ref pollThread)) && Waiting(Volatile.Read(ref cancelThread)), Deadline)
+                        Waiting(Volatile.Read(ref pollThread)) && Waiting(Volatile.Read(ref cancelThread)), s_deadline)
                         && !poll.IsCompleted && !cancel.IsCompleted;
                 }
                 return estimate(selection);
             };
             releaseFirst.SetResult();
-            await Task.WhenAll(first.Completion, poll, cancel).WaitAsync(Deadline + Deadline);
+            await Task.WhenAll(first.Completion, poll, cancel).WaitAsync(s_deadline + s_deadline);
             Require((await first.Completion).Succeeded, "First request never published.");
             Require(overlapped && await cancel == null, "Promotion lost the concurrent cancellation.");
             var (polled, diagnostics) = await poll;
@@ -2739,18 +2909,18 @@ internal static class ReplayOwnershipChecks
                 {
                     contended = true;
                     writer = Task.Run(() => peer.Update(Guid.NewGuid().ToString("N"), [], f.Files));
-                    acquired.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
+                    acquired.Task.WaitAsync(s_deadline).GetAwaiter().GetResult();
                 }
                 return estimate(selection);
             };
             f.Source.ExportRelease = Signal();
             var first = f.Save(1);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var second = f.Save(2);
             Require(second.Queued, second.Rejection);
             f.Source.ExportRelease.SetResult();
-            var results = await Task.WhenAll(first.Completion, second.Completion).WaitAsync(Deadline);
-            await writer.WaitAsync(Deadline);
+            var results = await Task.WhenAll(first.Completion, second.Completion).WaitAsync(s_deadline);
+            await writer.WaitAsync(s_deadline);
             Require(contended && results.All(r => r.Succeeded), results.Last().Error ?? "Promotion did not exercise lock contention.");
         });
         await Check("fifo-promotion-failure-retains-session", async path =>
@@ -2762,14 +2932,14 @@ internal static class ReplayOwnershipChecks
             f.Source.OutputEstimate = s => withdraw && s.End == 2 ? ReplayOutputDemand.Unmeasured("controlled withdrawal") : estimate(s);
             f.Source.ExportRelease = Signal();
             var first = f.Save(1);
-            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            await f.Source.ExportEntered.Task.WaitAsync(s_deadline);
             var second = f.Save(2);
             Require(second.Queued, second.Rejection);
             withdraw = true;
             var retirement = f.Cache.RetireSessionAsync(f.Id);
             f.Source.ExportRelease.SetResult();
             Require((await Finish(first)).Succeeded && !(await Finish(second)).Succeeded, "Withdrawal did not fail only the waiter.");
-            await retirement.WaitAsync(Deadline);
+            await retirement.WaitAsync(s_deadline);
             Require(File.Exists(f.Source.Chunk(0)) && File.Exists(f.Source.Chunk(1)), "Retirement deleted protected evidence on a failed promotion.");
         });
 
@@ -2785,23 +2955,23 @@ internal static class ReplayOwnershipChecks
             var delayedFirst = new TaskCompletionSource<ReplaySaveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             var firstObserved = notifications.Observe(delayedFirst.Task, notices.SaveStarted, (message, success) =>
             {
-                firstDelivery.SetResult(); releaseFirst.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
+                firstDelivery.SetResult(); releaseFirst.Task.WaitAsync(s_deadline).GetAwaiter().GetResult();
                 notices.SaveFinished(message, success);
             });
             var firstResult = await Finish(first);
             try
             {
                 delayedFirst.SetResult(firstResult);
-                await firstDelivery.Task.WaitAsync(Deadline);
+                await firstDelivery.Task.WaitAsync(s_deadline);
                 f.Source.ExportRelease = Signal();
                 var second = f.Save(); Require(second.Accepted, second.Rejection);
                 var secondObserved = notifications.Observe(second.Completion,
                     () => { notices.SaveStarted(); secondStarted.SetResult(); }, notices.SaveFinished);
                 Require(f.Cache.Status.Saving, "A notification handler blocked save admission or changed busy state.");
-                releaseFirst.SetResult(); await firstObserved.WaitAsync(Deadline); await secondStarted.Task.WaitAsync(Deadline);
+                releaseFirst.SetResult(); await firstObserved.WaitAsync(s_deadline); await secondStarted.Task.WaitAsync(s_deadline);
                 Require(events.Last() == "Saving replay…", "A delayed completion replaced the newer save's active notice.");
                 f.Source.ExportRelease.SetResult(); Require((await Finish(second)).Succeeded, "Second save failed.");
-                await secondObserved.WaitAsync(Deadline);
+                await secondObserved.WaitAsync(s_deadline);
                 Require(events.SequenceEqual(new[] { "Saving replay…", "Replay saved", "Saving replay…", "Replay saved" }), "Save notices were reordered or duplicated.");
             }
             finally { releaseFirst.TrySetResult(); }

@@ -6,34 +6,40 @@ namespace F10Recorder;
 // Test-only, GPU-rendered flip-model source. No capture or product code uses this.
 internal sealed partial class GpuPacingSource : IDisposable
 {
-    IntPtr swap, swap2, device, context, context1, view, wait;
-    internal ulong PlaybackSwapAddress => (ulong)swap.ToInt64();
-    readonly ClearTarget clear;
-    readonly ClearView clearRect;
-    readonly Present present;
-    readonly Statistics statistics;
-    readonly StreamWriter trace;
-    readonly CoverTransition cover;
-    readonly int width, height;
-    static readonly float[][] Colors = [[.03f, .08f, .25f, 1], [.25f, .03f, .08f, 1], [.03f, .25f, .08f, 1], [.25f, .16f, .03f, 1]];
-    static readonly float[] White = [1, 1, 1, 1], Black = [0, 0, 0, 1], Gray = [.35f, .35f, .35f, 1];
+    IntPtr _swap, _swap2, _device, _context, _context1, _view, _wait;
+    internal ulong PlaybackSwapAddress => (ulong)_swap.ToInt64();
+    readonly ClearTarget _clear;
+    readonly ClearView _clearRect;
+    readonly Present _present;
+    readonly Statistics _statistics;
+    readonly StreamWriter _trace;
+    readonly CoverTransition _cover;
+    readonly int _width, _height;
+    static readonly float[][] s_colors = [[.03f, .08f, .25f, 1], [.25f, .03f, .08f, 1], [.03f, .25f, .08f, 1], [.25f, .16f, .03f, 1]];
+    static readonly float[] s_white = [1, 1, 1, 1], s_black = [0, 0, 0, 1], s_gray = [.35f, .35f, .35f, 1];
     internal int RefreshRate { get; }
     internal uint SyncInterval { get; }
     internal bool HardwarePaced { get; }
 
-    readonly NoticeDisplay? display;
-    bool resetFullscreen;
+    readonly NoticeDisplay? _display;
+    bool _resetFullscreen;
     internal GpuPacingSource(IntPtr window, int width, int height, int rate, string directory, CoverTransition cover = null, NoticeDisplay? display = null)
     {
-        this.cover = cover;
-        this.display = display;
-        this.width = width; this.height = height;
+        this._cover = cover;
+        this._display = display;
+        this._width = width; this._height = height;
         IntPtr mode = Marshal.AllocHGlobal(220);
         try
         {
-            for (int i = 0; i < 220; i++) Marshal.WriteByte(mode, i, 0);
+            for (int i = 0; i < 220; i++)
+            {
+                Marshal.WriteByte(mode, i, 0);
+            }
             Marshal.WriteInt16(mode, 68, 220);
-            if (!EnumDisplaySettings(null, -1, mode)) throw new System.ComponentModel.Win32Exception();
+            if (!EnumDisplaySettings(null, -1, mode))
+            {
+                throw new System.ComponentModel.Win32Exception();
+            }
             RefreshRate = Marshal.ReadInt32(mode, 184);
         }
         finally { Marshal.FreeHGlobal(mode); }
@@ -46,28 +52,31 @@ internal sealed partial class GpuPacingSource : IDisposable
             HardwarePaced = false;
             SyncInterval = 0;
         }
-        trace = new StreamWriter(Path.Combine(directory, "dxgi-present.csv"));
+        _trace = new StreamWriter(Path.Combine(directory, "dxgi-present.csv"));
         string timestamp = cover == null ? "present_return_qpc" : "statistics_observed_qpc";
-        trace.WriteLine($"id,{timestamp},statistics_hr,present_count,present_refresh_count,sync_refresh_count,sync_qpc");
+        _trace.WriteLine($"id,{timestamp},statistics_hr,present_count,present_refresh_count,sync_refresh_count,sync_qpc");
         try
         {
             var desc = new SwapDescription { Width = (uint)width, Height = (uint)height, RateDenominator = 1, Format = 28, SampleCount = 1, Usage = 0x20, BufferCount = 2, Window = window, Windowed = 1, Effect = 4, Flags = display?.ChainFlags ?? 64 };
-            Marshal.ThrowExceptionForHR(CreateDeviceAndSwapChain(IntPtr.Zero, 1, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, ref desc, out swap, out device, out _, out context));
+            Marshal.ThrowExceptionForHR(CreateDeviceAndSwapChain(IntPtr.Zero, 1, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, ref desc, out _swap, out _device, out _, out _context));
             Guid iid;
             if (display == null)
             {
                 iid = new("a8be2ac4-199f-4946-b331-79599fb98de7");
-                Marshal.ThrowExceptionForHR(Marshal.QueryInterface(swap, in iid, out swap2));
-                Marshal.ThrowExceptionForHR(Method<SetLatency>(swap2, 31)(swap2, 1));
-                wait = Method<GetWait>(swap2, 33)(swap2);
-                if (wait == IntPtr.Zero) throw new IOException("Swap-chain frame-latency wait handle is unavailable.");
+                Marshal.ThrowExceptionForHR(Marshal.QueryInterface(_swap, in iid, out _swap2));
+                Marshal.ThrowExceptionForHR(Method<SetLatency>(_swap2, 31)(_swap2, 1));
+                _wait = Method<GetWait>(_swap2, 33)(_swap2);
+                if (_wait == IntPtr.Zero)
+                {
+                    throw new IOException("Swap-chain frame-latency wait handle is unavailable.");
+                }
             }
             else
             {
                 // Keep Alt+Enter from invalidating the requested arm or leaving a
                 // nominally windowed chain in fullscreen during teardown.
                 Guid factoryId = new("7b7166ec-21c7-44ae-b21a-c9ae321ae369");
-                Marshal.ThrowExceptionForHR(Method<GetParent>(swap, 6)(swap, ref factoryId, out var factory));
+                Marshal.ThrowExceptionForHR(Method<GetParent>(_swap, 6)(_swap, ref factoryId, out var factory));
                 try { Marshal.ThrowExceptionForHR(Method<MakeWindowAssociation>(factory, 8)(factory, window, 1)); }
                 finally { Marshal.Release(factory); }
             }
@@ -75,28 +84,31 @@ internal sealed partial class GpuPacingSource : IDisposable
             {
                 // D3D11 fullscreen cannot use the frame-latency waitable flag. Transition
                 // before acquiring a back buffer, then resize as required by flip model.
-                resetFullscreen = true;
+                _resetFullscreen = true;
                 SetDisplayState(true);
-                Marshal.ThrowExceptionForHR(Method<ResizeBuffers>(swap, 13)(swap, 0, (uint)width, (uint)height, 0, 0));
+                Marshal.ThrowExceptionForHR(Method<ResizeBuffers>(_swap, 13)(_swap, 0, (uint)width, (uint)height, 0, 0));
             }
             iid = new("bb2c6faa-b5fb-4082-8e6b-388b8cfa90e1");
-            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(context, in iid, out context1));
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(_context, in iid, out _context1));
             iid = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
-            Marshal.ThrowExceptionForHR(Method<GetBuffer>(swap, 9)(swap, 0, ref iid, out var texture));
-            try { Marshal.ThrowExceptionForHR(Method<CreateView>(device, 9)(device, texture, IntPtr.Zero, out view)); }
+            Marshal.ThrowExceptionForHR(Method<GetBuffer>(_swap, 9)(_swap, 0, ref iid, out var texture));
+            try { Marshal.ThrowExceptionForHR(Method<CreateView>(_device, 9)(_device, texture, IntPtr.Zero, out _view)); }
             finally { Marshal.Release(texture); }
-            clear = Method<ClearTarget>(context, 50); clearRect = Method<ClearView>(context1, 132);
-            present = Method<Present>(swap, 8); statistics = Method<Statistics>(swap, 16);
+            _clear = Method<ClearTarget>(_context, 50); _clearRect = Method<ClearView>(_context1, 132);
+            _present = Method<Present>(_swap, 8); _statistics = Method<Statistics>(_swap, 16);
         }
         catch { Dispose(); throw; }
     }
     internal void Draw(long frame)
     {
-        if (display == null && WaitForSingleObject(wait, 2000) != 0) throw new IOException("GPU source presentation did not advance.");
+        if (_display == null && WaitForSingleObject(_wait, 2000) != 0)
+        {
+            throw new IOException("GPU source presentation did not advance.");
+        }
         // Keep the background steady during attended notice checks. The stripe and counter still move.
-        clear(context, view, Colors[display == null ? (frame / 7) % Colors.Length : 0]);
-        var stripe = new Rectangle { Left = (int)(frame * 11 % (width - 96)), Top = 0, Right = (int)(frame * 11 % (width - 96)) + 96, Bottom = height };
-        clearRect(context1, view, Gray, ref stripe, 1);
+        _clear(_context, _view, s_colors[_display == null ? (frame / 7) % s_colors.Length : 0]);
+        var stripe = new Rectangle { Left = (int)(frame * 11 % (_width - 96)), Top = 0, Right = (int)(frame * 11 % (_width - 96)) + 96, Bottom = _height };
+        _clearRect(_context1, _view, s_gray, ref stripe, 1);
         uint id = (uint)frame & 0xFFFFFF;
         uint checksum = ((id & 255) ^ ((id >> 8) & 255) ^ ((id >> 16) & 255) ^ 0xA7) & 255;
         uint word = id | checksum << 24;
@@ -104,43 +116,58 @@ internal sealed partial class GpuPacingSource : IDisposable
         {
             bool on = (word & 1u << bit) != 0;
             var cell = new Rectangle { Left = 32 + bit * 24, Top = 32, Right = 32 + (bit + 1) * 24, Bottom = 56 };
-            clearRect(context1, view, on ? White : Black, ref cell, 1);
+            _clearRect(_context1, _view, on ? s_white : s_black, ref cell, 1);
             cell.Top = 64; cell.Bottom = 88;
-            clearRect(context1, view, on ? Black : White, ref cell, 1);
+            _clearRect(_context1, _view, on ? s_black : s_white, ref cell, 1);
         }
-        int result = present(swap, SyncInterval, display?.PresentFlags ?? 0);
+        int result = _present(_swap, SyncInterval, _display?.PresentFlags ?? 0);
         Marshal.ThrowExceptionForHR(result);
-        if (display != null && result != 0) throw new IOException($"Present returned 0x{result:X8}.");
+        if (_display != null && result != 0)
+        {
+            throw new IOException($"Present returned 0x{result:X8}.");
+        }
         long returned = System.Diagnostics.Stopwatch.GetTimestamp();
-        int hr = statistics(swap, out var stats);
-        trace.WriteLine($"{frame},{returned},{hr},{stats.PresentCount},{stats.PresentRefreshCount},{stats.SyncRefreshCount},{stats.SyncQpc}");
-        if (frame % 120 == 0) trace.Flush();
+        int hr = _statistics(_swap, out var stats);
+        _trace.WriteLine($"{frame},{returned},{hr},{stats.PresentCount},{stats.PresentRefreshCount},{stats.SyncRefreshCount},{stats.SyncQpc}");
+        if (frame % 120 == 0)
+        {
+            _trace.Flush();
+        }
     }
     // The marker is the only content on this dedicated surface. Never use
     // Present return time as the observed display timestamp.
     internal void PreparePlaybackCover(Action pump)
     {
-        if (cover == null) throw new InvalidOperationException("Missing playback cover transition.");
-        cover.Displayed = PresentPlaybackMarker(0, pump, cover, null);
-        if (cover.Warmup != null) pump();
+        if (_cover == null)
+        {
+            throw new InvalidOperationException("Missing playback cover transition.");
+        }
+        _cover.Displayed = PresentPlaybackMarker(0, pump, _cover, null);
+        if (_cover.Warmup != null)
+        {
+            pump();
+        }
         long accepted = Stopwatch.GetTimestamp();
-        cover.Warmup?.CheckTime(accepted);
-        cover.Accepted = accepted;
+        _cover.Warmup?.CheckTime(accepted);
+        _cover.Accepted = accepted;
     }
     void WaitForMarkerSlot()
     {
-        if (WaitForSingleObject(wait, 100) != 0) throw new IOException("Marker swap chain stalled.");
+        if (WaitForSingleObject(_wait, 100) != 0)
+        {
+            throw new IOException("Marker swap chain stalled.");
+        }
     }
 
     uint LastPresentCount()
     {
-        Marshal.ThrowExceptionForHR(Method<LastPresent>(swap, 17)(swap, out uint count));
+        Marshal.ThrowExceptionForHR(Method<LastPresent>(_swap, 17)(_swap, out uint count));
         return count;
     }
 
     DisplaySample SampleDisplay()
     {
-        int hr = statistics(swap, out var s);
+        int hr = _statistics(_swap, out var s);
         return new(hr, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount, s.SyncQpc, Stopwatch.GetTimestamp());
     }
 
@@ -150,27 +177,36 @@ internal sealed partial class GpuPacingSource : IDisposable
     void SubmitMarker(byte marker, Action startupPump, PlaybackPresentation transition)
     {
         var warmup = (transition as CoverTransition)?.Warmup;
-        if (warmup == null) WaitForMarkerSlot();
+        if (warmup == null)
+        {
+            WaitForMarkerSlot();
+        }
         else
         {
-            warmup.Run(startupPump, WaitForMarkerSlot, shade => clear(context, view, [shade, shade, shade, 1]),
-                () => present(swap, PlaybackWarmup.Interval, 0), LastPresentCount, SampleDisplay, Stopwatch.GetTimestamp);
+            warmup.Run(startupPump, WaitForMarkerSlot, shade => _clear(_context, _view, [shade, shade, shade, 1]),
+                () => _present(_swap, PlaybackWarmup.Interval, 0), LastPresentCount, SampleDisplay, Stopwatch.GetTimestamp);
             startupPump();
         }
-        clear(context, view, Black);
+        _clear(_context, _view, s_black);
         for (int i = 0; i < 5; ++i)
         {
-            if ((marker & (16 >> i)) == 0) continue;
+            if ((marker & (16 >> i)) == 0)
+            {
+                continue;
+            }
             var cell = new Rectangle { Left = 32 * i, Top = 0, Right = 32 * (i + 1), Bottom = 24 };
-            clearRect(context1, view, White, ref cell, 1);
+            _clearRect(_context1, _view, s_white, ref cell, 1);
         }
         long start = Stopwatch.GetTimestamp();
         warmup?.CheckTime(start);
         transition.Submit = start;
-        int result = present(swap, 1, 0);
+        int result = _present(_swap, 1, 0);
         transition.PresentReturn = Stopwatch.GetTimestamp();
         transition.PresentResult = result;
-        if (result != 0) throw new IOException("Marker presentation unavailable.");
+        if (result != 0)
+        {
+            throw new IOException("Marker presentation unavailable.");
+        }
         transition.Expected = LastPresentCount();
     }
 
@@ -178,18 +214,22 @@ internal sealed partial class GpuPacingSource : IDisposable
     {
         var s = SampleDisplay();
         if (log || s.Hr == 0 && s.Count == expected)
-            trace.WriteLine($"{marker},{s.Observed},{s.Hr},{s.Count},{s.Displayed},{s.Sampled},{s.Sync}");
+        {
+            _trace.WriteLine($"{marker},{s.Observed},{s.Hr},{s.Count},{s.Displayed},{s.Sampled},{s.Sync}");
+        }
         return s;
     }
 
     // The take samples once per loop, without a synchronous compositor flush.
-    uint? previousTimedCount;
+    uint? _previousTimedCount;
     internal Func<long?> SubmitTimedMarker(byte marker, PlaybackPresentation timing)
     {
         SubmitMarker(marker, null, timing);
-        if (timing.Expected != (previousTimedCount ?? cover.Expected) + 1)
+        if (timing.Expected != (_previousTimedCount ?? _cover.Expected) + 1)
+        {
             throw new IOException("Missing or repeated presentation identity.");
-        previousTimedCount = timing.Expected;
+        }
+        _previousTimedCount = timing.Expected;
         DisplaySample Read(int _) => ReadMarker(marker, timing.Expected.Value, timing.Polls.Queries <= 2);
         return () => PollMarker(marker, timing, Read);
     }
@@ -202,9 +242,14 @@ internal sealed partial class GpuPacingSource : IDisposable
         uint expected = timing.Expected.Value;
         double ms = Stopwatch.GetElapsedTime(start, s.Observed).TotalMilliseconds;
         if (ms < 0 || ms >= PlaybackWait.DisplayDeadlineMs)
+        {
             throw new IOException($"Marker {marker} expected present {expected}, last count {s.Count}, " +
                 $"refresh {s.Displayed}/{s.Sampled}, HRESULT 0x{s.Hr:X8} after {ms:F1} ms.");
-        if (s.Hr != 0 || s.Count < expected) return null;
+        }
+        if (s.Hr != 0 || s.Count < expected)
+        {
+            return null;
+        }
         return ConfirmMarker(timing, expected, start, s);
     }
 
@@ -216,8 +261,14 @@ internal sealed partial class GpuPacingSource : IDisposable
         DisplaySample Read(int flushes) => ReadMarker(marker, expected, startupPump != null || flushes < 2);
         void Pause()
         {
-            if (startupPump != null) Thread.Sleep(1);
-            else timer.PauseForDisplay(start);
+            if (startupPump != null)
+            {
+                Thread.Sleep(1);
+            }
+            else
+            {
+                timer.PauseForDisplay(start);
+            }
         }
         return AwaitDisplay(marker, expected, start, Read, DwmFlush, startupPump, Pause, transition);
     }
@@ -241,7 +292,10 @@ internal sealed partial class GpuPacingSource : IDisposable
         {
             startupPump?.Invoke();
             var s = polls == null ? read(flushes) : polls.Query(read, flushes);
-            if (timing != null) timing.FirstQuery ??= s.Observed;
+            if (timing != null)
+            {
+                timing.FirstQuery ??= s.Observed;
+            }
             double ms = Stopwatch.GetElapsedTime(warmup?.Origin ?? start, s.Observed).TotalMilliseconds;
             if (ms < (startup ? startupDeadlineMs : PlaybackWait.DisplayDeadlineMs))
             {
@@ -256,12 +310,24 @@ internal sealed partial class GpuPacingSource : IDisposable
                 if (flushes < 2 || (startup && flushes < startupFlushLimit && ms >= nextFlushMs))
                 {
                     nextFlushMs = ms + startupDeadlineMs / startupFlushLimit;
-                    if (polls == null) Marshal.ThrowExceptionForHR(flush());
-                    else polls.Flush(flush);
+                    if (polls == null)
+                    {
+                        Marshal.ThrowExceptionForHR(flush());
+                    }
+                    else
+                    {
+                        polls.Flush(flush);
+                    }
                     flushes++;
                 }
-                else if (polls == null) pause();
-                else polls.Pause(pause);
+                else if (polls == null)
+                {
+                    pause();
+                }
+                else
+                {
+                    polls.Pause(pause);
+                }
                 continue;
             }
             throw new IOException($"Marker {marker} expected present {expected}, last count {s.Count}, " +
@@ -288,35 +354,48 @@ internal sealed partial class GpuPacingSource : IDisposable
     {
         if (expected == 0 || expected != actual || displayed == 0 || displayed != sampled
             || submitted <= 0 || qpc < submitted || qpc > observed)
+        {
             throw new IOException("DXGI statistics do not identify the displayed marker refresh.");
+        }
         return qpc;
     }
 
     internal bool IsFullscreen()
     {
-        Marshal.ThrowExceptionForHR(Method<GetFullscreenState>(swap, 11)(swap, out int state, IntPtr.Zero));
+        Marshal.ThrowExceptionForHR(Method<GetFullscreenState>(_swap, 11)(_swap, out int state, IntPtr.Zero));
         return state != 0;
     }
 
     void SetDisplayState(bool fullscreen)
     {
-        int hr = Method<SetFullscreenState>(swap, 10)(swap, fullscreen ? 1 : 0, IntPtr.Zero);
+        int hr = Method<SetFullscreenState>(_swap, 10)(_swap, fullscreen ? 1 : 0, IntPtr.Zero);
         if (hr != 0 || IsFullscreen() != fullscreen)
+        {
             throw new IOException($"DXGI fullscreen={fullscreen} was not confirmed (0x{hr:X8}).");
+        }
     }
 
     public void Dispose()
     {
         try
         {
-            if (resetFullscreen && swap != IntPtr.Zero) SetDisplayState(false);
+            if (_resetFullscreen && _swap != IntPtr.Zero)
+            {
+                SetDisplayState(false);
+            }
         }
         finally
         {
-            if (wait != IntPtr.Zero) { CloseHandle(wait); wait = IntPtr.Zero; }
-            foreach (var value in new[] { view, context1, context, device, swap2, swap }) if (value != IntPtr.Zero) Marshal.Release(value);
-            view = context1 = context = device = swap2 = swap = IntPtr.Zero;
-            trace?.Dispose();
+            if (_wait != IntPtr.Zero) { CloseHandle(_wait); _wait = IntPtr.Zero; }
+            foreach (var value in new[] { _view, _context1, _context, _device, _swap2, _swap })
+            {
+                if (value != IntPtr.Zero)
+                {
+                    Marshal.Release(value);
+                }
+            }
+            _view = _context1 = _context = _device = _swap2 = _swap = IntPtr.Zero;
+            _trace?.Dispose();
         }
     }
 

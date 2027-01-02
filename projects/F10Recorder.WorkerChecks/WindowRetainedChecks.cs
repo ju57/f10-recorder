@@ -25,7 +25,10 @@ internal static class WindowRetainedChecks
 
     static void Require(bool ok, string error)
     {
-        if (!ok) throw new IOException(error);
+        if (!ok)
+        {
+            throw new IOException(error);
+        }
     }
 
     internal enum Sample
@@ -151,7 +154,13 @@ internal static class WindowRetainedChecks
             cache.ConfirmStoppedHistory(id);
             var save = cache.TrySave(id, Stopwatch.GetTimestamp(), clips);
             Require(save.Accepted, save.Rejection);
-            try { while (!save.Completion.Wait(100)) poll(); }
+            try
+            {
+                while (!save.Completion.Wait(100))
+                {
+                    poll();
+                }
+            }
             catch { cache.Cancel(save.Request.RequestId); throw; }
             var result = save.Completion.GetAwaiter().GetResult();
             Require(result.Succeeded, result.Error);

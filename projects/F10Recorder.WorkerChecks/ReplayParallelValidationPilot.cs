@@ -11,12 +11,18 @@ namespace F10Recorder;
 // particular, packet-clock coverage prevents a seek/trim from hiding bad PTS.
 internal static class ReplayParallelValidationPilot
 {
-    static readonly JsonSerializerOptions Json = new(WorkerProtocol.Json) { WriteIndented = true };
+    static readonly JsonSerializerOptions s_json = new(WorkerProtocol.Json) { WriteIndented = true };
     const long Cap = 16_000_000_000, Stop = 15_000_000_000, Floor = 60_000_000_000;
     static string Number(double x) => x.ToString("0.#########", CultureInfo.InvariantCulture);
-    static void Require(bool ok, string why) { if (!ok) throw new IOException(why); }
+    static void Require(bool ok, string why)
+    {
+        if (!ok)
+        {
+            throw new IOException(why);
+        }
+    }
     static string Hash(string p) { using var f = File.OpenRead(p); return Convert.ToHexString(SHA256.HashData(f)); }
-    static void Write(string p, object o) => File.WriteAllText(p, JsonSerializer.Serialize(o, Json));
+    static void Write(string p, object o) => File.WriteAllText(p, JsonSerializer.Serialize(o, s_json));
     internal static int Prepare(string planFile, string root, string baseline, string engineRoot, string previousRoot, string preparationHistory = null)
     {
         Require(!File.Exists(planFile) && !Directory.Exists(root), "Fresh parallel pilot required.");
@@ -25,8 +31,10 @@ internal static class ReplayParallelValidationPilot
         using var priorPlan = JsonDocument.Parse(File.ReadAllText(Path.Combine(previousRoot, "admitted-plan.json")));
         Require(previous.RootElement.GetProperty("result").GetString() == "finite-pilots-complete", "Complete prior finite comparison required.");
         foreach (var result in previous.RootElement.GetProperty("results").EnumerateArray())
+        {
             Require(result.GetProperty("process").GetProperty("Success").GetBoolean()
                 && result.GetProperty("process").GetProperty("ProducerAbsent").GetBoolean(), "Previous child not closed successfully.");
+        }
         string movie = s.RootElement.GetProperty("final").GetString();
         string inputManifest = priorPlan.RootElement.GetProperty("manifest").GetString();
         MediaDependency.RootDirectory = engineRoot;
@@ -46,7 +54,10 @@ internal static class ReplayParallelValidationPilot
             typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location,
             Path.Combine(build, "F10Recorder.WorkerChecks.deps.json"), Path.Combine(build, "F10Recorder.WorkerChecks.runtimeconfig.json"),
             ffmpeg, probe, movie, inputManifest, Path.Combine(baseline, "first-use.json"), Path.Combine(previousRoot, "result.json"), Path.Combine(previousRoot, "admitted-plan.json"),
-            Path.GetFullPath("projects/F10Recorder.WorkerChecks/ReplayParallelValidationPilot.cs"), Path.GetFullPath("tests/replay-parallel-pilot.ps1") }) files[Path.GetFullPath(f)] = Hash(f);
+            Path.GetFullPath("projects/F10Recorder.WorkerChecks/ReplayParallelValidationPilot.cs"), Path.GetFullPath("tests/replay-parallel-pilot.ps1") })
+        {
+            files[Path.GetFullPath(f)] = Hash(f);
+        }
         long retained = checked(priorPlan.RootElement.GetProperty("retainedLogicalBytes").GetInt64()
             + Directory.GetFiles(previousRoot, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length));
         Require(retained + 2_000_000_000 < Stop, "Retained media plus bounded reports/closure cannot fit.");
@@ -76,15 +87,20 @@ internal static class ReplayParallelValidationPilot
         }
         Require(packets.Count == 18000 && packets[0].Pts >= -1 && packets[0].Pts <= 801, "Exact complete reference video packet count/start required.");
         for (int i = 0; i < packets.Count; i++)
+        {
             Require(Math.Abs(packets[i].Pts - (packets[0].Pts + i * 800L)) <= 1 && packets[i].Dts == packets[i].Pts
                 && Math.Abs(packets[i].Duration - 800) <= 1, "Global packet clock/count failed at" + i);
+        }
         return packets;
     }
     static string[] ShardArguments(string movie, int begin, int end, long firstPts, bool last)
     {
         double origin = firstPts / 48000.0, start = origin + begin / 60.0, stop = origin + end / 60.0;
         string trim = begin == 0 ? "" : "start=" + Number(start);
-        if (!last) trim += (trim.Length == 0 ? "" : ":") + "end=" + Number(stop);
+        if (!last)
+        {
+            trim += (trim.Length == 0 ? "" : ":") + "end=" + Number(stop);
+        }
         string graph = "[0:v:0]settb=1/48000," + (trim.Length == 0 ? "" : "trim=" + trim + ",")
             + "split[full][timing];[timing]select='eq(n,0)+gt(abs((pts-prev_pts)*TB-0.016666667),0.0011)"
             + "+gt(abs(pts*TB-" + Number(origin) + "-(n+" + begin + ")/60),0.000022)',showinfo,nullsink";
@@ -92,7 +108,10 @@ internal static class ReplayParallelValidationPilot
             "-filter_complex_threads", "1", "-progress", "pipe:1", "-nostats", "-threads:v", "1" };
         // Seek just after the assigned IDR but retain decoded preroll. Trimming
         // assigns PTS ranges; the complete packet scan checks even discarded PTS.
-        if (begin > 0) args.AddRange(["-ss", Number(start + 0.002), "-noaccurate_seek"]);
+        if (begin > 0)
+        {
+            args.AddRange(["-ss", Number(start + 0.002), "-noaccurate_seek"]);
+        }
         args.AddRange(["-i", movie, "-filter_complex", graph, "-map", "[full]", "-an", "-fps_mode", "passthrough", "-f", "null", "-"]);
         return args.ToArray();
     }
@@ -111,7 +130,10 @@ internal static class ReplayParallelValidationPilot
         var total = Stopwatch.StartNew(); Require(Hash(planFile) == expected && new FileInfo(planFile).Length < 65536, "Reviewed parallel plan changed.");
         using var doc = JsonDocument.Parse(File.ReadAllText(planFile)); var p = doc.RootElement;
         Require(p.GetProperty("kind").GetString() == "issue83-parallel-full-pilot-v1" && p.GetProperty("maximumChildren").GetInt32() == 66, "Wrong admission.");
-        foreach (var f in p.GetProperty("files").EnumerateObject()) Require(Hash(f.Name) == f.Value.GetString(), "Bound input changed: " + f.Name);
+        foreach (var f in p.GetProperty("files").EnumerateObject())
+        {
+            Require(Hash(f.Name) == f.Value.GetString(), "Bound input changed: " + f.Name);
+        }
         void VerifySources()
         {
             string manifest = p.GetProperty("inputManifest").GetString(); Require(new FileInfo(manifest).Length <= 262144, "Input manifest cap.");
@@ -134,16 +156,31 @@ internal static class ReplayParallelValidationPilot
             lock (gate)
             {
                 Require(total.Elapsed.TotalSeconds < 580, "Parallel pilot deadline;20s cleanup reserve.");
-                if (total.Elapsed.TotalSeconds - lastScan < .2) return; lastScan = total.Elapsed.TotalSeconds;
+                if (total.Elapsed.TotalSeconds - lastScan < .2)
+                {
+                    return;
+                }
+                lastScan = total.Elapsed.TotalSeconds;
                 long ram = 0;
                 foreach (var process in probes)
+                {
                     try
                     {
-                        if (process.HasExited) continue;
-                        if (GetProcessMemoryInfo(process.SafeHandle.DangerousGetHandle(), out var memory, (uint)Marshal.SizeOf<MemoryCounters>())) ram += (long)memory.WorkingSet;
-                        else Require(process.HasExited, "Live child memory query failed; no unmeasured RAM admission.");
+                        if (process.HasExited)
+                        {
+                            continue;
+                        }
+                        if (GetProcessMemoryInfo(process.SafeHandle.DangerousGetHandle(), out var memory, (uint)Marshal.SizeOf<MemoryCounters>()))
+                        {
+                            ram += (long)memory.WorkingSet;
+                        }
+                        else
+                        {
+                            Require(process.HasExited, "Live child memory query failed; no unmeasured RAM admission.");
+                        }
                     }
                     catch (InvalidOperationException) { }
+                }
                 peakRam = Math.Max(peakRam, ram); Require(ram <= 6_000_000_000, "Child working-set cap.");
                 var files = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
                 Require(files.Length <= 1024 && Directory.GetDirectories(root, "*", SearchOption.AllDirectories).Length <= 64, "File/directory cap.");
@@ -214,13 +251,24 @@ internal static class ReplayParallelValidationPilot
                     packetClockMilliseconds = clock.ElapsedMilliseconds, fullAudio = true, allProducerAbsent = tasks.All(t => t.Result.ProducerAbsent) && audio.Result.ProducerAbsent };
                 results.Add(result); Write(Path.Combine(root, "group-" + n + ".json"), result);
             }
-            VerifySources(); foreach (var f in p.GetProperty("files").EnumerateObject()) Require(Hash(f.Name) == f.Value.GetString(), "Protected input changed after groups.");
+            VerifySources();
+            foreach (var f in p.GetProperty("files").EnumerateObject())
+            {
+                Require(Hash(f.Name) == f.Value.GetString(), "Protected input changed after groups.");
+            }
             Write(Path.Combine(root, "result.json"), new { result = "parallel-full-pilot-complete", results, children, peakRam, totalSeconds = total.Elapsed.TotalSeconds,
                 schemaMilliseconds = info.ElapsedMilliseconds, packetClockMilliseconds = clock.ElapsedMilliseconds, concatCopyNullMilliseconds = copy.ElapsedMilliseconds,
                 publication = false, gpu = "Not used; CPU decoding only. No product replacement or fault-sensitivity claim." }); return 0;
         }
         catch (Exception e) { Write(Path.Combine(root, "failure.json"), new { error = e.ToString(), children, results, peakRam, totalSeconds = total.Elapsed.TotalSeconds }); Console.Error.WriteLine(e); return 1; }
-        finally { lock (gate) foreach (var process in probes) process.Dispose(); }
+        finally
+        {
+            lock (gate)
+                foreach (var process in probes)
+                {
+                    process.Dispose();
+                }
+        }
     }
     [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes; }
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessIoCounters(IntPtr process, out IoCounters counters);

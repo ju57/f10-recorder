@@ -7,7 +7,11 @@ namespace F10Recorder;
 // Real native inventory and private ledger operations; no media is parsed.
 internal static class ReplayStorageCheckCosts
 {
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static string Hash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
     internal static int Run(string planFile, string expectedHash)
     {
@@ -17,8 +21,14 @@ internal static class ReplayStorageCheckCosts
         bool namespaceChecks = cadence && p.TryGetProperty("perCallbackNamespaceAndArtifacts", out var requiredNamespaces) && requiredNamespaces.GetBoolean();
         Require((cadence || p.GetProperty("kind").GetString() == "issue83-storage-check-cost-v1") && p.GetProperty("seconds").GetInt32() == 15
             && p.GetProperty("groups").GetInt32() == 4 && DateTime.UtcNow.AddSeconds(30) < p.GetProperty("expiresUtc").GetDateTime(), "Wrong scope or expired metadata plan.");
-        if (cadence) Require(p.GetProperty("routineCallbacksPerTrial").GetInt32() == 64, "Exactly64 routine callbacks required.");
-        foreach (var file in p.GetProperty("files").EnumerateObject()) Require(Hash(file.Name) == file.Value.GetString(), "Metadata binding changed: " + file.Name);
+        if (cadence)
+        {
+            Require(p.GetProperty("routineCallbacksPerTrial").GetInt32() == 64, "Exactly64 routine callbacks required.");
+        }
+        foreach (var file in p.GetProperty("files").EnumerateObject())
+        {
+            Require(Hash(file.Name) == file.Value.GetString(), "Metadata binding changed: " + file.Name);
+        }
         string root = Path.GetFullPath(p.GetProperty("output").GetString()), source = Path.GetFullPath(p.GetProperty("sourceDirectory").GetString()),
             snapshot = Path.GetFullPath(p.GetProperty("snapshotDirectory").GetString());
         Require(root.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
@@ -38,13 +48,21 @@ internal static class ReplayStorageCheckCosts
             var ordinary = new ReplayFiles();
             Dictionary<string, ReplayFileExtent> baseline = null;
             for (int group = 0; group < 4; group++)
+            {
                 foreach (bool useSnapshotInventory in new[] { false, true, true, false })
                 {
                     Require(clock.Elapsed.TotalSeconds < 15, "Inventory attribution deadline."); frozen.Check();
                     long at = Stopwatch.GetTimestamp(); Dictionary<string, ReplayFileExtent> current;
-                    if (useSnapshotInventory) cached.BeginScan();
+                    if (useSnapshotInventory)
+                    {
+                        cached.BeginScan();
+                    }
                     try { current = ReplayStorage.Inventory([source], useSnapshotInventory ? cached : ordinary, maximumFiles: 2048, maximumDirectories: 64); }
-                    finally { if (useSnapshotInventory) cached.EndScan(); }
+                    finally { if (useSnapshotInventory)
+                    {
+                        cached.EndScan();
+                    }
+                    }
                     double milliseconds = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
                     baseline ??= current;
                     bool equal = current.Count == baseline.Count && current.All(e => baseline.TryGetValue(e.Key, out var old) && old == e.Value);
@@ -56,6 +74,7 @@ internal static class ReplayStorageCheckCosts
                             expected = baseline.GetValueOrDefault(difference), actual = current.GetValueOrDefault(difference) } });
                     Require(equal, "Native inventories differ.");
                 }
+            }
             string authority = Path.Combine(root, "authority"), payload = Path.Combine(root, "dummy"); Directory.CreateDirectory(payload);
             var capacity = ReplayStorage.ObserveCapacity(payload); Require(capacity.AvailableBytes >= 60_000_000_000, "Native free-space floor.");
             var claims = new List<ReplayVolumeClaim>();
@@ -74,7 +93,9 @@ internal static class ReplayStorageCheckCosts
                 Directory.CreateDirectory(partial + ".work");
                 foreach (string path in new[] { partial, ReplayOutputWorkspace.AssemblyPath(partial),
                     ReplayOutputWorkspace.BoundaryPath(partial, 0), ReplayOutputWorkspace.BoundaryPath(partial, 1) })
+                {
                     File.WriteAllBytes(path, new byte[1024]);
+                }
                 artifacts = ReplayOutputWorkspace.Observe(partial, ordinary);
                 artifacts.Add(partial, ReplayStorage.Observe(partial));
             }
@@ -90,13 +111,17 @@ internal static class ReplayStorageCheckCosts
                 Require(beforeHash == afterHash, "Identical update changed ledger bytes.");
             }
             if (cadence)
+            {
                 foreach (bool coalesced in new[] { false, true, true, false })
                 {
                     int refreshes = 0, attemptedRefreshes = 0, completedCallbacks = 0, attemptedNamespaces = 0, completedNamespaces = 0;
                     bool finalForcedCompleted = false; Exception trialError = null; var timing = new ReplayStorageCheckTiming();
                     void ObserveNamespaceAndArtifacts()
                     {
-                        if (!namespaceChecks) return;
+                        if (!namespaceChecks)
+                        {
+                            return;
+                        }
                         attemptedNamespaces++;
                         long before = Stopwatch.GetTimestamp();
                         try
@@ -136,7 +161,14 @@ internal static class ReplayStorageCheckCosts
                             {
                                 gate.RequireFreshness();
                                 ObserveNamespaceAndArtifacts();
-                                if (final) gate.CheckNow(); else gate.Check();
+                                if (final)
+                                {
+                                    gate.CheckNow();
+                                }
+                                else
+                                {
+                                    gate.Check();
+                                }
                             }
                             for (int n = 0; n < 64; n++) { Callback(false); completedCallbacks++; }
                             Callback(true); finalForcedCompleted = true;
@@ -155,7 +187,14 @@ internal static class ReplayStorageCheckCosts
                                     timing.MaximumObservationMilliseconds = Math.Max(timing.MaximumObservationMilliseconds, fullWork);
                                 }
                                 Require(Stopwatch.GetElapsedTime(before).TotalMilliseconds <= 500, "Baseline full observation exceeded500ms.");
-                                if (n < 64) completedCallbacks++; else finalForcedCompleted = true;
+                                if (n < 64)
+                                {
+                                    completedCallbacks++;
+                                }
+                                else
+                                {
+                                    finalForcedCompleted = true;
+                                }
                             }
                         }
                     }
@@ -167,6 +206,7 @@ internal static class ReplayStorageCheckCosts
                             namespaceChecks, attemptedNamespaces, completedNamespaces, attemptedRefreshes, refreshes, milliseconds, timing, error = trialError?.ToString() });
                     }
                 }
+            }
             frozen.Check();
             Require(clock.Elapsed.TotalSeconds < 15, "Storage metadata attribution deadline.");
         }
@@ -181,13 +221,19 @@ internal static class ReplayStorageCheckCosts
                 { release = new { attempted = true, released = false, error = error.ToString() }; failure = failure == null ? error : new AggregateException(failure, error); }
             }
         }
-        if (clock.Elapsed.TotalSeconds >= 15) failure ??= new IOException("Complete metadata work/release exceeded15seconds.");
+        if (clock.Elapsed.TotalSeconds >= 15)
+        {
+            failure ??= new IOException("Complete metadata work/release exceeded15seconds.");
+        }
         Write(root, failure == null ? "result.json" : "failure.json", new { result = failure == null ? "measured-native-storage-check-costs" : "failed-no-retry",
             expectedHash, inventoryRows, ledgerRows, cadenceRows, sourceObservation, release, seconds = clock.Elapsed.TotalSeconds, error = failure?.ToString(),
             interpretation = cadence
                 ? "Candidate gate component ABBA on real native inventory/private ledger,64 routine callbacks plus forced final per trial. Optional declared per-callback fresh native namespace and4-artifact observation uses real APIs but is not the complete Cache guard or actual save. Current product includes an unqualified candidate change. No capture/codec/publication, whole-save performance or exact-candidate qualification acceptance."
                 : "ABBA native inventory on identical immutable source, then8 actual identical private-ledger updates. Dummy4KiB payload is nonplayable. No capture/codec/publication/model qualification acceptance." });
-        if (failure != null) Console.Error.WriteLine(failure.Message);
+        if (failure != null)
+        {
+            Console.Error.WriteLine(failure.Message);
+        }
         return failure == null ? 0 : 1;
     }
     static void Write(string root, string name, object value)

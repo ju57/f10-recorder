@@ -58,17 +58,20 @@ internal static partial class ReplayCalibrationRun
             Require(closure.RootElement.GetProperty("allExactBirthsAbsent").GetBoolean()
                 && closure.RootElement.GetProperty("targetBirths").GetInt32() == 30
                 && closure.RootElement.GetProperty("matchesAuthoritativeBefore").GetBoolean(), "Old process births or user preservation remain uncertain.");
-        foreach (string name in new[] { "admitted-plan.json", "failure.json", "frozen-training-model.json", "storage.csv", "child-admissions.jsonl" }) Bound(Path.Combine(root, name));
+        foreach (string name in new[] { "admitted-plan.json", "failure.json", "frozen-training-model.json", "storage.csv", "child-admissions.jsonl" })
+        {
+            Bound(Path.Combine(root, name));
+        }
         using var failed = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "failure.json"))); var f = failed.RootElement;
         Require(f.GetProperty("result").GetString() == "failed-no-retry"
             && f.GetProperty("error").GetString().Contains("Paired requests do not select the same ordered protected source objects and interval.", StringComparison.Ordinal)
             && f.GetProperty("error").GetString().Contains("Storage observer/producer closure remains uncertain", StringComparison.Ordinal)
-            && f.GetProperty("samples").EnumerateArray().Select(s => s.GetProperty("Label").GetString()).SequenceEqual(Order.Take(3))
+            && f.GetProperty("samples").EnumerateArray().Select(s => s.GetProperty("Label").GetString()).SequenceEqual(s_order.Take(3))
             && f.GetProperty("offlineSeconds").GetDouble() == plan.RetainedOfflineSeconds,
             "Only the exact failed pairing/observer cohort may supply completed training.");
         using var admitted = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "admitted-plan.json")));
         var old = admitted.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>();
-        Require(old.FreshCandidateAdmission == DurationAdmission && old.ReplayMinutes == 30 && old.Order.SequenceEqual(Order)
+        Require(old.FreshCandidateAdmission == DurationAdmission && old.ReplayMinutes == 30 && old.Order.SequenceEqual(s_order)
             && old.CompositeTrainingRoot == null && old.ReplayExporterRecipe == plan.ReplayExporterRecipe
             && c.GetProperty("planHash").GetString() == HashFile(d.GetProperty("oldPlan").GetString())
             && c.GetProperty("planHash").GetString() == admitted.RootElement.GetProperty("planHash").GetString()
@@ -79,12 +82,12 @@ internal static partial class ReplayCalibrationRun
         var target = ReplayStorage.ObserveCapacity(Path.GetDirectoryName(plan.Root));
         var samples = new List<Sample>(); var primary = new List<ReplayCalibrationSourceReceipt>(); var legacy = new List<ReplayCalibrationSourceReceipt>();
         var identities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string label in Order.Take(3))
+        foreach (string label in s_order.Take(3))
         {
             string cell = Path.Combine(root, label), other = Path.Combine(cell, "legacy");
             string sampleFile = Path.Combine(cell, "sample.json"), pairedFile = Path.Combine(other, "sample.json"); Bound(sampleFile); Bound(pairedFile);
-            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(sampleFile), Json);
-            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(pairedFile), Json);
+            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(sampleFile), s_json);
+            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(pairedFile), s_json);
             var q = ReadBoundCompositeVariant(sample, cell, label, bound, target.Volume, target.AllocationUnit, 1800);
             var lq = ReadBoundCompositeVariant(paired, other, label, bound, target.Volume, target.AllocationUnit, 1800);
             RequireCompositePair(sample, paired, q, lq, 1800, ReplayCapacityPolicy.CoverageMilliseconds);

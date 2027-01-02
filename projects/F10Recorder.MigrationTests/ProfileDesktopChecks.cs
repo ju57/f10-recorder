@@ -81,7 +81,10 @@ internal static class ProfileDesktopChecks
                 partialCodec.Config.ReplayCacheBudgetBytes = 30_000_000_000;
                 using (var client = new WorkerRecorder(partialCodec, request =>
                 {
-                    if (request.Command == "probeMedia") return System.Threading.Tasks.Task.FromResult(new WorkerReply { Status = partialCodec, Capabilities = new RecordingEngineCapabilities { Encoders = new[] { new EncoderOption { Codec = "h264_nvenc", Name = "Controlled H.264 capability response" } } } });
+                    if (request.Command == "probeMedia")
+                    {
+                        return System.Threading.Tasks.Task.FromResult(new WorkerReply { Status = partialCodec, Capabilities = new RecordingEngineCapabilities { Encoders = new[] { new EncoderOption { Codec = "h264_nvenc", Name = "Controlled H.264 capability response" } } } });
+                    }
                     Require(request.Command == "apply", "Unexpected correction command."); submitted = request.Settings;
                     report["unrelatedApplySubmittedCacheBudgetBytes"] = submitted.ReplayCacheBudgetBytes;
                     var corrected = JsonSerializer.Deserialize<WorkerStatus>(JsonSerializer.Serialize(partialCodec, WorkerProtocol.Json), WorkerProtocol.Json);
@@ -108,7 +111,10 @@ internal static class ProfileDesktopChecks
                     bool retry = false; int closes = 0; long revision = 8;
                     using var client = new WorkerRecorder(initial, request =>
                     {
-                        if (request.Command == "probeMedia") return System.Threading.Tasks.Task.FromResult(new WorkerReply { Status = initial, Capabilities = new RecordingEngineCapabilities { Encoders = [new EncoderOption { Codec = "h264_nvenc", Name = "Controlled H.264 response" }] } });
+                        if (request.Command == "probeMedia")
+                        {
+                            return System.Threading.Tasks.Task.FromResult(new WorkerReply { Status = initial, Capabilities = new RecordingEngineCapabilities { Encoders = [new EncoderOption { Codec = "h264_nvenc", Name = "Controlled H.264 response" }] } });
+                        }
                         Require(request.Command == "apply", "Unexpected correction command.");
                         var corrected = new WorkerStatus {
                             Instance = initial.Instance, Revision = ++revision,
@@ -147,5 +153,11 @@ internal static class ProfileDesktopChecks
         Dispatcher.UIThread.MainLoop(done.Token);
         return report.TryGetValue("result", out var value) && (string)value == "passed" ? 0 : 1;
     }
-    static void Require(bool value, string message) { if (!value) throw new Exception(message); }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new Exception(message);
+        }
+    }
 }

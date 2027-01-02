@@ -2,7 +2,13 @@ using F10Recorder;
 
 internal static class ReplayTransportBatchChecks
 {
-    static void Require(bool value, string message) { if (!value) throw new Exception(message); }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new Exception(message);
+        }
+    }
     static Exception Failure(Action action)
     {
         try { action(); } catch (Exception error) { return error; }
@@ -10,14 +16,23 @@ internal static class ReplayTransportBatchChecks
     }
     sealed class ObservedStream(byte[] bytes, Action firstRead = null, Action endRead = null) : MemoryStream(bytes)
     {
-        int first; internal int Busy, ReadCalls;
+        int _first; internal int Busy, ReadCalls;
         public override int Read(byte[] buffer, int offset, int count)
         {
             Interlocked.Increment(ref Busy);
             try
             {
-                ReadCalls++; if (Interlocked.Exchange(ref first, 1) == 0) firstRead?.Invoke();
-                int read = base.Read(buffer, offset, count); if (read == 0) endRead?.Invoke(); return read;
+                ReadCalls++;
+                if (Interlocked.Exchange(ref _first, 1) == 0)
+                {
+                    firstRead?.Invoke();
+                }
+                int read = base.Read(buffer, offset, count);
+                if (read == 0)
+                {
+                    endRead?.Invoke();
+                }
+                return read;
             }
             finally { Interlocked.Decrement(ref Busy); }
         }
@@ -57,11 +72,13 @@ internal static class ReplayTransportBatchChecks
                 var actual = ReplayTransportBatchIndex.Read(streams.Select(s => new ReplayTransportSource(s, s.Length)).ToArray(), 60, true, workers,
                     () => { checks++; Require(Environment.CurrentManagedThreadId == owner, "Worker invoked owner storage callback."); }, timing);
                 for (int n = 0; n < actual.Length; n++)
+                {
                     Require(actual[n].Sha256 == expected[n].Sha256 && actual[n].Bytes == expected[n].Bytes
                         && actual[n].Pictures.SequenceEqual(expected[n].Pictures) && actual[n].Audio.SequenceEqual(expected[n].Audio)
                         && actual[n].AudioFrames.SequenceEqual(expected[n].AudioFrames) && actual[n].Timing.SequenceEqual(expected[n].Timing)
                         && actual[n].Sps.Span.SequenceEqual(expected[n].Sps.Span) && actual[n].Pps.Span.SequenceEqual(expected[n].Pps.Span),
                         "Batch changed source ordering or complete transport evidence.");
+                }
                 Require(timing.Joined && timing.FinishedSources == 8 && timing.Workers == workers && timing.PeakActive is >= 1 and <= 4
                     && checks >= 3 && timing.WorkerAllocatedBytes > 0 && timing.ProcessAllocatedBytes >= timing.WorkerAllocatedBytes
                     && streams.All(s => s.Busy == 0 && s.CanRead), "Batch escaped readers, concealed worker allocation or disposed caller streams.");
@@ -72,7 +89,13 @@ internal static class ReplayTransportBatchChecks
                     && recorded.GetProperty("WorkerAllocatedBytes").GetInt64() == timing.WorkerAllocatedBytes,
                     "Serialized batch receipt lost worker closure, concurrency or allocation evidence.");
             }
-            finally { foreach (var stream in streams) stream.Dispose(); }
+            finally
+            {
+                foreach (var stream in streams)
+                {
+                    stream.Dispose();
+                }
+            }
         }
         foreach (bool damage in new[] { false, true })
         {
@@ -87,13 +110,24 @@ internal static class ReplayTransportBatchChecks
                     && (damage ? timing.FinishedSources is >= 1 and <= 8 : timing.FinishedSources == 8 && streams.All(s => s.ReadCalls > 0)),
                     "Unsupported eligibility canceled remaining sources or fatal failure returned before worker drain.");
             }
-            finally { foreach (var stream in streams) stream.Dispose(); }
+            finally
+            {
+                foreach (var stream in streams)
+                {
+                    stream.Dispose();
+                }
+            }
         }
         using (var release = new ManualResetEventSlim())
         {
             var order = new System.Collections.Concurrent.ConcurrentQueue<int>();
             var streams = new[] { new ObservedStream(bytes[0], () =>
-                { if (!release.Wait(TimeSpan.FromSeconds(2))) throw new TimeoutException("Reverse completion test did not release reader."); }, () => order.Enqueue(0)),
+                {
+                    if (!release.Wait(TimeSpan.FromSeconds(2)))
+                    {
+                        throw new TimeoutException("Reverse completion test did not release reader.");
+                    }
+                }, () => order.Enqueue(0)),
                 new ObservedStream(bytes[1], endRead: () => { order.Enqueue(1); release.Set(); }) };
             try
             {
@@ -101,7 +135,14 @@ internal static class ReplayTransportBatchChecks
                 Require(order.SequenceEqual(new[] { 1, 0 }) && actual[0].Sha256 == expected[0].Sha256 && actual[1].Sha256 == expected[1].Sha256,
                     "Reverse source completion changed result ordinals.");
             }
-            finally { release.Set(); foreach (var stream in streams) stream.Dispose(); }
+            finally
+            {
+                release.Set();
+                foreach (var stream in streams)
+                {
+                    stream.Dispose();
+                }
+            }
         }
         foreach (Exception injected in new Exception[] { new IOException("Original reader error."), new InvalidOperationException("Unexpected reader error."), new OperationCanceledException("Unrelated reader cancellation.") })
         {
@@ -123,8 +164,15 @@ internal static class ReplayTransportBatchChecks
             var primary = new IOException("Owner resource failure."); var secondary = new IOException("Worker read failure.");
             var streams = Enumerable.Range(0, 2).Select(n => new ObservedStream(bytes[n], () =>
             {
-                started.Signal(); if (!release.Wait(TimeSpan.FromSeconds(2))) throw new TimeoutException("Unit test failed to release readers.");
-                if (n == 1) throw secondary;
+                started.Signal();
+                if (!release.Wait(TimeSpan.FromSeconds(2)))
+                {
+                    throw new TimeoutException("Unit test failed to release readers.");
+                }
+                if (n == 1)
+                {
+                    throw secondary;
+                }
             })).ToArray();
             var timing = new ReplayTransportBatchTiming(); int owner = Environment.CurrentManagedThreadId;
             try
@@ -137,7 +185,14 @@ internal static class ReplayTransportBatchChecks
                 Require(ReferenceEquals(error, primary) && timing.Joined && timing.PeakActive == 2 && streams.All(s => s.Busy == 0 && s.CanRead),
                     "Owner failure was replaced, active readers escaped or caller ownership was lost.");
             }
-            finally { release.Set(); foreach (var stream in streams) stream.Dispose(); }
+            finally
+            {
+                release.Set();
+                foreach (var stream in streams)
+                {
+                    stream.Dispose();
+                }
+            }
         }
         using (var shared = new MemoryStream(bytes[0]))
             Require(Failure(() => ReplayTransportBatchIndex.Read([new(shared, shared.Length), new(shared, shared.Length)], 60, true, 2, null, new())) is IOException,
@@ -151,7 +206,13 @@ internal static class ReplayTransportBatchChecks
                     && timing.Joined && !timing.DeadlineExceeded && streams.All(s => s.CanRead),
                     "Cancellable reads changed source evidence or took ownership of caller streams.");
             }
-            finally { foreach (var stream in streams) stream.Dispose(); }
+            finally
+            {
+                foreach (var stream in streams)
+                {
+                    stream.Dispose();
+                }
+            }
         }
         using (var stream = new PendingAsyncStream(bytes[0], ignoreCancellation: false))
         {
@@ -159,7 +220,10 @@ internal static class ReplayTransportBatchChecks
             var error = Failure(() => ReplayTransportBatchIndex.Read([new(stream, stream.Length)], 60, true, 1, () =>
             {
                 Require(Environment.CurrentManagedThreadId == owner, "Async source invoked an external guard on a worker.");
-                if (++checks == 2) Require(stream.Entered.Task.Wait(TimeSpan.FromSeconds(1)), "Async reader failed to enter.");
+                if (++checks == 2)
+                {
+                    Require(stream.Entered.Task.Wait(TimeSpan.FromSeconds(1)), "Async reader failed to enter.");
+                }
             }, timing, cancellableReads: true, readDeadline: TimeSpan.FromMilliseconds(50)));
             var observedToken = stream.ObservedToken;
             Require(error is TimeoutException && timing.DeadlineExceeded && timing.Joined && stream.Pending == 0
@@ -195,8 +259,14 @@ internal static class ReplayTransportBatchChecks
             {
                 error = Failure(() => ReplayTransportBatchIndex.Read([new(stream, stream.Length)], 60, true, 1, () =>
                 {
-                    if (++checks == 2) Require(stream.Entered.Task.Wait(TimeSpan.FromSeconds(1)), "Uncooperative reader failed to enter.");
-                    if (timing.DeadlineExceeded && stream.Pending == 1 && ++drainChecks >= 2) drained.TrySetResult();
+                    if (++checks == 2)
+                    {
+                        Require(stream.Entered.Task.Wait(TimeSpan.FromSeconds(1)), "Uncooperative reader failed to enter.");
+                    }
+                    if (timing.DeadlineExceeded && stream.Pending == 1 && ++drainChecks >= 2)
+                    {
+                        drained.TrySetResult();
+                    }
                 }, timing, cancellableReads: true, readDeadline: TimeSpan.FromMilliseconds(50)));
             }
             finally { stream.Release.TrySetResult(0); release.GetAwaiter().GetResult(); }

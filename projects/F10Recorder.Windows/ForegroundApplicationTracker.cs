@@ -5,11 +5,11 @@ namespace F10Recorder
     internal sealed class ForegroundApplicationTracker : IDisposable
     {
 
-        readonly int excludedProcessId;
-        int uiProcessId;
-        IntPtr lastWindow;
-        IntPtr lastExternalWindow;
-        uint lastExternalProcess;
+        readonly int _excludedProcessId;
+        int _uiProcessId;
+        IntPtr _lastWindow;
+        IntPtr _lastExternalWindow;
+        uint _lastExternalProcess;
         internal string ApplicationName
         {
             get; private set;
@@ -19,7 +19,7 @@ namespace F10Recorder
         {
             using (var process = Process.GetCurrentProcess())
             {
-                excludedProcessId = process.Id;
+                _excludedProcessId = process.Id;
             }
             ApplicationName = "Desktop";
             Sample();
@@ -28,28 +28,28 @@ namespace F10Recorder
         {
             IntPtr window = Native.GetForegroundWindow();
             uint owner;
-            if (lastExternalWindow != IntPtr.Zero &&
-                (!Native.IsWindow(lastExternalWindow) ||
-                Native.GetWindowThreadProcessId(lastExternalWindow, out owner) == 0 || owner != lastExternalProcess))
+            if (_lastExternalWindow != IntPtr.Zero &&
+                (!Native.IsWindow(_lastExternalWindow) ||
+                Native.GetWindowThreadProcessId(_lastExternalWindow, out owner) == 0 || owner != _lastExternalProcess))
             {
-                lastExternalWindow = IntPtr.Zero;
+                _lastExternalWindow = IntPtr.Zero;
                 Update("Desktop");
             }
-            if (window == lastWindow && window != IntPtr.Zero)
+            if (window == _lastWindow && window != IntPtr.Zero)
             {
                 return ApplicationName;
             }
-            lastWindow = window;
+            _lastWindow = window;
             Native.GetWindowThreadProcessId(window, out uint foregroundProcess);
-            if (uiProcessId != 0 && foregroundProcess == uiProcessId)
+            if (_uiProcessId != 0 && foregroundProcess == _uiProcessId)
             {
                 return ApplicationName;
             }
-            string name = ApplicationFolders.WindowApplication(window, excludedProcessId);
+            string name = ApplicationFolders.WindowApplication(window, _excludedProcessId);
             if (name != null)
             {
-                lastExternalWindow = window;
-                Native.GetWindowThreadProcessId(window, out lastExternalProcess);
+                _lastExternalWindow = window;
+                Native.GetWindowThreadProcessId(window, out _lastExternalProcess);
                 Update(name);
             }
             return ApplicationName;
@@ -72,8 +72,8 @@ namespace F10Recorder
         }
         internal void ExcludeProcess(int id)
         {
-            uiProcessId = id;
-            lastWindow = IntPtr.Zero;
+            _uiProcessId = id;
+            _lastWindow = IntPtr.Zero;
         }
     }
 }

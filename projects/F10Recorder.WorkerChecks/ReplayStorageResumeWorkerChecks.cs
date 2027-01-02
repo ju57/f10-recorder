@@ -12,8 +12,14 @@ internal static class ReplayStorageResumeWorkerChecks
     internal static int Run(string root, string workerExecutable, bool initialAdmission = false)
     {
         root = Path.GetFullPath(root); workerExecutable = Path.GetFullPath(workerExecutable);
-        if (Directory.Exists(root)) throw new IOException("Use a fresh worker evidence directory.");
-        if (ReplayCalibrationCatalog.Load().Model != null) throw new IOException("Missing-model tracer requires an absent ordinary catalog; existing evidence is preserved.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Use a fresh worker evidence directory.");
+        }
+        if (ReplayCalibrationCatalog.Load().Model != null)
+        {
+            throw new IOException("Missing-model tracer requires an absent ordinary catalog; existing evidence is preserved.");
+        }
         Directory.CreateDirectory(root);
         string profile = Path.Combine(root, "profile"), security = Path.Combine(root, "ownership"), missingEngine = Path.Combine(root, "absent-engine");
         Directory.CreateDirectory(profile);
@@ -44,7 +50,10 @@ internal static class ReplayStorageResumeWorkerChecks
             Require(rejected.Error?.Contains("qualified capture headroom", StringComparison.OrdinalIgnoreCase) == true,
                 "Missing-model Resume must reject at storage preflight before profile Commit or engine/audio discovery.");
             AssertHeld(rejected);
-            foreach (var original in originals) Require(Hash(original.Key) == original.Value, "Rejected Resume changed profile/state/retained media.");
+            foreach (var original in originals)
+            {
+                Require(Hash(original.Key) == original.Value, "Rejected Resume changed profile/state/retained media.");
+            }
             Require(latch.Read().HoldId == held.HoldId && !Directory.Exists(missingEngine), "Rejected Resume changed the named hold or touched the absent engine root.");
             checks.Add(initialAdmission ? "initial-missing-model-admission-rejected-before-commit-and-engine-discovery" : "missing-model-resume-rejected-before-commit-and-engine-discovery");
             var oversized = new Settings { ReplayMinutes = 30, BitrateMbps = 100, ReplayCacheBudgetBytes = 10_000_000_000 };
@@ -56,7 +65,10 @@ internal static class ReplayStorageResumeWorkerChecks
             AssertHeld(budgetRejected);
             Require(JsonSerializer.Serialize(initial.Status.Config, WorkerProtocol.Json) == JsonSerializer.Serialize(budgetRejected.Status.Config, WorkerProtocol.Json),
                 "Budget rejection silently changed actual quality, duration or settings.");
-            foreach (var original in originals) Require(Hash(original.Key) == original.Value, "Long-profile rejection changed originals or footage.");
+            foreach (var original in originals)
+            {
+                Require(Hash(original.Key) == original.Value, "Long-profile rejection changed originals or footage.");
+            }
             Require(!Directory.Exists(missingEngine), "Impossible-profile rejection reached engine discovery.");
             checks.Add("actual-worker-impossible-long-profile-requires-explicit-change-without-media-loss");
             AssertHeld(Call("restart"));
@@ -76,7 +88,10 @@ internal static class ReplayStorageResumeWorkerChecks
             {
                 try
                 {
-                    if (!worker.HasExited) Quit();
+                    if (!worker.HasExited)
+                    {
+                        Quit();
+                    }
                     Require(worker.HasExited, "Owned paused worker absence is unconfirmed.");
                 }
                 catch (Exception ex)
@@ -91,7 +106,10 @@ internal static class ReplayStorageResumeWorkerChecks
         report["startupPreserved"] = Startup() == startup;
         report["initialAdmission"] = initialAdmission;
         report["effects"] = "Two serial isolated paused workers, current-user pipe, hidden Ctrl+Alt+Shift F4-F6 shortcuts, tiny fixtures and read-only startup state. No engine/probe/capture/GPU/audio/visible UI/startup write/install. Missing-model admission rejection is controlled negative evidence, not positive qualified capture acceptance.";
-        if (!normal || fallback || !(bool)report["startupPreserved"]) report["result"] = "failed";
+        if (!normal || fallback || !(bool)report["startupPreserved"])
+        {
+            report["result"] = "failed";
+        }
         File.WriteAllText(Path.Combine(root, "storage-resume-worker.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"Storage Resume paused-worker checks: {report["result"]}; {checks.Count} checks");
         return (string)report["result"] == "passed" ? 0 : 1;
@@ -100,7 +118,10 @@ internal static class ReplayStorageResumeWorkerChecks
         {
             worker?.Dispose();
             var launch = new ProcessStartInfo(workerExecutable) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string arg in new[] { "--profile-correction-worker", profile, "--ownership-root", security, "--engine-root", missingEngine }) launch.ArgumentList.Add(arg);
+            foreach (string arg in new[] { "--profile-correction-worker", profile, "--ownership-root", security, "--engine-root", missingEngine })
+            {
+                launch.ArgumentList.Add(arg);
+            }
             worker = Process.Start(launch) ?? throw new IOException("Paused worker failed to launch.");
         }
         WorkerReply Call(string command, bool value = false, Settings settings = null)
@@ -132,5 +153,9 @@ internal static class ReplayStorageResumeWorkerChecks
         var value = key?.GetValue("F10Recorder", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         return JsonSerializer.Serialize(new { value, kind = value == null ? "absent" : key.GetValueKind("F10Recorder").ToString() });
     }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
 }

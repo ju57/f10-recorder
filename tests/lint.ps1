@@ -1,6 +1,7 @@
 using namespace Microsoft.CodeAnalysis.CSharp.Syntax
 using namespace System.Management.Automation.Language
 
+[CmdletBinding(PositionalBinding=$false)]
 param([Parameter(ValueFromRemainingArguments)][string[]]$Paths)
 $ErrorActionPreference = 'Stop'
 
@@ -85,9 +86,9 @@ function Get-SourceLine($Node) {
     $Node.GetLocation().GetLineSpan().StartLinePosition.Line + 1
 }
 
-function Find-ConventionViolation([string]$File) {
+function Find-ConventionViolation([string]$File, [string]$Source) {
     # Use the Roslyn syntax tree shipped with PowerShell. No project evaluation or restore.
-    $root = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($File)).GetRoot()
+    $root = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($Source).GetRoot()
     foreach ($node in $root.DescendantNodes()) {
         if ($node -is [FieldDeclarationSyntax]) {
             # Contract names can be fixed outside the current file.
@@ -114,20 +115,21 @@ function Find-ConventionViolation([string]$File) {
     }
 }
 
+function Get-GitPaths {
+    $names = git @args
+    if ($LASTEXITCODE) { throw "Cannot enumerate sources with git $args" }
+    ($names -join "`n") -split "`0" | Where-Object { $_ }
+}
+
 if (!$Paths) {
-    $Paths = git -c core.quotePath=false ls-files --cached --others --exclude-standard -- ':(icase)*.ps1' ':(icase)*.psm1'
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    # Keep covering every product source path added after adoption, including untracked files.
-    $base = '0285d82d82722a61254a0f68a3f687d2d1deb966'
-    $Paths += git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only $base -- ':(icase)projects/*.cs' ':(icase)src/*.cs'
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    $Paths += git -c core.quotePath=false ls-files --others --exclude-standard -- ':(icase)projects/*.cs' ':(icase)src/*.cs'
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    # The index still lists C# paths deleted in the working tree.
+    $Paths = Get-GitPaths ls-files -z --cached --others --exclude-standard -- ':(icase)*.cs' ':(icase)*.ps1' ':(icase)*.psm1' |
+        Where-Object { $_ -notlike '*.cs' -or (Test-Path -LiteralPath $_ -PathType Leaf) }
 }
 $issues = foreach ($path in $Paths) {
-    $file = Get-Item -LiteralPath $path
+    $file = Get-Item -LiteralPath $path -Force
     switch ($file.Extension) {
-        '.cs' { Find-ConventionViolation $file.FullName }
+        '.cs' { Find-ConventionViolation $file.FullName ([IO.File]::ReadAllText($file.FullName)) }
         '.ps1' { Find-NativeFailure $file.FullName }
         '.psm1' { Find-NativeFailure $file.FullName }
         default { throw "Unsupported source path $path" }

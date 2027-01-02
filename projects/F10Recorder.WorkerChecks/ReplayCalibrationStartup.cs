@@ -11,10 +11,14 @@ namespace F10Recorder;
 // qualification, automatic retry or default-account catalog write exists here.
 internal static class ReplayCalibrationStartup
 {
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
+    static void Require(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     static string Hash(string path) { using var file = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(file)); }
-    static void Write(string root, string name, object value) => File.WriteAllText(Path.Combine(root, name + ".json"), JsonSerializer.Serialize(value, Json));
+    static void Write(string root, string name, object value) => File.WriteAllText(Path.Combine(root, name + ".json"), JsonSerializer.Serialize(value, s_json));
     internal static string[] NormalizeCaptureArguments(IReadOnlyList<string> arguments, string cell, string expectedCacheRoot = null)
     {
         Require(arguments.Count > 0, "Capture arguments are empty.");
@@ -55,11 +59,16 @@ internal static class ReplayCalibrationStartup
         var plan = admission.GetProperty("plan").Deserialize<CalibrationPlan>();
         plan = plan with { Root = Path.GetFullPath(plan.Root) };
         ValidateResources(plan);
-        foreach (var file in plan.Files) Require(Hash(file.Key) == file.Value, "Startup diagnostic input changed: " + file.Key);
+        foreach (var file in plan.Files)
+        {
+            Require(Hash(file.Key) == file.Value, "Startup diagnostic input changed: " + file.Key);
+        }
         string assembly = typeof(ReplayCalibrationStartup).Assembly.Location, runtime = Path.GetDirectoryName(assembly);
         foreach (string file in new[] { Environment.ProcessPath, assembly, Path.Combine(runtime, "F10Recorder.Windows.dll"),
             Path.Combine(runtime, "F10Recorder.Core.dll"), Path.Combine(runtime, "F10Recorder.WorkerChecks.deps.json"), Path.Combine(runtime, "F10Recorder.WorkerChecks.runtimeconfig.json") })
+        {
             Require(plan.Files.ContainsKey(Path.GetFullPath(file)), "Unbound startup runtime.");
+        }
         MediaDependency.RootDirectory = plan.EngineRoot;
         string engine = MediaDependency.ResolveExecutable();
         Require(plan.Files.GetValueOrDefault(Path.GetFullPath(engine)) == Hash(engine), "Unbound startup engine.");
@@ -107,8 +116,14 @@ internal static class ReplayCalibrationStartup
             Require(bounds.Width == 1920 && bounds.Height == 1080, "Startup reference requires primary1920x1080.");
             sampler.BeginActive();
             var start = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
-            if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) start.ArgumentList.Add(assembly);
-            foreach (string value in new[] { "--calibration-fixture", cell, "T02" }) start.ArgumentList.Add(value);
+            if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            {
+                start.ArgumentList.Add(assembly);
+            }
+            foreach (string value in new[] { "--calibration-fixture", cell, "T02" })
+            {
+                start.ArgumentList.Add(value);
+            }
             fixture = Process.Start(start); fixtureJob.Add(fixture);
             Write(cell, "fixture-start", new { pid = fixture.Id, utc = fixture.StartTime.ToUniversalTime() });
             var readyClock = Stopwatch.StartNew();
@@ -150,7 +165,10 @@ internal static class ReplayCalibrationStartup
                     source.CheckCaptureHealth(entries.Count == 0 ? 0 : entries[^1].End);
                     var health = capture.ReadHealth(); trace.WriteLine(JsonSerializer.Serialize(health)); trace.Flush();
                     if (!health.Healthy) { Write(cell, "capture-health-failure", health); throw new IOException("Startup capture unhealthy: " + JsonSerializer.Serialize(health)); }
-                    if (health.ProgressSeconds >= 8 && health.EncodedFrames >= 120 && segments >= 5) break;
+                    if (health.ProgressSeconds >= 8 && health.EncodedFrames >= 120 && segments >= 5)
+                    {
+                        break;
+                    }
                     Require(bootstrap.Elapsed.TotalSeconds < 25, "Startup source did not deliver the required progress/frames/segments.");
                     Thread.Sleep(100);
                 }
@@ -161,7 +179,10 @@ internal static class ReplayCalibrationStartup
         catch (Exception ex)
         {
             failure = ex;
-            if (capture != null) Write(cell, "health-at-failure-before-cleanup", capture.ReadHealth());
+            if (capture != null)
+            {
+                Write(cell, "health-at-failure-before-cleanup", capture.ReadHealth());
+            }
         }
         finally
         {
@@ -170,7 +191,11 @@ internal static class ReplayCalibrationStartup
             {
                 if (capture == null && creating != null)
                 {
-                    try { if (creating.Wait(15000)) capture = creating.GetAwaiter().GetResult(); } catch (AggregateException) { }
+                    try { if (creating.Wait(15000))
+                    {
+                        capture = creating.GetAwaiter().GetResult();
+                    }
+                    } catch (AggregateException) { }
                     Require(creating.IsCompleted, "Startup bootstrap cleanup unconfirmed.");
                 }
                 if (capture != null)
@@ -178,7 +203,10 @@ internal static class ReplayCalibrationStartup
                     capture.StopCapture();
                     Write(cell, "capture-exit", new { capture.HasExited, capture.CaptureExitCode, capture.CaptureProducerAbsent, capture.ErrorTail });
                     Require(capture.HasExited && capture.CaptureProducerAbsent, "Startup capture producer absence unconfirmed.");
-                    if (success) Require(capture.CaptureExitCode == 0 && string.IsNullOrWhiteSpace(capture.ErrorTail), "Startup capture did not exit normally with empty diagnostics.");
+                    if (success)
+                    {
+                        Require(capture.CaptureExitCode == 0 && string.IsNullOrWhiteSpace(capture.ErrorTail), "Startup capture did not exit normally with empty diagnostics.");
+                    }
                 }
             }
             catch (Exception ex) { success = false; failure = new AggregateException("Startup source cleanup failed.", new[] { failure, ex }.OfType<Exception>()); }

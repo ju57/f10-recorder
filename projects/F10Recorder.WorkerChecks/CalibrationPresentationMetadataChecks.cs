@@ -14,7 +14,9 @@ internal static class CalibrationPresentationMetadataChecks
     {
         root=Path.GetFullPath(root);
         if(!root.StartsWith(Path.GetFullPath("artifacts")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)||Directory.Exists(root)||File.Exists(root))
+        {
             throw new IOException("Fresh ignored generated metadata root required");
+        }
         Directory.CreateDirectory(root);var watch=Stopwatch.StartNew();var cases=new List<object>();
         var spec=new PresentationMethod(PresentationMethod.Identity,0,@"\\.\DISPLAY1",0,0,1920,1080,PresentationMethod.MarkerProtectionScope,PresentationMethod.MonotonicMarkerScope);
         string hash=new('A',64);var start=new PresentationStart(hash,"H03",123,456,"generated-nonce",900);
@@ -40,14 +42,24 @@ internal static class CalibrationPresentationMetadataChecks
         {
             var files=Directory.GetFiles(root,"*",SearchOption.AllDirectories);
             if(watch.Elapsed.TotalSeconds>=30||files.Length>64||files.Sum(f=>new FileInfo(f).Length)>1048576)
+            {
                 throw new IOException("Generated metadata30s/64files/1MiB bound");
+            }
         }
-        void Reset(){Bound();foreach(var file in baseline)File.WriteAllBytes(Path.Combine(root,file.Key),file.Value);}
+        void Reset(){Bound();foreach(var file in baseline)
+        {
+            File.WriteAllBytes(Path.Combine(root,file.Key),file.Value);
+        }
+        }
         void Change(string name,Action<JsonObject> edit)
         {string p=Path.Combine(root,name);var node=JsonNode.Parse(File.ReadAllBytes(p)).AsObject();edit(node);File.WriteAllBytes(p,JsonSerializer.SerializeToUtf8Bytes(node));}
         bool Reject(Action body)
         {try{body();return false;}catch(Exception e)when(e is IOException or JsonException or FormatException or OverflowException or KeyNotFoundException or InvalidOperationException){return true;}}
-        void Need(string name,bool result){if(!result)throw new IOException("Generated metadata check failed: "+name);cases.Add(new{name,passed=true});Bound();}
+        void Need(string name,bool result){if(!result)
+        {
+            throw new IOException("Generated metadata check failed: "+name);
+        }
+        cases.Add(new{name,passed=true});Bound();}
         void Bad(string name,Action mutation)
         {Reset();mutation();Need(name,Reject(()=>CalibrationPresentationReference.ReadClosed(root,1260,1000,hash,spec)));}
         void C(string field,object value)=>Change(CalibrationPresentationReference.ClosureName,n=>n[field]=JsonSerializer.SerializeToNode(value));
@@ -114,14 +126,20 @@ internal static class CalibrationPresentationMetadataChecks
         Need("retained-cannot-omit-accepted-native-method",Reject(()=>CalibrationPresentationIntegration.ValidateRetainedMethod(null,closure)));
         string warmTrace="ordinal,id,present,before,after,accumulated,coalesced,protected,released\n"+
             string.Concat(Enumerable.Range(1,7).Select(i=>$"{i},{99+i},{900+i*100},{899+i*100},{901+i*100},{(i==1?4:i==2?6:i==4?2:1)},0,1,1\n"));
-        Reset();Trace(warmTrace);ReadyAt(1550);foreach(string field in new[]{"Acquired","Released","Produced","Committed","Rows"})C(field,7);
+        Reset();Trace(warmTrace);ReadyAt(1550);foreach(string field in new[]{"Acquired","Released","Produced","Committed","Rows"})
+        {
+            C(field,7);
+        }
         var warmed=CalibrationPresentationReference.ReadClosed(root,1560,1000,hash,spec);warmed.CheckFrame(105,1550,0);
         Need("closed-parser-replays-preReady-bootstrap-and-flagged-rows",warmed.Birth(105).Present==1500);
         Need("closed-parser-discarded-prefix-ID-cannot-qualify",Reject(()=>warmed.CheckFrame(102,1200,0)));
         ReadyAt(1450);Need("closed-parser-bootstrap-computed-Ready-boundary-cannot-be-backdated",Reject(()=>CalibrationPresentationReference.ReadClosed(root,1560,1000,hash,spec)));
         string repeatedTrace="ordinal,id,present,before,after,accumulated,coalesced,protected,released\n"+
             string.Concat(Enumerable.Range(1,6).Select(i=>$"{i},{(i<5?99+i:i==5?103:104)},{900+i*100},{899+i*100},{901+i*100},{(i==5?3:1)},0,1,1\n"));
-        Reset();Trace(repeatedTrace);foreach(string field in new[]{"Acquired","Released","Produced","Committed","Rows"})C(field,6);
+        Reset();Trace(repeatedTrace);foreach(string field in new[]{"Acquired","Released","Produced","Committed","Rows"})
+        {
+            C(field,6);
+        }
         var repeated=CalibrationPresentationReference.ReadClosed(root,1260,1000,hash,spec);repeated.CheckFrame(103,1290,0);repeated.CheckFrame(103,1400,0);
         Need("v5-closed-sameID-Ac3-retains-birth-and-eventual-clean-next",repeated.Birth(103).Present==1300&&repeated.Birth(104).Present==1500);
         Trace(repeatedTrace.Replace("5,103,","5,104,",StringComparison.Ordinal));Need("v5-closed-changed-ID-Ac3-still-rejects",Reject(()=>CalibrationPresentationReference.ReadClosed(root,1260,1000,hash,spec)));
@@ -149,7 +167,9 @@ internal static class CalibrationPresentationMetadataChecks
         Need("v5-closed-reader-rejects-adjacent-ac2",Reject(()=>CalibrationPresentationReference.ReadClosed(root,1260,1000,hash,spec)));
         Change(CalibrationPresentationReference.RequestName,n=>n["MethodHash"]=adjacentHash);
         foreach(string name in new[]{CalibrationPresentationReference.ReadyName,CalibrationPresentationReference.ClosureName})
+        {
             Change(name,n=>{n["Method"]=adjacent.Method;n["MethodHash"]=adjacentHash;n["Request"]["MethodHash"]=adjacentHash;});
+        }
         var bounded=CalibrationPresentationReference.ReadClosed(root,1260,1000,adjacentHash,adjacent);
         Need("v6-closed-reader-bounds-adjacent-birth",bounded.Birth(103) is {EarliestPresent:1200,Present:1300});
         double tolerance=1000*(1d/60+.002);
@@ -172,7 +192,9 @@ internal static class CalibrationPresentationMetadataChecks
         Need("v6-closed-reader-rejects-skipped-ac2",Reject(()=>CalibrationPresentationReference.ReadClosed(root,1260,1000,adjacentHash,adjacent)));
         Change(CalibrationPresentationReference.RequestName,n=>n["QualifySavedPictures"]=true);
         foreach(string name in new[]{CalibrationPresentationReference.ReadyName,CalibrationPresentationReference.ClosureName})
+        {
             Change(name,n=>n["Request"]["QualifySavedPictures"]=true);
+        }
         PresentationTimeline Saved(int? last)=>CalibrationPresentationReference.ReadClosed(root,1260,1000,adjacentHash,adjacent,last);
         string badTail=adjacentTrace.Replace("1401,1,0,1,1","1401,3,0,1,1",StringComparison.Ordinal);
         Trace(badTail);

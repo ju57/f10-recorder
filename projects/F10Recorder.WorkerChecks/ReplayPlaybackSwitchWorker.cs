@@ -17,36 +17,36 @@ internal static partial class ReplayCalibrationRun
         public string Diagnostics => "Closed switch fixture";
         public string OutputDemandIdentity => ReplayReferenceModel.ExporterIdentity;
         public readonly ManualResetEventSlim Registered = new(), Entered = new(), Release = new();
-        readonly ReplayCalibrationAvailability calibration;
-        readonly string scope;
-        readonly List<Segment> history = [];
-        readonly string[] hashes;
+        readonly ReplayCalibrationAvailability _calibration;
+        readonly string _scope;
+        readonly List<Segment> _history = [];
+        readonly string[] _hashes;
 
         internal SwitchSource(string directory, ReplayPlaybackKey key, ReplayCalibrationAvailability model, string scope)
         {
             TrustedStorage.CreatePrivateDirectory(directory);
             Key = key;
-            calibration = model;
-            this.scope = scope;
+            _calibration = model;
+            this._scope = scope;
             ReplayInfo = new(directory, Path.Combine(directory, "segments.csv"), 60, 20, 60, "h264_nvenc", ".ts", false, key.Audio)
                 { TrackLayout = key.TrackLayout };
             for (int i = 0; i < 5; i++)
             {
                 string path = Path.Combine(directory, $"chunk-{i:D9}.ts");
                 File.WriteAllText(path, $"Closed switch placeholder {i}");
-                history.Add(new Segment { Path = path, Start = i, End = i + 1 });
+                _history.Add(new Segment { Path = path, Start = i, End = i + 1 });
             }
-            hashes = history.Select(s => HashFile(s.Path)).ToArray();
+            _hashes = _history.Select(s => HashFile(s.Path)).ToArray();
         }
-        public bool HistoryIntact() => !Stopped && !Released && hashes.SequenceEqual(history.Select(s => HashFile(s.Path)));
-        public List<Segment> ReadSegments() => [.. history];
+        public bool HistoryIntact() => !Stopped && !Released && _hashes.SequenceEqual(_history.Select(s => HashFile(s.Path)));
+        public List<Segment> ReadSegments() => [.. _history];
         public double SaveCutoffAt(long timestamp) => 4.5;
         public void FreezeAt(long timestamp) { }
         public void CheckCaptureHealth(double completedEnd) { }
         public void StopCapture() => Stopped = true;
         public void Dispose() => Released = true;
         public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection) =>
-            calibration.Estimate(selection, scope, ReplayInfo.Directory);
+            _calibration.Estimate(selection, _scope, ReplayInfo.Directory);
         public void Export(IReadOnlyList<string> arguments, string snapshot)
         {
             Entered.Set();
@@ -78,7 +78,9 @@ internal static partial class ReplayCalibrationRun
             CaptureSession.StartingForChecks = source => {
                 prelaunch(source);
                 if (!permitSingleTake)
+                {
                     throw new OperationCanceledException("Offline playback check stopped before acquisition.");
+                }
             };
         }
         var exit = new TaskCompletionSource<int>();
@@ -98,7 +100,10 @@ internal static partial class ReplayCalibrationRun
         string instance = null;
         WorkerReply Call(WorkerRequest request)
         {
-            if (request.AfterEvent < 0) request.AfterEvent = 0;
+            if (request.AfterEvent < 0)
+            {
+                request.AfterEvent = 0;
+            }
             request.AttachUi = true;
             var reply = WorkerProtocol.CallAsync(data, request, token).GetAwaiter().GetResult();
             Require(reply.Error == null || request.Command == "apply", reply.Error);
@@ -140,8 +145,14 @@ internal static partial class ReplayCalibrationRun
     {
         var next = call(new()).Status.Config;
         next.SystemAudio = audio;
-        if (layout != null) next.AudioTracks = layout;
-        if (endpoint != null) next.PlaybackEndpointId = endpoint; // keep the same display label
+        if (layout != null)
+        {
+            next.AudioTracks = layout;
+        }
+        if (endpoint != null)
+        {
+            next.PlaybackEndpointId = endpoint; // keep the same display label
+        }
         string operation = Guid.NewGuid().ToString("N");
         var reply = call(new() { Command = "apply", OperationId = operation, Settings = next, Value = WindowsStartup.Enabled });
         Require(reply.Status.CompletedApply == operation && !reply.Status.Applying

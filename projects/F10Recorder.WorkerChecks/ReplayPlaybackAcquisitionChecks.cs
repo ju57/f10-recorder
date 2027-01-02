@@ -19,8 +19,14 @@ internal static partial class ReplayCalibrationRun
         GeneratedSignal generated = null)
     {
         bool dual = plan.Key.TrackLayout == AudioTrackLayout.Separate;
-        if (dual) RequireGeneratedMinute(plan, generated);
-        else Require(generated == null, "Generated microphone requires a separate offline minute.");
+        if (dual)
+        {
+            RequireGeneratedMinute(plan, generated);
+        }
+        else
+        {
+            Require(generated == null, "Generated microphone requires a separate offline minute.");
+        }
         long limit = dual ? 64_000_000 : 10_000_000;
         CheckRehearsalPath(plan, root);
         Require(source.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
@@ -86,7 +92,13 @@ internal static partial class ReplayCalibrationRun
                 lease.VerifyUnchanged();
                 signal?.VerifyUnchanged();
             }
-            finally { if (absent) inputs.Dispose(); }
+            finally
+            {
+                if (absent)
+                {
+                    inputs.Dispose();
+                }
+            }
             using var publisher = new ReplayPublicationLease(partial);
             var owner = new ReplayPublicationLease(partial);
             try
@@ -252,13 +264,13 @@ internal static partial class ReplayCalibrationRun
             && !CalibrationFixturePublication.IsVolatile("creator-exit-packet-export-0.json")
             && !CalibrationFixturePublication.IsVolatile("unrelated.json.tmp"));
         var video = new ReplaySessionInfo("<session>", "<manifest>", 60, 20, 60, "h264_nvenc", ".ts", true, false);
-        foreach (string heldLabel in Order.Skip(3))
+        foreach (string heldLabel in s_order.Skip(3))
         {
             double offset = PlaybackTriggerOffset(heldLabel, true);
             Check(heldLabel + "-staging-candidate", ReplaySavePreparation.Candidate(video, new(offset, 60 + offset, 60),
                 new Segment { Start = 0, End = 1 }) != null);
         }
-        Check("six-pairs-twelve-probes", plan.Labels.SequenceEqual(Order) && limits.Probes == 12 && limits.Children == 73
+        Check("six-pairs-twelve-probes", plan.Labels.SequenceEqual(s_order) && limits.Probes == 12 && limits.Children == 73
             && limits.ValidationChildren == 30 && limits.OfflineSeconds == 2040 && limits.WholeSeconds == 7440
             && limits.AcquisitionSeconds == 180 && limits.FixtureSeconds == 375 && limits.InspectionSeconds == 80);
         Check("video-only-recipes", plan.Context.Arguments.Contains("-an") && plan.ExactExport.Contains("-an")
@@ -316,7 +328,7 @@ internal static partial class ReplayCalibrationRun
         string failed = Path.Combine(folder, "failed-manifest.json");
         Write(failed, index with { exit = 1 });
         Reject("failed-manifest", () => { using var files = new RetainedFiles(failed, HashFile(failed)); });
-        var receipt = ReplayCalibrationCatalogChecks.PlaybackFixture(folder, VideoCell);
+        var receipt = ReplayCalibrationCatalogChecks.PlaybackFixture(folder, s_videoCell);
         var retained = new PlaybackOutput(receipt.Measurement.Sources[0], receipt.Inventories[0]);
         var fallback = new PlaybackOutput(receipt.Measurement.LegacyOutputs[0], receipt.Inventories[PairCount]);
         var resume = new PlaybackSequence(plan with { Root = Path.Combine(folder, "resume") }, host);
@@ -361,9 +373,11 @@ internal static partial class ReplayCalibrationRun
                 var selection = new ReplayOutputSelection(Output(legacy).Sample.RequestSelectionHash, plan.Exporter, cell, 60, true, inputs);
                 var demand = sequence.Demand(legacy, selection, scope, buffer);
                 if (i == 0)
+                {
                     Check(legacy ? "exact-open-recheck" : "packet-open-recheck",
                         sequence.Recheck(selection with { Closed = false }, scope, buffer).CoversOpenTail);
-                Check(label + (legacy ? "-exact" : "-packet"), key == VideoCell && demand.Kind == (i < 3
+                }
+                Check(label + (legacy ? "-exact" : "-packet"), key == s_videoCell && demand.Kind == (i < 3
                     ? ReplayOutputEvidenceKind.SourceBound : ReplayOutputEvidenceKind.CalibratedEstimate));
             }
             if (i >= 3)
@@ -409,25 +423,25 @@ internal static partial class ReplayCalibrationRun
         string held = Path.Combine(plan.Root, "H03");
         string isolated = Path.Combine(folder, "isolated-catalog");
         TrustedStorage.CreatePrivateDirectory(isolated);
-        var pin = new ReplayPlaybackBinding(isolated, VideoCell, digest, ReplayCalibrationCatalog.PlaybackRevision);
-        string copy = Path.Combine(isolated, VideoCell.FileName);
-        ReplayCalibrationAvailability ReadPrivate() => ReplayCalibrationCatalog.LoadForSource(VideoCell, false, pin);
+        var pin = new ReplayPlaybackBinding(isolated, s_videoCell, digest, ReplayCalibrationCatalog.PlaybackRevision);
+        string copy = Path.Combine(isolated, s_videoCell.FileName);
+        ReplayCalibrationAvailability ReadPrivate() => ReplayCalibrationCatalog.LoadForSource(s_videoCell, false, pin);
         Check("private-missing", ReadPrivate().Model == null);
         File.WriteAllText(copy, "{");
         Check("private-corrupt", ReadPrivate().Model == null);
         File.Move(copy, copy + ".invalid");
-        File.Copy(Path.Combine(folder, "controlled-readback", VideoCell.FileName), copy);
-        var foreign = ReplayCalibrationCatalog.LoadPlaybackFrom(isolated, VideoCell, host.Identity);
+        File.Copy(Path.Combine(folder, "controlled-readback", s_videoCell.FileName), copy);
+        var foreign = ReplayCalibrationCatalog.LoadPlaybackFrom(isolated, s_videoCell, host.Identity);
         Require(foreign.Model?.Playback != null, "Expected controlled video receipt.");
         pin = foreign.Model.Playback;
         Check("private-wrong-host", ReadPrivate().Model == null);
-        Check("private-wrong-source", ReplayCalibrationCatalog.LoadForSource(VideoCell, true, pin).Model == null);
+        Check("private-wrong-source", ReplayCalibrationCatalog.LoadForSource(s_videoCell, true, pin).Model == null);
         using (var isolatedGuard = new ReplayStorageCoordinator(new(held, isolated), new(isolated), qualification: pin))
         {
             var silent = new Settings { SystemAudio = false, ReplayMinutes = 1, CaptureMode = "monitor" };
             Reject("private-invalid-admission", () => isolatedGuard.RequireAdmission(held, held, silent));
             File.Move(copy, copy + ".withdrawn");
-            Reject("private-withdrawn-resume", () => isolatedGuard.RequireResume(held, held, VideoCell));
+            Reject("private-withdrawn-resume", () => isolatedGuard.RequireResume(held, held, s_videoCell));
         }
         Reject("cannot-repeat", () => sequence.Finish(100, digest, digest));
         var detached = JsonSerializer.Deserialize<ReplayReferenceModel>(JsonSerializer.Serialize(sequence.HeldOut));

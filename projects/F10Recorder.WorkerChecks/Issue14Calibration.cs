@@ -7,19 +7,22 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    static readonly object nativeChildGate = new();
-    static string nativeChildRoot;
-    static int nativeChildren;
-    static int nativeChildLimit = 48;
+    static readonly object s_nativeChildGate = new();
+    static string s_nativeChildRoot;
+    static int s_nativeChildren;
+    static int s_nativeChildLimit = 48;
     static void AdmitNativeChild(string role)
     {
-        if (nativeChildRoot == null) return;
-        lock (nativeChildGate)
+        if (s_nativeChildRoot == null)
         {
-            Require(nativeChildren < nativeChildLimit, "Authorized native child ceiling reached before launch.");
-            playbackAdmissions?.Admit(role);
-            int ordinal = ++nativeChildren;
-            File.AppendAllText(Path.Combine(nativeChildRoot, "child-admissions.jsonl"), JsonSerializer.Serialize(new { ordinal, role, utc = DateTime.UtcNow }) + "\n");
+            return;
+        }
+        lock (s_nativeChildGate)
+        {
+            Require(s_nativeChildren < s_nativeChildLimit, "Authorized native child ceiling reached before launch.");
+            s_playbackAdmissions?.Admit(role);
+            int ordinal = ++s_nativeChildren;
+            File.AppendAllText(Path.Combine(s_nativeChildRoot, "child-admissions.jsonl"), JsonSerializer.Serialize(new { ordinal, role, utc = DateTime.UtcNow }) + "\n");
         }
     }
     internal static bool Exact14(CalibrationPlan p) => p?.ReplayExporterRecipe == ReplayExactExport.Recipe && (p.ProductionQualification || p.MaximumChildren is 48 or 68 or 80 or 96 or 97 or 105 or 118 or 122 or 125 or 129 or 137 or 141 or 145 or 147 or 151);
@@ -31,7 +34,7 @@ internal static partial class ReplayCalibrationRun
         bool corrected = p?.MaximumChildren == 68;
         bool leased = p?.MaximumChildren == 80;
         bool readonlyRuntime = p?.MaximumChildren is 96 or 97 or 105;
-        Require(p != null && p.Order?.SequenceEqual(Order) == true && p.ReplayExporterRecipe == ReplayExactExport.Recipe
+        Require(p != null && p.Order?.SequenceEqual(s_order) == true && p.ReplayExporterRecipe == ReplayExactExport.Recipe
             && p.ValidationChildren == 8 && (readonlyRuntime ? (p.MaximumChildren == 105 ? p.RetainedChildren == 68 : p.MaximumChildren == 97 ? p.RetainedChildren == 60 : p.RetainedChildren == 52) && p.SourceComponentBytes == 850_000_000
                 && p.OutputComponentBytes == 1_100_000_000 && p.RetainedBudgetBytes == 18_000_000_000 && p.RetainActiveOutputHandles
                 && p.ReadonlyValidationPhases && p.BudgetBytes == (p.MaximumChildren == 105 ? 32_000_000_000 : 30_000_000_000)
@@ -148,7 +151,7 @@ internal static partial class ReplayCalibrationRun
             }
             phase = new { startedUtc = started, receipt = Path.GetFullPath(phaseReceipt), conservativeRemainingSeconds = 3900, rehearsal };
         }
-        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, Order, histories, retainedSeconds, retainedChildren,
+        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, s_order, histories, retainedSeconds, retainedChildren,
             MaximumChildren: queuedTrace ? 105 : readonlyRuntime ? 96 : leased ? 80 : corrected ? 68 : 48, BudgetBytes: budget, StopBytes: stop, DeadlineSeconds: deadline,
             RetainedOfflineSeconds: retainedOffline, MetadataHandleRoots: histories, ReuseCurrentMetadataHandles: true,
             DirectoryLimit: readonlyRuntime ? 4096 : leased ? 3072 : 2048, OutputComponentBytes: outputComponent, RetainedBudgetBytes: readonlyRuntime ? 18_000_000_000 : leased ? 14_000_000_000 : corrected ? 8_000_000_000 : 6_000_000_000,
@@ -157,9 +160,11 @@ internal static partial class ReplayCalibrationRun
             RehearsalReuseRoot: retainedDummyRoot == null ? null : Path.GetFullPath(retainedDummyRoot), SourceComponentBytes: sourceComponent,
             RetainActiveOutputHandles: leased, ReadonlyValidationPhases: readonlyRuntime);
         if (p.RehearsalReuseRoot != null)
+        {
             Require(histories.Contains(p.RehearsalReuseRoot, StringComparer.OrdinalIgnoreCase)
                 && File.Exists(Path.Combine(p.RehearsalReuseRoot, "T01", "buffer", "session-dummy", "segments.csv")),
                 "Rehearsal reuse must name retained dummy source evidence.");
+        }
         ValidateExact14(p);
         p = p with { RecordingFootprint = RecordingFootprint.Declare(p.Root, p.BudgetBytes, p.StopBytes, p.FloorBytes) };
         Write(path, new { plan = p, environment, nativePhase = phase, effects = Effects(p), recipe = Recipe(p), baseline,
@@ -173,7 +178,10 @@ internal static partial class ReplayCalibrationRun
 
     static CalibrationPlan VerifyIssue14Execution(CalibrationPlan p, JsonElement document)
     {
-        if (p.ProductionQualification) return VerifyProductionExecution(p, document);
+        if (p.ProductionQualification)
+        {
+            return VerifyProductionExecution(p, document);
+        }
         var phase = document.GetProperty("nativePhase");
         Require(phase.ValueKind == JsonValueKind.Object, "Live run requires a reviewed cumulative native-phase receipt and completed rehearsal.");
         int reserve = ExactFinalWorker14(p) ? p.MaximumChildren is 145 or 147 or 151 ? 960 : 1200 : p.UserForegroundHandoff ? 2340 : 2160;
@@ -236,7 +244,7 @@ internal static partial class ReplayCalibrationRun
     internal static int Issue14AdmissionChecks(string root)
     {
         Directory.CreateDirectory(root); string h = Path.Combine(root, "history"); Directory.CreateDirectory(h);
-        var p = new CalibrationPlan(Path.Combine(root, "unused"), "unused", "control", new(), Order, [h], 0, 0,
+        var p = new CalibrationPlan(Path.Combine(root, "unused"), "unused", "control", new(), s_order, [h], 0, 0,
             MaximumChildren: 48, BudgetBytes: 20_000_000_000, StopBytes: 18_000_000_000, DeadlineSeconds: 5400,
             RetainedOfflineSeconds: 0, MetadataHandleRoots: [h], ReuseCurrentMetadataHandles: true, DirectoryLimit: 2048,
             OutputComponentBytes: 1_000_000_000, RetainedBudgetBytes: 6_000_000_000, FileLimit: 16384,
@@ -246,7 +254,7 @@ internal static partial class ReplayCalibrationRun
         foreach (var bad in new[] { p with { MaximumChildren = 49 }, p with { BudgetBytes = p.BudgetBytes + 1 }, p with { StopBytes = p.StopBytes + 1 },
             p with { DeadlineSeconds = 5401 }, p with { FloorBytes = p.FloorBytes - 1 }, p with { ValidationChildren = 7 },
             p with { RetainedChildren = 8 }, p with { RetainedRoots = [root] }, p with { FreezeRetainedAllocations = false },
-            p with { ReplayExporterRecipe = "copy" }, p with { Order = Order.Reverse().ToArray() } })
+            p with { ReplayExporterRecipe = "copy" }, p with { Order = s_order.Reverse().ToArray() } })
         { bool failed = false; try { ValidateExact14(bad); } catch (IOException) { failed = true; } Require(failed, "Changed exact boundary passed."); rejected++; }
         var correction = p with { MaximumChildren = 68, RetainedChildren = 24, SourceComponentBytes = 850_000_000,
             OutputComponentBytes = 800_000_000, RetainedBudgetBytes = 8_000_000_000 };

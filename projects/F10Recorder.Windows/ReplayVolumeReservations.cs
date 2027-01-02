@@ -24,43 +24,43 @@ internal sealed class ReplayVolumeReservations
     const int MaximumBytes = 8 * 1024 * 1024, MaximumOwners = 128, MaximumClaims = 8192;
     const string LockPurpose = "replay-volume-reservations";
     internal const int AcceptedWorkLockWaitMilliseconds = 200;
-    readonly string root, ledgerPath;
-    readonly long minimumUnreservedBytes;
-    readonly ReplayReservationObservations observations;
-    TrustedStorage.LockDirectoryLease requestDirectory;
+    readonly string _root, _ledgerPath;
+    readonly long _minimumUnreservedBytes;
+    readonly ReplayReservationObservations _observations;
+    TrustedStorage.LockDirectoryLease _requestDirectory;
     internal Action BeforeReleaseForChecks, AfterUpdatePersistForChecks, BeforeRequestCloseForChecks;
     internal Action BeforeSetProducerForChecks;
     internal Action BeforeReleasePersistForChecks;
     internal IDisposable BeginRequestSession()
     {
-        if (requestDirectory != null)
+        if (_requestDirectory != null)
         {
             throw new IOException("An authority request session is already owned.");
         }
-        requestDirectory = new(root, LockPurpose);
-        return new RequestSession(this, requestDirectory);
+        _requestDirectory = new(_root, LockPurpose);
+        return new RequestSession(this, _requestDirectory);
     }
     sealed class RequestSession(ReplayVolumeReservations owner,
         TrustedStorage.LockDirectoryLease directory) : IDisposable
     {
-        bool closed;
+        bool _closed;
         public void Dispose()
         {
-            if (closed)
+            if (_closed)
             {
                 return;
             }
             owner.BeforeRequestCloseForChecks?.Invoke();
             directory.Dispose();
-            if (owner.requestDirectory != directory)
+            if (owner._requestDirectory != directory)
             {
                 throw new IOException("Authority request session changed owner.");
             }
-            owner.requestDirectory = null;
-            closed = true;
+            owner._requestDirectory = null;
+            _closed = true;
         }
     }
-    static readonly JsonSerializerOptions Json = new() { MaxDepth = 16 };
+    static readonly JsonSerializerOptions s_json = new() { MaxDepth = 16 };
 
     sealed record HeldClaim(ReplayVolumeClaim Claim, string Identity, string Anchor, string AnchorIdentity);
     sealed record Holder(string Owner, List<HeldClaim> Claims, ReplayProducerProof Producer = null);
@@ -72,11 +72,11 @@ internal sealed class ReplayVolumeReservations
     // set per segment. Identity stays stable while those pins deny replacement.
     sealed class DirectoryObservations : IDisposable
     {
-        readonly Dictionary<string, (string Identity, IDisposable Pins)> directories = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, (string Identity, IDisposable Pins)> _directories = new(StringComparer.OrdinalIgnoreCase);
         internal string Pin(string path)
         {
             path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-            if (directories.TryGetValue(path, out var prior))
+            if (_directories.TryGetValue(path, out var prior))
             {
                 return prior.Identity;
             }
@@ -84,7 +84,7 @@ internal sealed class ReplayVolumeReservations
             try
             {
                 string identity = Native.DirectoryIdentity(path);
-                directories.Add(path, (identity, pins));
+                _directories.Add(path, (identity, pins));
                 return identity;
             }
             catch
@@ -95,11 +95,11 @@ internal sealed class ReplayVolumeReservations
         }
         public void Dispose()
         {
-            foreach (var directory in directories.Values.Reverse())
+            foreach (var directory in _directories.Values.Reverse())
             {
                 directory.Pins.Dispose();
             }
-            directories.Clear();
+            _directories.Clear();
         }
     }
     internal ReplayVolumeReservations(string storageRoot, long minimumUnreservedBytes = 0)
@@ -113,19 +113,19 @@ internal sealed class ReplayVolumeReservations
         {
             throw new ArgumentOutOfRangeException(nameof(minimumUnreservedBytes));
         }
-        this.minimumUnreservedBytes = minimumUnreservedBytes;
-        this.observations = observations;
-        root = Path.GetFullPath(storageRoot);
-        ledgerPath = Path.Combine(root, "replay-volume-reservations.json");
+        this._minimumUnreservedBytes = minimumUnreservedBytes;
+        this._observations = observations;
+        _root = Path.GetFullPath(storageRoot);
+        _ledgerPath = Path.Combine(_root, "replay-volume-reservations.json");
     }
     internal Action<int> BeforePersist { get; init; }
-    internal ReplayVolumeReservations CreatePeer() => new(root, minimumUnreservedBytes, observations)
+    internal ReplayVolumeReservations CreatePeer() => new(_root, _minimumUnreservedBytes, _observations)
     {
         BeforePersist = BeforePersist
     };
     internal ReplayReservationObservations.Registration RegisterObservation(string owner,
         Func<ReplayReservationObservations.Registration, ReplayVolumeClaim, string, string, ReplayReservationFact> observe)
-        => observations.Register(owner, observe);
+        => _observations.Register(owner, observe);
 
     IDisposable Acquire(bool acceptedWork = false)
     {
@@ -134,11 +134,11 @@ internal sealed class ReplayVolumeReservations
         {
             try
             {
-                return requestDirectory?.AcquireOperation() ?? TrustedStorage.AcquireLock(root, LockPurpose);
+                return _requestDirectory?.AcquireOperation() ?? TrustedStorage.AcquireLock(_root, LockPurpose);
             }
             catch (Exception error) when (error is IOException io && TrustedStorage.IsSharingViolation(io)
                 ||
-                    requestDirectory != null && error is System.ComponentModel.Win32Exception native &&
+                    _requestDirectory != null && error is System.ComponentModel.Win32Exception native &&
                     native.NativeErrorCode is 32 or 33)
             {
                 var ex = error as IOException ?? new IOException("Native authority lock is busy.", error);
@@ -195,15 +195,15 @@ internal sealed class ReplayVolumeReservations
         readBytes = null;
         try
         {
-            TrustedStorage.ValidateFile(ledgerPath);
-            using var stream = new FileStream(ledgerPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            TrustedStorage.ValidateFile(_ledgerPath);
+            using var stream = new FileStream(_ledgerPath, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (stream.Length <= 0 || stream.Length > MaximumBytes)
             {
                 throw new IOException("Replay volume reservation ledger size is invalid.");
             }
             byte[] bytes = readBytes = new byte[checked((int)stream.Length)];
             stream.ReadExactly(bytes);
-            var ledger = JsonSerializer.Deserialize<Ledger>(bytes, Json);
+            var ledger = JsonSerializer.Deserialize<Ledger>(bytes, s_json);
             ValidateLedger(ledger);
             return ledger;
         }
@@ -279,13 +279,13 @@ internal sealed class ReplayVolumeReservations
             Revision = Guid.NewGuid().ToString("N")
         };
         ValidateLedger(ledger);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(ledger, Json);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(ledger, s_json);
         if (bytes.Length > MaximumBytes)
         {
             throw new IOException("Replay volume reservation ledger byte bound exceeded.");
         }
         // The caller owns the shared ledger lock through durable publication.
-        string temporary = Path.Combine(root, "replay-volume-reservations-" + Guid.NewGuid().ToString("N") + ".tmp");
+        string temporary = Path.Combine(_root, "replay-volume-reservations-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096,
@@ -298,7 +298,7 @@ internal sealed class ReplayVolumeReservations
             }
             // Same protected directory and volume: replacement never truncates the
             // accepted ledger. A failed write/move leaves the old promises intact.
-            File.Move(temporary, ledgerPath, true);
+            File.Move(temporary, _ledgerPath, true);
         }
         finally
         {
@@ -429,7 +429,7 @@ internal sealed class ReplayVolumeReservations
         {
             refreshed.Add((holder.Owner, holder.Claims.Select(h => Observe(h.Claim, h, files, pins,
                 holder.Owner == evidenceOwner ? evidence : null,
-                observations, holder.Owner)).ToList()));
+                _observations, holder.Owner)).ToList()));
         }
         // First appearance is durable evidence even when the incoming
         // proposal later fails. Checkpoint only existing holders, preserving
@@ -610,7 +610,7 @@ internal sealed class ReplayVolumeReservations
                 string path = ValidateClaim(claim).Path;
                 var old = prior.FirstOrDefault(o => string.Equals(o.Held.Claim.Path, path,
                     StringComparison.OrdinalIgnoreCase));
-                incoming.Add(Observe(claim, old?.Held, files, pins, evidence, observations, owner));
+                incoming.Add(Observe(claim, old?.Held, files, pins, evidence, _observations, owner));
             }
             refreshed.RemoveAll(h => string.Equals(h.Owner, owner, StringComparison.OrdinalIgnoreCase));
             if (incoming.Count != 0)
@@ -637,7 +637,7 @@ internal sealed class ReplayVolumeReservations
             }
             foreach (var volume in growth)
             {
-                if (volume.Value > available[volume.Key] - minimumUnreservedBytes)
+                if (volume.Value > available[volume.Key] - _minimumUnreservedBytes)
                 {
                     throw new IOException("Shared replay storage capacity cannot hold remaining growth and its minimum unreserved floor on the target volume.");
                 }
@@ -727,13 +727,13 @@ internal sealed class ReplayVolumeReservations
         BeforeReleaseForChecks?.Invoke();
         using var lease = Acquire(acceptedWork);
         var ledger = Read();
-        observations.Revoke(owner);
+        _observations.Revoke(owner);
         if (ledger.Owners.RemoveAll(h => string.Equals(h.Owner, owner, StringComparison.OrdinalIgnoreCase)) != 0)
         {
             BeforeReleasePersistForChecks?.Invoke();
             Persist(ledger);
         }
-        observations.Released(owner);
+        _observations.Released(owner);
     }
 }
 

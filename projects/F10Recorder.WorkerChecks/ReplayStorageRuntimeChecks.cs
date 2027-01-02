@@ -4,11 +4,11 @@ namespace F10Recorder;
 
 internal static class ReplayStorageRuntimeChecks
 {
-    static readonly string Scope = new('D', 64);
+    static readonly string s_scope = new('D', 64);
     static ReplayCalibrationAvailability Qualification()
     {
-        var headroom = new ReplayCaptureHeadroom(Scope, @"\\?\Volume{00000000-0000-0000-0000-000000000001}\", 4096, 4096, 8192, ReplayCapacityPolicy.CoverageMilliseconds);
-        return new(new("controlled-runtime", Scope, headroom.Volume, 4096, 0, 0, [], headroom), null);
+        var headroom = new ReplayCaptureHeadroom(s_scope, @"\\?\Volume{00000000-0000-0000-0000-000000000001}\", 4096, 4096, 8192, ReplayCapacityPolicy.CoverageMilliseconds);
+        return new(new("controlled-runtime", s_scope, headroom.Volume, 4096, 0, 0, [], headroom), null);
     }
     sealed class CapacityFiles(long bytes) : ReplayFiles
     {
@@ -31,7 +31,10 @@ internal static class ReplayStorageRuntimeChecks
         public void StopCapture()
         {
             Entered.Set();
-            if (!Release.Wait(TimeSpan.FromSeconds(5))) throw new IOException("Controlled drain was not released.");
+            if (!Release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new IOException("Controlled drain was not released.");
+            }
             Stopped = true;
         }
         public void CheckCaptureHealth(double end) { }
@@ -48,6 +51,7 @@ internal static class ReplayStorageRuntimeChecks
             catch (Exception ex) { failures++; checks.Add(new { name, passed = false, error = ex.ToString() }); }
         }
         foreach (bool missingModel in new[] { true, false })
+        {
         Check(missingModel ? "never-launched unmeasured hold resumes after worker replacement" : "never-launched low-space hold resumes after worker replacement", () =>
         {
             string name = missingModel ? "preflight-model" : "preflight-space";
@@ -76,12 +80,13 @@ internal static class ReplayStorageRuntimeChecks
             replacement.RequireAdmission(profile, profile);
             replacement.RequireResume(profile, profile);
             Require(replacement.Hold.Held, "Safe checks alone must retain the hold until explicit acquisition.");
-            replacement.BeginCapture(Scope, profile, profile, () => { }, explicitResume: true);
+            replacement.BeginCapture(s_scope, profile, profile, () => { }, explicitResume: true);
             replacement.CompleteCapture(true);
             Require(!latch.Read().Held, "Known never-launched producer must permit explicit safe Resume after replacement.");
             replacement.WriteMetrics(replacementMetrics);
             Require(replacementMetrics.ReplayStorageSafetyHoldId == null, "Resolved hold identity leaked into later status.");
         });
+        }
         Check("preflight failure cannot upgrade an unknown previous producer", () =>
         {
             string profile = Path.Combine(root, "unknown-preflight"), security = Path.Combine(root, "unknown-preflight-security");
@@ -104,7 +109,7 @@ internal static class ReplayStorageRuntimeChecks
             using var coordinator = new ReplayStorageCoordinator(latch, new ReplayVolumeReservations(security), files,
                 () => new(null, "Missing qualification."), (_, _) => false);
             bool stopped = false, admitted = false;
-            try { coordinator.BeginCapture(Scope, profile, profile, () => stopped = true); admitted = true; } catch (IOException) { }
+            try { coordinator.BeginCapture(s_scope, profile, profile, () => stopped = true); admitted = true; } catch (IOException) { }
             Require(!admitted && stopped && coordinator.Stopped && latch.Read().Held, "Initial acquisition must fail closed above the floor too.");
             coordinator.CompleteCapture(true);
             Require(latch.Read().Held, "Capacity alone must not clear an unmeasured admission hold.");
@@ -118,7 +123,7 @@ internal static class ReplayStorageRuntimeChecks
             using var coordinator = new ReplayStorageCoordinator(latch, new ReplayVolumeReservations(security, 2_000_000_000), files,
                 () => new(null, "Controlled missing model."), (_, _) => false);
             bool producer = false, stop = false;
-            try { coordinator.BeginCapture(Scope, profile, profile, () => stop = true); producer = true; }
+            try { coordinator.BeginCapture(s_scope, profile, profile, () => stop = true); producer = true; }
             catch (IOException) { }
             Require(!producer && stop && latch.Read().Held, "Low floor must stop before the producer callback.");
             coordinator.CompleteCapture(true);
@@ -186,7 +191,7 @@ internal static class ReplayStorageRuntimeChecks
             var latch = new ReplayStorageStopLatch(profile, security); var files = new CapacityFiles(9_000_000_000);
             using (var coordinator = new ReplayStorageCoordinator(latch, new ReplayVolumeReservations(security), files, Qualification, (_, _) => true))
             {
-                bool stopped = false; coordinator.BeginCapture(Scope, profile, profile, () => stopped = true);
+                bool stopped = false; coordinator.BeginCapture(s_scope, profile, profile, () => stopped = true);
                 Thread.Sleep(2050); Observe(coordinator);
                 Require(stopped && latch.Read().Held, "A late observation must stop acquisition.");
                 coordinator.CompleteCapture(false);
@@ -204,7 +209,7 @@ internal static class ReplayStorageRuntimeChecks
             var files = new CapacityFiles(9_000_000_000);
             var latch = new ReplayStorageStopLatch(profile, security);
             using var coordinator = new ReplayStorageCoordinator(latch, new ReplayVolumeReservations(security), files, Qualification, (_, _) => true);
-            bool stopped = false; coordinator.BeginCapture(Scope, profile, profile, () => stopped = true);
+            bool stopped = false; coordinator.BeginCapture(s_scope, profile, profile, () => stopped = true);
             files.BeforeCapacity = () => Thread.Sleep(550);
             Observe(coordinator);
             Require(!stopped, "A550ms successful sample remains within explicit2000ms cover.");
@@ -215,7 +220,7 @@ internal static class ReplayStorageRuntimeChecks
             string profile = Path.Combine(root, "busy-profile"), security = Path.Combine(root, "busy-security"); Directory.CreateDirectory(profile);
             var files = new CapacityFiles(9_000_000_000); var latch = new ReplayStorageStopLatch(profile, security);
             using var coordinator = new ReplayStorageCoordinator(latch, new ReplayVolumeReservations(security), files, Qualification, (_, _) => true);
-            bool stopped = false; coordinator.BeginCapture(Scope, profile, profile, () => stopped = true);
+            bool stopped = false; coordinator.BeginCapture(s_scope, profile, profile, () => stopped = true);
             using (TrustedStorage.AcquireLock(security, "replay-volume-reservations"))
             {
                 coordinator.Poll(); Require(!stopped, "Immediate Busy within the fresh interval may retry.");
@@ -230,7 +235,7 @@ internal static class ReplayStorageRuntimeChecks
             string retained = Path.Combine(profile, "retained.ts"); File.WriteAllBytes(retained, new byte[8192]);
             var latch = new ReplayStorageStopLatch(profile, security); var files = new CapacityFiles(9_000_000_000);
             using var coordinator = new ReplayStorageCoordinator(latch, new ReplayVolumeReservations(security), files, Qualification, (_, _) => true);
-            bool stopped = false; coordinator.BeginCapture(Scope, profile, profile, () => stopped = true);
+            bool stopped = false; coordinator.BeginCapture(s_scope, profile, profile, () => stopped = true);
             using (var cache = new ReplayCache(cacheDirectory: profile, cacheBudgetBytes: 1))
             {
                 try { cache.ValidateBudget(1); throw new Exception("Impossible cache budget passed."); }
@@ -257,7 +262,7 @@ internal static class ReplayStorageRuntimeChecks
                 using var cache = new ReplayCache(cacheDirectory: profile);
                 var id = cache.RegisterSession(source);
                 bool requested = false;
-                coordinator.BeginCapture(Scope, session, profile, () => requested = true);
+                coordinator.BeginCapture(s_scope, session, profile, () => requested = true);
                 coordinator.StartSupervision();
                 var stopping = Task.Run(() => coordinator.StopAndPreserve(cache, id, () => source.Stopped, () => false));
                 try
@@ -278,7 +283,10 @@ internal static class ReplayStorageRuntimeChecks
     }
     internal static int RunPrelaunch(string root, string engineRoot)
     {
-        if (Directory.Exists(root)) throw new IOException("Use a fresh prelaunch evidence directory.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Use a fresh prelaunch evidence directory.");
+        }
         string executable = Path.Combine(engineRoot, "ffmpeg-" + MediaDependency.PackageVersion, "bin", "ffmpeg.exe");
         string Hash(string path) { using var input = File.OpenRead(path); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input)); }
         Require(File.Exists(executable) && Hash(executable).Equals(MediaDependency.ExecutableSha256, StringComparison.OrdinalIgnoreCase), "Existing approved private engine must match before the read-only tracer.");
@@ -303,7 +311,7 @@ internal static class ReplayStorageRuntimeChecks
                     {
                         observed = source; reached = true;
                         Require(source.ProcessId == 0 && source.CaptureProducerAbsent && source.CaptureArguments?.Length > 0, "Prelaunch callback requires prepared metadata and no owned producer.");
-                        coordinator.BeginCapture(Scope, source.DirectoryPath, config.OutputDirectory, () => requestedStop = true);
+                        coordinator.BeginCapture(s_scope, source.DirectoryPath, config.OutputDirectory, () => requestedStop = true);
                         throw new IOException("Controlled callback cancellation before StartProcess.");
                     });
                 }
@@ -311,14 +319,20 @@ internal static class ReplayStorageRuntimeChecks
                 bool absent = observed?.CaptureProducerAbsent == true;
                 coordinator.CompleteCapture(absent);
                 bool passed = reached && rejected && absent && observed.ProcessId == 0 && requestedStop == lowFloor && latch.Read().Held == lowFloor;
-                if (!passed) failures++;
+                if (!passed)
+                {
+                    failures++;
+                }
                 results.Add(new { name = lowFloor ? "actual-constructor-low-floor-rejects-before-launch" : "actual-constructor-safe-callback-cancellation-closes-guard", passed, reached, rejected, absent, requestedStop });
             }
             var export = ReplayExportProcess.Run(executable, ["-version"], root, null,
                 checkStorage: () => throw new IOException("Controlled export storage rejection before process creation."));
             bool exportPassed = export.ProcessId == null && export.ProducerAbsent && export.Failure == "launch-failed"
                 && export.Error.Contains("Controlled export storage rejection");
-            if (!exportPassed) failures++;
+            if (!exportPassed)
+            {
+                failures++;
+            }
             results.Add(new { name = "actual-export-storage-check-rejects-before-launch", passed = exportPassed });
             CaptureSession prepared = null; bool stereoRejected = false;
             try
@@ -339,7 +353,10 @@ internal static class ReplayStorageRuntimeChecks
             }
             catch (OperationCanceledException) { stereoRejected = true; }
             bool stereoPassed = stereoRejected && prepared?.CaptureProducerAbsent == true && prepared.ProcessId == 0;
-            if (!stereoPassed) failures++;
+            if (!stereoPassed)
+            {
+                failures++;
+            }
             results.Add(new { name = "actual-stereo-reference-layout-declared-before-launch", passed = stereoPassed });
             Require(Hash(executable).Equals(MediaDependency.ExecutableSha256, StringComparison.OrdinalIgnoreCase), "Read-only engine changed during callback checks.");
         }
@@ -350,7 +367,11 @@ internal static class ReplayStorageRuntimeChecks
         Console.WriteLine($"Actual capture prelaunch checks: {results.Count - failures}/{results.Count} passed");
         return failures == 0 ? 0 : 1;
     }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static void Observe(ReplayStorageCoordinator coordinator)
     {
         Require(System.Threading.SpinWait.SpinUntil(coordinator.Poll, 3000), "Capacity observation did not finish within its controlled test window.");

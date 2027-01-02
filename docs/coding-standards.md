@@ -238,6 +238,9 @@ log requires separate reconciliation.
 Run the [local lint command](development.md#lint-source-files) before a PR.
 The portable CI suite runs the same [checker](../tests/lint.ps1).
 It reads source without running the scripts, building projects or rewriting files.
+By default, Git lists tracked and non-ignored untracked PowerShell scripts,
+modules and C# files throughout the checkout. Extension matching is
+case-insensitive. These checks require no Git history.
 
 ### Native command results
 
@@ -258,9 +261,9 @@ commands separately. A preference assignment can make a finding advisory.
 
 ### C# source conventions
 
-The checker uses PowerShell's Roslyn syntax parser. Under `projects/` and
-`src/`, paths absent from commit `0285d82` stay covered, including moves
-to new paths. Existing paths retain editor guidance and review.
+The checker uses PowerShell's Roslyn syntax parser across maintained C#
+sources, including tests and prototypes. The same rules apply to existing,
+new and moved files.
 
 - F10CS001 requires braces on conditional and loop bodies, allowing `else if`.
 - F10CS002 checks the prefix and lowercase initial of private instance

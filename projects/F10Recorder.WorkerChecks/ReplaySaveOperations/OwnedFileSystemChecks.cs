@@ -2,7 +2,11 @@ namespace F10Recorder;
 
 internal static class OwnedFileSystemChecks
 {
-    static void Need(bool value, string why) { if (!value) throw new IOException(why); }
+    static void Need(bool value, string why) { if (!value)
+    {
+        throw new IOException(why);
+    }
+    }
     static void Reject(Action action, string why)
     {
         bool rejected = false;
@@ -60,9 +64,16 @@ internal static class OwnedFileSystemChecks
                 });
                 Need(ready.Wait(1000), "Cache-gate contender did not start within the declared bound.");
                 acquired = Monitor.TryEnter(cacheGate, 1000);
-                if (acquired) Monitor.Exit(cacheGate);
+                if (acquired)
+                {
+                    Monitor.Exit(cacheGate);
+                }
             }); }
-            finally { if (contender != null) Need(contender.Wait(2000), "Lock-order contender did not join."); }
+            finally { if (contender != null)
+            {
+                Need(contender.Wait(2000), "Lock-order contender did not join.");
+            }
+            }
             Need(contender != null, "Lock-order contender was not created.");
             contender.GetAwaiter().GetResult();
             Need(acquired, "Borrowed data callback held registry lock while waiting for Cache gate.");

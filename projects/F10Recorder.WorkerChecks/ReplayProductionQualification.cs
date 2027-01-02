@@ -5,12 +5,12 @@ namespace F10Recorder;
 internal static partial class ReplayCalibrationRun
 {
     const int ProductionPriorSeconds = 16200, ProductionFreshSeconds = 7200, ProductionRemainingSeconds = 4200;
-    static readonly string[] ProductionTail = ["T03", "H02", "H01", "H03"];
+    static readonly string[] s_productionTail = ["T03", "H02", "H01", "H03"];
     static int ProductionReserve(CalibrationPlan p) => p.ProductionTrainingRoot == null ? 4200 : 2820;
     static void ValidateProductionQualification(CalibrationPlan p)
     {
         bool resume = p.ProductionTrainingRoot != null;
-        Require(p.ProductionQualification && p.Order.SequenceEqual(resume ? ProductionTail : Order)
+        Require(p.ProductionQualification && p.Order.SequenceEqual(resume ? s_productionTail : s_order)
             && p.RetainedChildren == (resume ? 174 : 161) && p.MaximumChildren == 210 && p.ValidationChildren == (resume ? 4 : 6)
             && p.BudgetBytes == 60_000_000_000 && p.StopBytes == 58_000_000_000 && p.FloorBytes == 60_000_000_000
             && p.DeadlineSeconds == ProductionPriorSeconds + ProductionFreshSeconds
@@ -141,7 +141,8 @@ internal static partial class ReplayCalibrationRun
     static object ProductionFixtureArgumentChecks(string root)
     {
         int valid = 0, invalid = 0;
-        foreach (string label in Order)
+        foreach (string label in s_order)
+        {
             foreach (bool manual in new[] { false, true })
             {
                 string[] args = manual ? ["--calibration-fixture", root, label, "manual-handoff"] : ["--calibration-fixture", root, label];
@@ -149,6 +150,7 @@ internal static partial class ReplayCalibrationRun
                     && parsedRoot == Path.GetFullPath(root) && parsedLabel == label && parsedManual == manual,
                     "Actual fixture dispatch rejected an admitted training/held-out form."); valid++;
             }
+        }
         foreach (string[] bad in new[] { new[] { "--calibration-fixture", root, "UNKNOWN" },
             ["--calibration-fixture", root, "T01", "wrong-token"], ["--calibration-fixture", root, "H03", "manual-handoff", "extra"],
             ["--wrong-command", root, "T01"], ["--calibration-fixture", " ", "T02"] })
@@ -173,8 +175,10 @@ internal static partial class ReplayCalibrationRun
         }
         string build = Path.GetDirectoryName(typeof(ReplayCalibrationRun).Assembly.Location);
         foreach (string name in new[] { "F10Recorder.Windows.dll", "F10Recorder.Core.dll" })
+        {
             Require(HashFile(Path.Combine(directory, name)) == HashFile(Path.Combine(build, name)),
                 "Collector must execute the exact frozen production library bytes.");
+        }
         return directory;
     }
     static CalibrationPlan VerifyProductionExecution(CalibrationPlan p, JsonElement document)
@@ -274,8 +278,11 @@ internal static partial class ReplayCalibrationRun
         Write(Path.Combine(controls, "working-directory.json"), ProductionWorkingDirectoryCheck(workingRepository,
             Path.Combine(workingRepository, "artifacts", "production-working-directory-control-" + Path.GetFileName(root))));
         Write(Path.Combine(controls, "fixture-arguments.json"), ProductionFixtureArgumentChecks(root));
-        foreach (string file in Directory.GetFiles(controls, "*.json")) files[file] = HashFile(file);
-        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, resume ? ProductionTail : Order, histories, elapsed, resume ? 174 : 161,
+        foreach (string file in Directory.GetFiles(controls, "*.json"))
+        {
+            files[file] = HashFile(file);
+        }
+        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, resume ? s_productionTail : s_order, histories, elapsed, resume ? 174 : 161,
             MaximumChildren: 210, BudgetBytes: 60_000_000_000, StopBytes: 58_000_000_000, DeadlineSeconds: 23400,
             RetainedOfflineSeconds: resume ? 1240 : 1200, MetadataHandleRoots: histories, ReuseCurrentMetadataHandles: true, DirectoryLimit: 4096,
             OutputComponentBytes: 1_100_000_000, RetainedBudgetBytes: 36_000_000_000, FileLimit: 40960, OfflineDeadlineSeconds: 2700,
@@ -287,7 +294,7 @@ internal static partial class ReplayCalibrationRun
         int rejected = 0;
         foreach (var bad in new[] { p with { MaximumChildren = 211 }, p with { RetainedChildren = p.RetainedChildren + 1 }, p with { ValidationChildren = p.ValidationChildren - 1 },
             p with { BudgetBytes = 60_000_000_001 }, p with { StopBytes = 58_000_000_001 }, p with { FloorBytes = 59_999_999_999 },
-            p with { Order = Heldout14 }, p with { AutomaticFixtureHandoff = false }, p with { ReadonlyValidationPhases = true },
+            p with { Order = s_heldout14 }, p with { AutomaticFixtureHandoff = false }, p with { ReadonlyValidationPhases = true },
             p with { ExactContinuationRoot = histories[0] }, p with { RetainedElapsedSeconds = 23400 - ProductionReserve(p) }, p with { RetainedOfflineSeconds = 0 },
             p with { ProductionTrainingRoot = resume ? null : histories[0] } })
         { bool failed = false; try { ValidateResources(bad); } catch (IOException) { failed = true; } Require(failed, "Changed production boundary passed."); rejected++; }

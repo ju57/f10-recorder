@@ -6,61 +6,72 @@ internal static partial class ReplayCalibrationRun
 {
     sealed class NativeEvidence(string cell, string sourceDirectory, Func<long> controllerClock = null, Func<List<Segment>> completedSegments = null, bool excludeInitial = false)
     {
-        readonly object evidenceGate = new();
-        readonly string archive = Path.Combine(cell, "raw-evidence");
-        readonly Dictionary<string, Segment> raw = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, string> outputs = new(StringComparer.OrdinalIgnoreCase);
-        readonly HashSet<string> rawIdentities = new(StringComparer.OrdinalIgnoreCase);
-        readonly List<object> operations = new();
-        long lastPoll; double maximumPollGap;
-        string archiveVolume; long allocationUnit;
-        internal IReadOnlyCollection<string> OutputAliases { get { lock (evidenceGate) return outputs.Values.ToArray(); } }
+        readonly object _evidenceGate = new();
+        readonly string _archive = Path.Combine(cell, "raw-evidence");
+        readonly Dictionary<string, Segment> _raw = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, string> _outputs = new(StringComparer.OrdinalIgnoreCase);
+        readonly HashSet<string> _rawIdentities = new(StringComparer.OrdinalIgnoreCase);
+        readonly List<object> _operations = new();
+        long _lastPoll; double _maximumPollGap;
+        string _archiveVolume; long _allocationUnit;
+        internal IReadOnlyCollection<string> OutputAliases { get { lock (_evidenceGate) return _outputs.Values.ToArray(); } }
         internal void RecordTiming(string operation, long at)
         {
             double milliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds;
-            lock (evidenceGate) { Require(operations.Count < 1024, "Evidence operation timing cap exceeded."); operations.Add(new { operation, atQpc = at, endedQpc = System.Diagnostics.Stopwatch.GetTimestamp(), milliseconds }); }
+            lock (_evidenceGate) { Require(_operations.Count < 1024, "Evidence operation timing cap exceeded."); _operations.Add(new { operation, atQpc = at, endedQpc = System.Diagnostics.Stopwatch.GetTimestamp(), milliseconds }); }
         }
-        internal void WriteTimings() { lock (evidenceGate) Write(Path.Combine(cell, "evidence-timings.json"), new { operations, aliases = outputs }); }
+        internal void WriteTimings() { lock (_evidenceGate) Write(Path.Combine(cell, "evidence-timings.json"), new { operations = _operations, aliases = _outputs }); }
         internal void CaptureClosed(bool acquiring = false)
         {
-            lock (evidenceGate)
+            lock (_evidenceGate)
             {
             long now = controllerClock?.Invoke() ?? System.Diagnostics.Stopwatch.GetTimestamp();
             if (acquiring)
             {
-                if (lastPoll != 0)
+                if (_lastPoll != 0)
                 {
-                    double gap = System.Diagnostics.Stopwatch.GetElapsedTime(lastPoll, now).TotalMilliseconds;
-                    maximumPollGap = Math.Max(maximumPollGap, gap); Require(gap < 5000, "Raw archive controller polling exceeded five seconds.");
+                    double gap = System.Diagnostics.Stopwatch.GetElapsedTime(_lastPoll, now).TotalMilliseconds;
+                    _maximumPollGap = Math.Max(_maximumPollGap, gap); Require(gap < 5000, "Raw archive controller polling exceeded five seconds.");
                 }
-                lastPoll = now;
+                _lastPoll = now;
             }
-            Directory.CreateDirectory(archive); bool changed = false;
+            Directory.CreateDirectory(_archive); bool changed = false;
             foreach (var segment in completedSegments?.Invoke() ?? ReplaySelection.Read(Path.Combine(sourceDirectory, "segments.csv"), sourceDirectory))
             {
                 string name = Path.GetFileName(segment.Path);
-                if (excludeInitial && name.Equals("chunk-000000000.ts", StringComparison.OrdinalIgnoreCase)) continue;
-                if (raw.ContainsKey(name)) continue;
-                Require(raw.Count < 1024, "Raw evidence segment cap exceeded.");
-                string link = Path.Combine(archive, name);
+                if (excludeInitial && name.Equals("chunk-000000000.ts", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (_raw.ContainsKey(name))
+                {
+                    continue;
+                }
+                Require(_raw.Count < 1024, "Raw evidence segment cap exceeded.");
+                string link = Path.Combine(_archive, name);
                 Require(Native.CreateHardLink(link, segment.Path, IntPtr.Zero), "Completed eligible raw evidence link failed for " + name
                     + " (Win32 " + System.Runtime.InteropServices.Marshal.GetLastWin32Error() + ").");
                 var original = ReplayStorage.Observe(segment.Path); var saved = ReplayStorage.Observe(link);
                 Require(original.Volume == saved.Volume && original.Identity == saved.Identity && original.Length == saved.Length,
                     "Raw evidence identity changed while linking.");
-                archiveVolume ??= saved.Volume; if (allocationUnit == 0) allocationUnit = saved.AllocationUnit;
-                Require(saved.Volume == archiveVolume && saved.AllocationUnit == allocationUnit, "Raw evidence volume/unit changed.");
-                raw.Add(name, new Segment { Path = link, Start = segment.Start, End = segment.End }); changed = true;
-                rawIdentities.Add(saved.Volume + ":" + saved.Identity);
+                _archiveVolume ??= saved.Volume; if (_allocationUnit == 0)
+                {
+                    _allocationUnit = saved.AllocationUnit;
+                }
+                Require(saved.Volume == _archiveVolume && saved.AllocationUnit == _allocationUnit, "Raw evidence volume/unit changed.");
+                _raw.Add(name, new Segment { Path = link, Start = segment.Start, End = segment.End }); changed = true;
+                _rawIdentities.Add(saved.Volume + ":" + saved.Identity);
             }
             if (changed)
-                File.WriteAllText(Path.Combine(archive, "segments.csv"), string.Concat(raw.Values.OrderBy(s => s.Start).Select(s =>
+            {
+                File.WriteAllText(Path.Combine(_archive, "segments.csv"), string.Concat(_raw.Values.OrderBy(s => s.Start).Select(s =>
                     Path.GetFileName(s.Path) + "," + s.Start.ToString("R", CultureInfo.InvariantCulture) + "," + s.End.ToString("R", CultureInfo.InvariantCulture) + "\n")));
+            }
             }
         }
         internal void RequireNativeSnapshot(IReadOnlyList<string> args, ReplayOutputSelection binding)
         {
-            lock (evidenceGate)
+            lock (_evidenceGate)
             {
             CaptureClosed(); int input = args.ToList().IndexOf("-i"); Require(input >= 0 && input + 1 < args.Count, "Snapshot input is absent.");
             string snapshot = Path.GetDirectoryName(args[input + 1]);
@@ -69,33 +80,36 @@ internal static partial class ReplayCalibrationRun
             {
                 var item = binding.Inputs[i]; var extent = item.Extent;
                 Require(item.Path.Equals(Path.Combine(snapshot, i.ToString("D6", CultureInfo.InvariantCulture) + ".ts"), StringComparison.OrdinalIgnoreCase), "Snapshot binding belongs to another input directory/order.");
-                Require(rawIdentities.Contains(extent.Volume + ":" + extent.Identity), "Snapshot used payload-copy fallback; abort before encoder launch and admit no next source.");
+                Require(_rawIdentities.Contains(extent.Volume + ":" + extent.Identity), "Snapshot used payload-copy fallback; abort before encoder launch and admit no next source.");
             }
             }
         }
         internal void PreserveOutput(string path)
         {
             long at = System.Diagnostics.Stopwatch.GetTimestamp();
-            lock (evidenceGate)
+            lock (_evidenceGate)
             {
-            if (outputs.ContainsKey(path) || !File.Exists(path)) return;
+            if (_outputs.ContainsKey(path) || !File.Exists(path))
+            {
+                return;
+            }
             Require(Path.GetFullPath(path).StartsWith(Path.GetFullPath(cell).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                && path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) && outputs.Count < 16, "Evidence output is outside this owned case or exceeds its cap.");
-            string alias = Path.Combine(cell, "evidence-output-" + outputs.Count + ".mp4");
+                && path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) && _outputs.Count < 16, "Evidence output is outside this owned case or exceeds its cap.");
+            string alias = Path.Combine(cell, "evidence-output-" + _outputs.Count + ".mp4");
             Require(Native.CreateHardLink(alias, path, IntPtr.Zero), "Output evidence hardlink failed.");
             // CreateHardLink supplies the retained physical object. Opening its
             // finalizing MP4 metadata here can stall the product's freshness
             // window. Verify identities after accepted work is terminal.
-            outputs.Add(path, alias);
+            _outputs.Add(path, alias);
             }
             RecordTiming("preserve-output-hardlink", at);
         }
         internal void Seal(string published = null)
         {
-            lock (evidenceGate)
+            lock (_evidenceGate)
             {
             CaptureClosed();
-            var outputProof = outputs.Select(pair =>
+            var outputProof = _outputs.Select(pair =>
             {
                 string original = File.Exists(pair.Key) ? pair.Key : published;
                 var saved = ReplayStorage.Observe(pair.Value);
@@ -104,8 +118,8 @@ internal static partial class ReplayCalibrationRun
                 Require(saved.Identity == extent.Identity && saved.Volume == extent.Volume && saved.Length == extent.Length, "Terminal output evidence identity changed.");
                 return new { original, alias = pair.Value, saved.Identity, saved.Volume, saved.Length };
             }).ToArray();
-            Write(Path.Combine(archive, "receipt.json"), new { sourceDirectory, archiveVolume, allocationUnit, completed = raw.Count, maximumPollGap,
-                files = raw.Values.Select(s => { var extent = ReplayStorage.Observe(s.Path); return new { name = Path.GetFileName(s.Path), s.Start, s.End, extent.Identity, extent.Length, extent.AllocatedBytes }; }), outputs, outputProof, operations });
+            Write(Path.Combine(_archive, "receipt.json"), new { sourceDirectory, archiveVolume = _archiveVolume, allocationUnit = _allocationUnit, completed = _raw.Count, maximumPollGap = _maximumPollGap,
+                files = _raw.Values.Select(s => { var extent = ReplayStorage.Observe(s.Path); return new { name = Path.GetFileName(s.Path), s.Start, s.End, extent.Identity, extent.Length, extent.AllocatedBytes }; }), outputs = _outputs, outputProof, operations = _operations });
             }
         }
     }
@@ -154,8 +168,16 @@ internal static partial class ReplayCalibrationRun
         var evidence = new NativeEvidence(root, source, () => controllerClock); evidence.CaptureClosed();
         Require(File.Exists(Path.Combine(root, "raw-evidence", "chunk-000000000.ts")) && !File.Exists(Path.Combine(root, "raw-evidence", "chunk-000000001.ts")), "Incomplete manifest row was archived.");
         File.AppendAllText(manifest, "\n");
-        Task.WhenAll(Task.Run(() => { for (int n = 0; n < 10; n++) evidence.CaptureClosed(); }),
-            Task.Run(() => { for (int n = 0; n < 10; n++) evidence.CaptureClosed(); })).GetAwaiter().GetResult();
+        Task.WhenAll(Task.Run(() => { for (int n = 0; n < 10; n++)
+        {
+            evidence.CaptureClosed();
+        }
+        }),
+            Task.Run(() => { for (int n = 0; n < 10; n++)
+            {
+                evidence.CaptureClosed();
+            }
+            })).GetAwaiter().GetResult();
         string snapshot = Path.Combine(root, "save-control"); Directory.CreateDirectory(snapshot);
         string pinned = Path.Combine(snapshot, "000000.ts"), original = Path.Combine(source, "chunk-000000000.ts");
         Require(Native.CreateHardLink(pinned, original, IntPtr.Zero), "Native snapshot control link failed.");
@@ -185,7 +207,7 @@ internal static partial class ReplayCalibrationRun
         string first = evidence.OutputAliases.Single(), second = Path.Combine(root, "alias-two.mp4");
         Require(Native.CreateHardLink(second, first, IntPtr.Zero), "Alias-release control link failed.");
         string history = Path.Combine(Path.GetDirectoryName(root), "metadata-history"); Directory.CreateDirectory(history);
-        var plan = new CalibrationPlan(root, "unused", "alias-release-control", new(), Order, [history], 0, 0,
+        var plan = new CalibrationPlan(root, "unused", "alias-release-control", new(), s_order, [history], 0, 0,
             BudgetBytes: 10_000_000_000, StopBytes: 9_000_000_000, DeadlineSeconds: 20, RetainedOfflineSeconds: 0,
             MetadataHandleRoots: [history], ReuseCurrentMetadataHandles: true, RetainedBudgetBytes: 1_000_000,
             FileLimit: 64, DirectoryLimit: 16, OfflineDeadlineSeconds: 3, OutsideBuildAllowanceBytes: 0, FreezeRetainedAllocations: true, RetainActiveOutputHandles: true);
@@ -208,7 +230,11 @@ internal static partial class ReplayCalibrationRun
         int publishing = 0;
         var reader = Task.Run(() => { readerStarted.Set(); while (!stop.IsCancellationRequested)
             { coordinated.CaptureClosed(); if (Volatile.Read(ref publishing) == 1
-                && File.Exists(Path.Combine(root, "coordinated-archive", "raw-evidence", "chunk-000000000.ts"))) readDuringPublication.Set(); Thread.Yield(); } });
+                && File.Exists(Path.Combine(root, "coordinated-archive", "raw-evidence", "chunk-000000000.ts")))
+            {
+                readDuringPublication.Set();
+            }
+            Thread.Yield(); } });
         try
         {
             Require(readerStarted.Wait(2000), "Concurrent archive reader did not start."); Volatile.Write(ref publishing, 1);
@@ -218,7 +244,10 @@ internal static partial class ReplayCalibrationRun
                 File.WriteAllBytes(Path.Combine(live, name), new byte[16]);
                 Require(stream.Accept(name + "," + n + "," + (n + 1)), "Coordinated archive publisher rejected a complete entry.");
                 stream.CheckHealthy();
-                if (n == 100) Require(readDuringPublication.Wait(2000), "Archive reader never completed during the publication loop.");
+                if (n == 100)
+                {
+                    Require(readDuringPublication.Wait(2000), "Archive reader never completed during the publication loop.");
+                }
             }
         }
         finally { Volatile.Write(ref publishing, 0); stop.Cancel(); Require(reader.Wait(5000), "Coordinated archive reader failed to stop."); }

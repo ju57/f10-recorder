@@ -174,7 +174,10 @@ internal static partial class ReplayCalibrationCatalogChecks
         Check("no-model-after-failed-training", partial.Frozen == null);
         MustFail("no-retry-of-rejected-pair", () => partial.AddPair(paired.Packet[2], paired.Exact[2]));
         var held = new ReplayCalibrationRun.PlaybackBatch(off, 0, video.Context, ControlledHostFacts);
-        for (int i = 0; i < 3; i++) held.AddPair(paired.Packet[i], paired.Exact[i]);
+        for (int i = 0; i < 3; i++)
+        {
+            held.AddPair(paired.Packet[i], paired.Exact[i]);
+        }
         ReplayCalibrationRun.PlaybackOutput Overrun(ReplayCalibrationRun.PlaybackOutput o) =>
             ReplayCalibrationRun.PlaybackOutput.Bind(o.Sample with { CapturePollGrowthBytes = 100_000_000 }, StreamReport(false));
         MustFail("held-out-growth-overrun", () => held.AddPair(Overrun(paired.Packet[3]), Overrun(paired.Exact[3])));
@@ -183,7 +186,10 @@ internal static partial class ReplayCalibrationCatalogChecks
         const long peak = 64L * 1024 * 1024;
         var expensive = paired.Packet[0].Sample with { PeakAllocation = peak, CombinedPeakAllocation = peak + 12288 };
         training.AddPair(ReplayCalibrationRun.PlaybackOutput.Bind(expensive, StreamReport(false)), paired.Exact[0]);
-        for (int i = 1; i < 3; i++) training.AddPair(paired.Packet[i], paired.Exact[i]);
+        for (int i = 1; i < 3; i++)
+        {
+            training.AddPair(paired.Packet[i], paired.Exact[i]);
+        }
         Check("measured-training-peak-before-freeze", training.Frozen.SampledFinalizationExtra == peak - 4096);
         Reject("audio-substitution", off, named);
         Reject("display-change", off, video with { DisplayOutput = 1 });

@@ -19,7 +19,10 @@ internal static partial class ReplayCalibrationRun
                 "No audio devices, playback, recorder, input injection, other shortcuts or automatic retry. Allow 1 MB.");
             return 0;
         }
-        if (args is not ["--microphone-shortcut-attended", var folder, "--register-alt-f2"]) return 2;
+        if (args is not ["--microphone-shortcut-attended", var folder, "--register-alt-f2"])
+        {
+            return 2;
+        }
         string root = Path.GetFullPath(folder);
         FreshPlaybackFolder(root);
         Log.DirectoryPath = root;
@@ -51,7 +54,10 @@ internal static partial class ReplayCalibrationRun
         bool Cancelled() => File.Exists(Path.Combine(root, "stop.request"));
         void Finish(string reason)
         {
-            if (finished) return;
+            if (finished)
+            {
+                return;
+            }
             finished = true;
             failure = reason;
             window.Microphone?.Dispose();
@@ -64,7 +70,10 @@ internal static partial class ReplayCalibrationRun
             window.EnvironmentChanged += () => Finish("Session, power or display changed.");
             window.MicrophonePressed += (time, payload) =>
             {
-                if (finished) return;
+                if (finished)
+                {
+                    return;
+                }
                 try
                 {
                     Require(!Expired() && !Cancelled(), "Expired or cancelled.");
@@ -85,13 +94,19 @@ internal static partial class ReplayCalibrationRun
                         stored.Status.Outcome == "current" && MicrophoneChoice.From(stored.Settings) == after.Choice,
                         "Unexpected event or stored microphone state.");
                     transitions.Add(edge);
-                    if (transitions.Count == 2) Finish(null);
+                    if (transitions.Count == 2)
+                    {
+                        Finish(null);
+                    }
                 }
                 catch (Exception error) { Finish(error.Message); }
             };
             loop.Tick = () =>
             {
-                if (Expired() || Cancelled()) Finish("Timed out or stopped.");
+                if (Expired() || Cancelled())
+                {
+                    Finish("Timed out or stopped.");
+                }
             };
             clock.Start();
             Marshal.SetLastPInvokeError(0);
@@ -99,7 +114,9 @@ internal static partial class ReplayCalibrationRun
             int lastError = Marshal.GetLastPInvokeError();
             registrationStatus = shortcut.Status.ToString();
             if (shortcut.Status == MicrophoneShortcutStatus.Unavailable && lastError != 0)
+            {
                 registrationError = lastError;
+            }
             registered = shortcut.Status == MicrophoneShortcutStatus.Ready;
             Require(registered, $"Alt+F2 registration failed ({registrationStatus}).");
             Require(!window.SaveRegistered && !window.OverlayRegistered && !window.ScreenshotRegistered,

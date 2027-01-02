@@ -61,7 +61,7 @@ internal static partial class ReplayCalibrationRun
         Require(legacyRejected, "Held leaf metadata did not reproduce the atomic status replacement conflict.");
         File.Move(pending, status, true);
         var first = ReplayStorage.Observe(status);
-        var plan = new CalibrationPlan(current, "unused", "worker-profile-atomic-observation", new(), Order, [history], 0, 0,
+        var plan = new CalibrationPlan(current, "unused", "worker-profile-atomic-observation", new(), s_order, [history], 0, 0,
             BudgetBytes: 10_000_000_000, StopBytes: 9_000_000_000, FloorBytes: 0, DeadlineSeconds: 20, RetainedOfflineSeconds: 0,
             MetadataHandleRoots: [history], ReuseCurrentMetadataHandles: true, RetainedBudgetBytes: 1_000_000,
             FileLimit: 256, DirectoryLimit: 64, OfflineDeadlineSeconds: 3, OutsideBuildAllowanceBytes: 0, FreezeRetainedAllocations: true);

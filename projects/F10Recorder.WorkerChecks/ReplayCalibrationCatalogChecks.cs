@@ -35,7 +35,11 @@ internal static partial class ReplayCalibrationCatalogChecks
         }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine("Corrected loader rejects historical qualification; default catalog unchanged."); return 0;
     }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static string Hash(string value) => ReplayReferenceModel.Hash(value);
     static ReplayCalibrationIndexReceipt Index(int inputs,int hits,int owners)
     {
@@ -48,12 +52,16 @@ internal static partial class ReplayCalibrationCatalogChecks
         int checks=0;void Check(bool condition){Require(condition,"Catalog acquisition contract failed.");checks++;}
         var hit=Index(301,301,301);var mixed=Index(302,301,301);var fresh=Index(301,0,0);
         foreach(var valid in new[]{hit,mixed,fresh,Index(301,300,301),Index(301,0,301)})
+        {
             Check(ReplayCalibrationCatalog.IndexAcquisitionValid(valid,valid.AsynchronousInputs));
+        }
         foreach(int minutes in new[]{1,30})
         {
             int inputs=minutes*60+1;
             foreach(int hits in new[]{0,inputs/2,inputs})
+            {
                 Check(ReplayCalibrationCatalog.IndexAcquisitionValid(Index(inputs,hits,inputs),inputs,minutes));
+            }
             Check(!ReplayCalibrationCatalog.IndexAcquisitionValid(Index(1801,900,1801),1801,1));
             Check(!ReplayCalibrationCatalog.IndexAcquisitionValid(Index(inputs,0,inputs),inputs,2));
         }
@@ -65,7 +73,9 @@ internal static partial class ReplayCalibrationCatalogChecks
             fresh with{Acquisition=fresh.Acquisition with{Hits=-1}},fresh with{Joined=false},fresh with{CancellableReads=false},
             fresh with{ReadDeadlineMilliseconds=29999},fresh with{SourceHandlesClosed=false},fresh with{DeadlineExceeded=true},
             fresh with{DrainError="unknown"},fresh with{UnsupportedSources=1},fresh with{PeakActive=5}})
+        {
             Check(!ReplayCalibrationCatalog.IndexAcquisitionValid(invalid,invalid.AsynchronousInputs));
+        }
         Console.WriteLine($"Passed {checks} pure shipping catalog acquisition controls; no native/files/media action.");return 0;
     }
     static ReplayCalibrationProcessReceipt Process(string label) => new(Hash(label), true, true, 0, false, false, false,
@@ -253,6 +263,7 @@ internal static partial class ReplayCalibrationCatalogChecks
             Write(catalog,prepared);Require(Load(catalog).Model!=null,"Genuine prepared/mixed/fresh acquisition must load without invented parser work.");
             cases.Add("prepared-acquisition-positive-"+hits);
             if(hits==300)
+            {
                 foreach(string absent in new[]{"Misses","ReadersStarted"})
                 {
                     var raw=System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(prepared));
@@ -261,6 +272,7 @@ internal static partial class ReplayCalibrationCatalogChecks
                     Require(Load(catalog).Model==null,"Omitted zero-valued acquisition facts cannot inherit truthful defaults.");
                     cases.Add("required-acquisition-field-"+absent);
                 }
+            }
         }
         var childless = Source(fixture, 4, s => s with { Export = null, ExportProcesses = [], BoundaryPeakAllocations = [0, 0] });
         childless = ReplayCalibrationCatalog.CreateReceipt(childless.Model, childless.Sources, 100, childless.ObservationHash,

@@ -7,24 +7,26 @@ namespace F10Recorder;
 // This is local to the experiment observer; ordinary replay inventory is unchanged.
 internal class ReplayInventoryReader : ReplayFiles, IDisposable
 {
-    readonly List<string> roots;
-    readonly Func<string, bool> mayRetain;
-    readonly bool reuseRenamedOutputs;
+    readonly List<string> _roots;
+    readonly Func<string, bool> _mayRetain;
+    readonly bool _reuseRenamedOutputs;
     internal Action<string, string, double> OperationTimed;
     internal Action<CalibrationFileOperationTiming> OperationObserved;
     internal Action<SafeFileHandle, string> InventoryOpenedForChecks;
     internal string TimingFailure { get; private set; }
     internal Action<string, ReplayFileExtent> OutputObserved;
     internal ReplayInventoryReader(IEnumerable<string> metadataHandleRoots, Func<string, bool> mayRetain = null, bool reuseRenamedOutputs = false)
-    { roots = metadataHandleRoots.Select(r => Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar).ToList(); this.mayRetain = mayRetain; this.reuseRenamedOutputs = reuseRenamedOutputs; }
+    { _roots = metadataHandleRoots.Select(r => Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar).ToList(); this._mayRetain = mayRetain; this._reuseRenamedOutputs = reuseRenamedOutputs; }
     T Timed<T>(string path, string operation, Func<T> action)
     {
         bool detailed = OperationObserved != null && (path.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase));
         CalibrationOperationClock.Reading context = default;
         if (detailed)
+        {
             try { context = CalibrationOperationClock.Read(); }
             catch (Exception ex) { TimingFailure ??= ex.GetType().Name; detailed = false; }
+        }
         bool succeeded = false;
         long at = System.Diagnostics.Stopwatch.GetTimestamp();
         try { var result = action(); succeeded = true; return result; }
@@ -36,8 +38,13 @@ internal class ReplayInventoryReader : ReplayFiles, IDisposable
             try
             {
                 if (path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+                {
                     OperationTimed?.Invoke(path, operation, System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds);
-                if (detailed) OperationObserved(CalibrationOperationClock.Complete(context, path, operation, succeeded));
+                }
+                if (detailed)
+                {
+                    OperationObserved(CalibrationOperationClock.Complete(context, path, operation, succeeded));
+                }
             }
             catch (Exception ex) { TimingFailure ??= ex.GetType().Name; }
         }
@@ -46,37 +53,50 @@ internal class ReplayInventoryReader : ReplayFiles, IDisposable
     SafeFileHandle Open(string path) => Timed(path, "open", () =>
     {
         var handle = ReplayStorage.OpenInventory(path);
-        if (!handle.IsInvalid) return handle;
+        if (!handle.IsInvalid)
+        {
+            return handle;
+        }
         int error = System.Runtime.InteropServices.Marshal.GetLastPInvokeError();
         handle.Dispose();
         throw new System.ComponentModel.Win32Exception(error);
     });
     ReplayFileExtent Report(string path, ReplayFileExtent extent)
-    { if (path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) OutputObserved?.Invoke(path, extent); return extent; }
-    internal bool Retains(string path) => handles.ContainsKey(path);
+    { if (path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+    {
+        OutputObserved?.Invoke(path, extent);
+    }
+    return extent; }
+    internal bool Retains(string path) => _handles.ContainsKey(path);
     internal void RetainHandlesUnder(string root)
     {
         string full = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        if (!roots.Contains(full, StringComparer.OrdinalIgnoreCase)) roots.Add(full);
+        if (!_roots.Contains(full, StringComparer.OrdinalIgnoreCase))
+        {
+            _roots.Add(full);
+        }
     }
     sealed record Entry(SafeFileHandle Handle, ReplayFileExtent Established);
-    readonly Dictionary<string, Entry> handles = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, Entry> _handles = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
     internal int OpenCount { get; private set; }
-    internal int HandleCount => handles.Count;
+    internal int HandleCount => _handles.Count;
 
-    internal void BeginScan() { seen.Clear(); OpenCount = 0; }
+    internal void BeginScan() { _seen.Clear(); OpenCount = 0; }
     internal void EndScan()
     {
-        foreach (string path in handles.Keys.Where(p => !seen.Contains(p)).ToArray())
-        { Close(path, handles[path]); handles.Remove(path); }
+        foreach (string path in _handles.Keys.Where(p => !_seen.Contains(p)).ToArray())
+        { Close(path, _handles[path]); _handles.Remove(path); }
     }
     internal override ReplayFileExtent ObserveInventory(string path, ReplayFileExtent enumerated)
     {
         string full = Path.GetFullPath(path);
-        if (!roots.Any(r => full.StartsWith(r, StringComparison.OrdinalIgnoreCase)) || mayRetain?.Invoke(path) == false)
+        if (!_roots.Any(r => full.StartsWith(r, StringComparison.OrdinalIgnoreCase)) || _mayRetain?.Invoke(path) == false)
         {
-            if (handles.Remove(path, out var old)) Close(path, old);
+            if (_handles.Remove(path, out var old))
+            {
+                Close(path, old);
+            }
             var handle = Open(path); OpenCount++;
             try
             {
@@ -85,39 +105,42 @@ internal class ReplayInventoryReader : ReplayFiles, IDisposable
             }
             finally { Timed(path, "close", () => { handle.Dispose(); return true; }); }
         }
-        if (handles.TryGetValue(path, out var previous)
+        if (_handles.TryGetValue(path, out var previous)
             && (!previous.Established.Volume.Equals(enumerated.Volume, StringComparison.OrdinalIgnoreCase)
                 || previous.Established.Identity != enumerated.Identity || previous.Established.AllocationUnit != enumerated.AllocationUnit))
-        { Close(path, previous); handles.Remove(path); }
-        if (!handles.ContainsKey(path) && reuseRenamedOutputs && path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+        { Close(path, previous); _handles.Remove(path); }
+        if (!_handles.ContainsKey(path) && _reuseRenamedOutputs && path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
         {
-            var alias = handles.FirstOrDefault(item => !seen.Contains(item.Key) && item.Key.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
+            var alias = _handles.FirstOrDefault(item => !_seen.Contains(item.Key) && item.Key.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
                 && item.Value.Established.Volume == enumerated.Volume && item.Value.Established.Identity == enumerated.Identity
                 && item.Value.Established.AllocationUnit == enumerated.AllocationUnit);
-            if (alias.Key != null) { handles.Remove(alias.Key); handles.Add(path, alias.Value); }
+            if (alias.Key != null) { _handles.Remove(alias.Key); _handles.Add(path, alias.Value); }
         }
-        if (!handles.TryGetValue(path, out var entry))
+        if (!_handles.TryGetValue(path, out var entry))
         {
             var handle = Open(path); OpenCount++;
             try
             {
                 var observed = Timed(path, "observe", () => ReplayStorage.ObserveInventory(handle, enumerated));
-                handles.Add(path, new(handle, observed)); seen.Add(path); return Report(path, observed);
+                _handles.Add(path, new(handle, observed)); _seen.Add(path); return Report(path, observed);
             }
             catch { Timed(path, "close", () => { handle.Dispose(); return true; }); throw; }
         }
-        seen.Add(path);
+        _seen.Add(path);
         return Report(path, Timed(path, "refresh", () => ReplayStorage.RefreshInventoryAllocation(entry.Handle, entry.Established)));
     }
     internal void ReleaseHandles()
     {
-        foreach (var entry in handles) Close(entry.Key, entry.Value);
-        handles.Clear(); seen.Clear();
+        foreach (var entry in _handles)
+        {
+            Close(entry.Key, entry.Value);
+        }
+        _handles.Clear(); _seen.Clear();
     }
     internal void ReleaseOutputHandles()
     {
-        foreach (string path in handles.Keys.Where(p => p.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)).ToArray())
-        { Close(path, handles[path]); handles.Remove(path); }
+        foreach (string path in _handles.Keys.Where(p => p.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)).ToArray())
+        { Close(path, _handles[path]); _handles.Remove(path); }
     }
     public void Dispose() => ReleaseHandles();
 }

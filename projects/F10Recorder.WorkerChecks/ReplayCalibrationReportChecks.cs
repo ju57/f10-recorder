@@ -10,7 +10,7 @@ internal static partial class ReplayCalibrationRun
         using var admission = JsonDocument.Parse(File.ReadAllText(reference));
         var plan = admission.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>();
         var samples = new List<JsonElement>();
-        foreach (string label in Order)
+        foreach (string label in s_order)
         {
             string source = label is "T01" or "T02" ? plan.CompositeTrainingRoot ?? plan.Root : plan.Root;
             string file = Path.Combine(source, label, "sample.json");
@@ -19,7 +19,7 @@ internal static partial class ReplayCalibrationRun
             samples.Add(sample.RootElement.Clone());
         }
         var report = new { result = "report-serialization-fixture-only", samples };
-        int prettyBytes = JsonSerializer.SerializeToUtf8Bytes(report, Json).Length;
+        int prettyBytes = JsonSerializer.SerializeToUtf8Bytes(report, s_json).Length;
         Directory.CreateDirectory(root);
         var checks = new List<object>();
         void Check(string name, Action run)
@@ -32,7 +32,7 @@ internal static partial class ReplayCalibrationRun
             string file = Path.Combine(root, "result.json"); Write(file, report);
             Require(new FileInfo(file).Length <= 131072, "Terminal cap unchanged.");
             using var saved = JsonDocument.Parse(File.ReadAllText(file));
-            Require(JsonElement.DeepEquals(saved.RootElement, JsonSerializer.SerializeToElement(report, Json)), "Compact report lost semantic fields.");
+            Require(JsonElement.DeepEquals(saved.RootElement, JsonSerializer.SerializeToElement(report, s_json)), "Compact report lost semantic fields.");
         });
         Check("complete-six-case-failure-fits-unchanged-cap", () => Write(Path.Combine(root, "failure.json"), report));
         Check("genuinely-oversized-terminal-report-rejected", () => {

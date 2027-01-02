@@ -11,18 +11,28 @@ internal static class PlaybackSignal
     internal static byte Marker(long elapsed100ns)
     {
         for (int i = 0; i < CueMs.Length; i++)
+        {
             if (elapsed100ns - CueMs[i] * 10000L is >= 0 and < MarkerDuration)
+            {
                 return (byte)(17 + i);
+            }
+        }
         return 0;
     }
 
     internal static void Fill(bool competitor, int firstFrame, Span<float> stereo)
     {
-        if (firstFrame < 0 || stereo.Length % 2 != 0) throw new ArgumentOutOfRangeException();
+        if (firstFrame < 0 || stereo.Length % 2 != 0)
+        {
+            throw new ArgumentOutOfRangeException();
+        }
         stereo.Clear();
         for (int i = 0; i < CueMs.Length; i++)
         {
-            if (i % 4 != 2 && i % 4 != (competitor ? 1 : 0)) continue;
+            if (i % 4 != 2 && i % 4 != (competitor ? 1 : 0))
+            {
+                continue;
+            }
             int start = CueMs[i] * 48, end = Math.Min(start + 9600, checked(firstFrame + stereo.Length / 2));
             for (int frame = Math.Max(firstFrame, start); frame < end; frame++)
             {
@@ -42,14 +52,20 @@ internal static class PlaybackSignal
     {
         if ((uint)index >= CueMs.Length || cue.Id != index + 17 ||
             Math.Abs(checked(cue.Qpc100ns - origin - CueMs[index] * 10000L)) > CueTolerance)
+        {
             throw new IOException("Missing, late or reordered visual cue.");
+        }
     }
 
     internal static void CheckTimeline(long origin, IReadOnlyList<Presentation> presented, long cutoff)
     {
         if (origin <= 0 || presented.Count != 12 || Math.Abs(checked(cutoff - origin - 600000000)) > 500000)
+        {
             throw new IOException("Missing presentations or wrong Save cutoff.");
+        }
         for (int i = 0; i < presented.Count; ++i)
+        {
             CheckCue(origin, i, presented[i]);
+        }
     }
 }

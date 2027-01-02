@@ -13,17 +13,17 @@ internal sealed class OverlayPanel : UserControl
     {
         get;
     }
-    readonly IWindowsRecorder recorder;
-    readonly TextBlock state = Ui.Label("", 19, null, FontWeight.SemiBold);
-    readonly TextBlock detail = Ui.Label("", 13, Ui.Muted), saveHint = Ui.Label("", 12, Ui.Muted);
-    readonly Button save, pause, screenshot;
-    internal Button SaveAction => save;
-    internal Button ScreenshotAction => screenshot;
-    internal void FocusInitial() => (save.IsEnabled ? save : screenshot).Focus();
+    readonly IWindowsRecorder _recorder;
+    readonly TextBlock _state = Ui.Label("", 19, null, FontWeight.SemiBold);
+    readonly TextBlock _detail = Ui.Label("", 13, Ui.Muted), _saveHint = Ui.Label("", 12, Ui.Muted);
+    readonly Button _save, _pause, _screenshot;
+    internal Button SaveAction => _save;
+    internal Button ScreenshotAction => _screenshot;
+    internal void FocusInitial() => (_save.IsEnabled ? _save : _screenshot).Focus();
 
     internal OverlayPanel(IWindowsRecorder session, Action dismiss, Action openSettings)
     {
-        recorder = session;
+        _recorder = session;
         Background = Ui.Background;
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Margin = new Thickness(28, 26) };
         var header = new Grid
@@ -46,8 +46,8 @@ internal sealed class OverlayPanel : UserControl
 
         var body = new StackPanel { Spacing = 12 };
         var status = new StackPanel { Spacing = 8 };
-        status.Children.Add(state);
-        status.Children.Add(detail);
+        status.Children.Add(_state);
+        status.Children.Add(_detail);
         body.Children.Add(new Border
         {
             Background = Ui.Surface,
@@ -58,23 +58,23 @@ internal sealed class OverlayPanel : UserControl
             Child = status,
             Margin = new Thickness(0, 0, 0, 12)
         });
-        Notices = new NoticeActions(recorder, dismiss);
+        Notices = new NoticeActions(_recorder, dismiss);
         body.Children.Add(Notices);
-        save = Action("Save replay", saveHint, recorder.SaveReplay, true);
-        save.Name = "OverlaySaveReplay";
-        body.Children.Add(save);
-        screenshot = Action(
+        _save = Action("Save replay", _saveHint, _recorder.SaveReplay, true);
+        _save.Name = "OverlaySaveReplay";
+        body.Children.Add(_save);
+        _screenshot = Action(
             "Screenshot",
             Ui.Label("Save a PNG of the capture source", 12, Ui.Muted),
-            recorder.TakeScreenshot);
-        screenshot.Name = "OverlayScreenshot";
-        body.Children.Add(screenshot);
-        pause = Action(
+            _recorder.TakeScreenshot);
+        _screenshot.Name = "OverlayScreenshot";
+        body.Children.Add(_screenshot);
+        _pause = Action(
             "Pause replay",
             Ui.Label("Saved clips stay in place", 12, Ui.Muted),
-            () => recorder.Pause(!recorder.Paused));
-        pause.Name = "OverlayPause";
-        body.Children.Add(pause);
+            () => _recorder.Pause(!_recorder.Paused));
+        _pause.Name = "OverlayPause";
+        body.Children.Add(_pause);
         var settings = Action(
             "Recording settings",
             Ui.Label("Capture, audio, shortcuts and storage", 12, Ui.Muted),
@@ -120,21 +120,21 @@ internal sealed class OverlayPanel : UserControl
 
     internal void UpdateState()
     {
-        var status = Ui.DescribeReplay(recorder);
-        state.Text = status.Heading;
-        state.Foreground = status.Healthy && recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
-        detail.Text = status.Detail;
-        saveHint.Text = status.CanSave && recorder.SaveRegistered
-            ? recorder.Config.HotkeyText + " · MP4 video" : "MP4 video";
-        save.IsEnabled = status.CanSave;
-        foreach (var label in ((StackPanel)save.Content).Children.OfType<TextBlock>())
+        var status = Ui.DescribeReplay(_recorder);
+        _state.Text = status.Heading;
+        _state.Foreground = status.Healthy && _recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
+        _detail.Text = status.Detail;
+        _saveHint.Text = status.CanSave && _recorder.SaveRegistered
+            ? _recorder.Config.HotkeyText + " · MP4 video" : "MP4 video";
+        _save.IsEnabled = status.CanSave;
+        foreach (var label in ((StackPanel)_save.Content).Children.OfType<TextBlock>())
         {
-            label.Foreground = save.IsEnabled ? Ui.Background : Ui.Muted;
+            label.Foreground = _save.IsEnabled ? Ui.Background : Ui.Muted;
         }
-        screenshot.IsEnabled = !recorder.Applying && !recorder.ScreenshotInProgress;
-        pause.IsEnabled = !recorder.Applying;
-        var title = ((StackPanel)pause.Content).Children.OfType<TextBlock>().First();
-        title.Text = recorder.Paused ? "Resume replay" : "Pause replay";
-        AutomationProperties.SetName(pause, title.Text);
+        _screenshot.IsEnabled = !_recorder.Applying && !_recorder.ScreenshotInProgress;
+        _pause.IsEnabled = !_recorder.Applying;
+        var title = ((StackPanel)_pause.Content).Children.OfType<TextBlock>().First();
+        title.Text = _recorder.Paused ? "Resume replay" : "Pause replay";
+        AutomationProperties.SetName(_pause, title.Text);
     }
 }

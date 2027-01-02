@@ -7,8 +7,12 @@ namespace F10Recorder;
 // the tiny native leaf checks diagnostic wiring, not capture performance.
 internal static class CalibrationObserverMitigationChecks
 {
-    static readonly string[] Labels = ["T01", "T02", "T03", "H02", "H01", "H03"];
-    static void Require(bool condition, string message) { if (!condition) throw new IOException(message); }
+    static readonly string[] s_labels = ["T01", "T02", "T03", "H02", "H01", "H03"];
+    static void Require(bool condition, string message) { if (!condition)
+    {
+        throw new IOException(message);
+    }
+    }
     static void Reject(Action action)
     { try { action(); } catch (IOException) { return; } catch (System.ComponentModel.Win32Exception) { return; } throw new Exception("Expected storage rejection."); }
     // Original sampler's repeated whole-inventory filters, retained as the
@@ -19,7 +23,7 @@ internal static class CalibrationObserverMitigationChecks
         string rootPrefix = root + Path.DirectorySeparatorChar;
         result["current"] = ReplayStorage.Bytes(inventory.Where(i => i.Key.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)).ToDictionary());
         result["retained"] = ReplayStorage.Bytes(inventory.Where(i => retained.Any(p => i.Key.StartsWith(p, StringComparison.OrdinalIgnoreCase))).ToDictionary());
-        foreach (string label in Labels)
+        foreach (string label in s_labels)
         {
             string prefix = Path.Combine(root, label) + Path.DirectorySeparatorChar;
             var members = inventory.Where(i => i.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
@@ -29,26 +33,42 @@ internal static class CalibrationObserverMitigationChecks
             string buffer = Path.Combine(root, label, "buffer") + Path.DirectorySeparatorChar;
             foreach (var item in inventory.Where(i => i.Key.StartsWith(buffer, StringComparison.OrdinalIgnoreCase)
                 && (Path.GetFileName(i.Key).StartsWith("chunk-", StringComparison.Ordinal) || Path.GetFileName(i.Key) == "segments.csv")))
+            {
                 result["capture:" + item.Key] = item.Value.AllocatedBytes;
+            }
         }
         foreach (var group in inventory.Where(i => i.Key.Contains(".partial.mp4.work" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             .GroupBy(i => Path.GetDirectoryName(i.Key), StringComparer.OrdinalIgnoreCase))
+        {
             result["workspace:" + group.Key[..^5]] = ReplayStorage.Bytes(group.ToDictionary());
-        foreach (var item in inventory.Where(i => i.Key.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))) result["output:" + item.Key] = item.Value.AllocatedBytes;
+        }
+        foreach (var item in inventory.Where(i => i.Key.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)))
+        {
+            result["output:" + item.Key] = item.Value.AllocatedBytes;
+        }
         return result;
     }
     static Dictionary<string, long> Candidate(Dictionary<string, ReplayFileExtent> inventory, string root, string[] retained)
     {
-        var accounting = new CalibrationInventoryAccounting(inventory, root, Labels, retained, true);
+        var accounting = new CalibrationInventoryAccounting(inventory, root, s_labels, retained, true);
         var result = new Dictionary<string, long> { ["current"] = ReplayStorage.Bytes(accounting.Current), ["retained"] = ReplayStorage.Bytes(accounting.Retained) };
         foreach (var cell in accounting.Cells)
         {
             result[cell.Key + ":source"] = ReplayStorage.Bytes(cell.Value.Sources);
             result[cell.Key + ":output"] = ReplayStorage.Bytes(cell.Value.OutputsAndWork);
-            foreach (var item in cell.Value.Capture) result["capture:" + item.Key] = item.Value.AllocatedBytes;
+            foreach (var item in cell.Value.Capture)
+            {
+                result["capture:" + item.Key] = item.Value.AllocatedBytes;
+            }
         }
-        foreach (var group in accounting.Workspaces) result["workspace:" + group.Key] = ReplayStorage.Bytes(group.Value);
-        foreach (var item in accounting.Outputs) result["output:" + item.Key] = item.Value.AllocatedBytes;
+        foreach (var group in accounting.Workspaces)
+        {
+            result["workspace:" + group.Key] = ReplayStorage.Bytes(group.Value);
+        }
+        foreach (var item in accounting.Outputs)
+        {
+            result["output:" + item.Key] = item.Value.AllocatedBytes;
+        }
         return result;
     }
     sealed record Cost(double Milliseconds, long AllocatedBytes);
@@ -101,15 +121,21 @@ internal static class CalibrationObserverMitigationChecks
         });
         var inventory = new Dictionary<string, ReplayFileExtent>(StringComparer.OrdinalIgnoreCase);
         var retained = new[] { Path.Combine(root, "history") + Path.DirectorySeparatorChar };
-        foreach (string label in Labels)
+        foreach (string label in s_labels)
         {
-            for (int i = 0; i < 300; i++) inventory.Add(Path.Combine(root, label, "buffer", $"chunk-{i:D9}.ts"), new("vol", label + i, 4096L * (i + 1), i, 4096));
+            for (int i = 0; i < 300; i++)
+            {
+                inventory.Add(Path.Combine(root, label, "buffer", $"chunk-{i:D9}.ts"), new("vol", label + i, 4096L * (i + 1), i, 4096));
+            }
             inventory.Add(Path.Combine(root, label, "buffer", "segments.csv"), new("vol", label + "manifest", 4096, 100, 4096));
             string output = Path.Combine(root, label, "save.partial.mp4"); inventory.Add(output, new("vol", label + "output", 32768, 30000, 4096));
             inventory.Add(Path.Combine(output + ".work", "assembly.mp4"), new("vol", label + "assembly", 8192, 8000, 4096));
             inventory.Add(Path.Combine(output + ".work", "alias.mp4"), new("vol", label + "assembly", 8192, 8000, 4096));
         }
-        for (int i = 0; i < 128; i++) inventory.Add(Path.Combine(root, "history", $"leaf-{i}"), new("vol", "old" + i, 4096, 0, 4096));
+        for (int i = 0; i < 128; i++)
+        {
+            inventory.Add(Path.Combine(root, "history", $"leaf-{i}"), new("vol", "old" + i, 4096, 0, 4096));
+        }
         inventory.Add(Path.Combine(root, "T010", "chunk-not-T01.ts"), new("vol", "prefix-neighbor", 4096, 0, 4096));
         Check("partition-preserves-reference-membership-and-hardlink-accounting", () =>
         {
@@ -163,7 +189,10 @@ internal static class CalibrationObserverMitigationChecks
         });
         Check("metadata-summary-is-bounded-independent-of-file-count", () =>
         {
-            for (int i = 0; i < 10000; i++) metadata.Record(new(new string('x', 1024) + ".ts", "open", i, true, 1, 1, null, 0));
+            for (int i = 0; i < 10000; i++)
+            {
+                metadata.Record(new(new string('x', 1024) + ".ts", "open", i, true, 1, 1, null, 0));
+            }
             Require(metadata.Snapshot().Count == 3 && metadata.Snapshot().Values.All(e => e.Slowest.Path.Length <= 512), "Metadata grew without bound.");
         });
         File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(new { result = failed == 0 ? "passed" : "failed", failed,

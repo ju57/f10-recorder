@@ -4,8 +4,12 @@ namespace F10Recorder;
 // Synthetic ownership/metadata faults, never a media-validation success claim.
 internal static class DecoderObservationChecks
 {
-    static readonly List<object> retainedUncertain = [];
-    static void Need(bool ok, string why) { if (!ok) throw new IOException(why); }
+    static readonly List<object> s_retainedUncertain = [];
+    static void Need(bool ok, string why) { if (!ok)
+    {
+        throw new IOException(why);
+    }
+    }
     static void Reject(Action action, string why)
     {
         try { action(); }
@@ -67,13 +71,16 @@ internal static class DecoderObservationChecks
                     "Decoder evidence was lent to a foreign path.");
                 snapshot.Dispose();
                 Reject(() => evidence.Observe(claim, null, null), "Expired callback snapshot retained decoder evidence.");
-                if (!uncertain) reservations.Release(owner);
+                if (!uncertain)
+                {
+                    reservations.Release(owner);
+                }
             }
             using var last = scope.Observe();
             using var stale = scope.BorrowReservationEvidence(last, owner);
             if (!uncertain)
             {
-                var sync = typeof(ReplayNativeExportScope).GetField("sync",
+                var sync = typeof(ReplayNativeExportScope).GetField("_sync",
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(scope);
                 using var revoking = new ManualResetEventSlim();
                 using var disposing = new ManualResetEventSlim();
@@ -92,12 +99,18 @@ internal static class DecoderObservationChecks
                 Need(Task.WaitAll([revoke, dispose], 2000), "Revocation/disposal did not join.");
                 passed("decoder-owner-concurrent-revocation-disposal-keeps-input-until-observation-ends", null);
             }
-            else decoder.EndObservation(uncertain: true);
+            else
+            {
+                decoder.EndObservation(uncertain: true);
+            }
             Reject(() => stale.Observe(new(request.Partial, directory, last.Main.Extent.Volume,
                 last.Main.Extent.AllocationUnit, last.Main.Extent.CopyBytes), null, null), "Ended decoder owner repaired stale evidence.");
             using (var after = scope.Observe())
                 Need(scope.BorrowReservationEvidence(after, owner) == null, "Revoked decoder borrow remained eligible.");
-            if (uncertain) Reject(() => File.Delete(request.Partial), "Metadata revocation released the actual decoder input.");
+            if (uncertain)
+            {
+                Reject(() => File.Delete(request.Partial), "Metadata revocation released the actual decoder input.");
+            }
             Need(request.ValidatedOutput == null && scope.CanDispose == !uncertain,
                 "Revocation marked validation complete or lost uncertain ownership.");
             decoder.Dispose();
@@ -107,7 +120,7 @@ internal static class DecoderObservationChecks
                 Need(ledger.RootElement.GetProperty("Owners").EnumerateArray().Any(h => h.GetProperty("Owner").GetString() == owner),
                     "Uncertain decoder failure released its durable reservation claim.");
                 Reject(scope.Dispose, "Uncertain decoder scope retired its claims/owners.");
-                retainedUncertain.Add(files); retainedUncertain.Add(scope);
+                s_retainedUncertain.Add(files); s_retainedUncertain.Add(scope);
             }
             else { scope.Dispose(); files.Dispose(); }
             passed("decoder-owner-" + (uncertain ? "uncertain-retention" : "metadata-lifetime-and-revocation"), null);

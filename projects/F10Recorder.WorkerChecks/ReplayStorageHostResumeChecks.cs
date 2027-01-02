@@ -9,7 +9,10 @@ internal static class ReplayStorageHostResumeChecks
 {
     internal static int Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Fresh host Resume evidence root required.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Fresh host Resume evidence root required.");
+        }
         Directory.CreateDirectory(root);
         var checks = new List<string>(); Exception failure = null; int startupWrites = 0;
         string authority = ProfileOwnership.RootDirectory;
@@ -388,8 +391,8 @@ internal static class ReplayStorageHostResumeChecks
             // Advance only the reminder clock. The screenshot guard uses QPC.
             const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance |
                 System.Reflection.BindingFlags.NonPublic;
-            var notices = typeof(RecorderHost).GetField("notices", Fields).GetValue(host);
-            var reminder = typeof(RecorderNotifications).GetField("lastRecovery", Fields);
+            var notices = typeof(RecorderHost).GetField("_notices", Fields).GetValue(host);
+            var reminder = typeof(RecorderNotifications).GetField("_lastRecovery", Fields);
             reminder.SetValue(notices, DateTime.UtcNow.AddMinutes(-3));
             host.PresentCaptureStatus(first, new(), false, false);
             Require(warnings == 2, "The periodic reminder was not delivered.");
@@ -555,7 +558,7 @@ internal static class ReplayStorageHostResumeChecks
     {
         const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance |
             System.Reflection.BindingFlags.NonPublic;
-        var engine = (ReplayEngine)typeof(RecorderHost).GetField("engine", Fields).GetValue(host);
+        var engine = (ReplayEngine)typeof(RecorderHost).GetField("_engine", Fields).GetValue(host);
         host.ReadReplayStatus();
         Require(engine.ReadCaptureStatus().Phase == CapturePhase.Starting, "Missing PID alone triggered recovery.");
         bool publishReady = scenario != ClosedCase.ExitDuringStartup;
@@ -1037,5 +1040,9 @@ internal static class ReplayStorageHostResumeChecks
         Require(failures.Count == 0, string.Join(" / ", failures));
     }
 
-    static void Require(bool condition, string reason) { if (!condition) throw new IOException(reason); }
+    static void Require(bool condition, string reason) { if (!condition)
+    {
+        throw new IOException(reason);
+    }
+    }
 }

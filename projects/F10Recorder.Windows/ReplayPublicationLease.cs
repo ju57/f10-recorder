@@ -22,16 +22,16 @@ internal sealed class ReplayPublicationLease : IDisposable
     static extern bool SetFileInformationByHandle(SafeFileHandle file, int informationClass, byte[] information,
         uint size);
     internal readonly FileStream Stream;
-    readonly ReplayFileExtent identity;
-    readonly string partial;
-    ReplayGuardDirectory nativeDirectory;
-    readonly ReplayGuardDirectory.FileTicket nativeChecked;
-    ReplayGuardDirectory.FileTicket nativePublication;
-    bool published;
-    ReplayPacketReadWork packetRead;
-    internal ReplayFileExtent CheckedIdentity => identity;
-    internal bool Published => published;
-    internal ReplayGuardDirectory.Observation ObserveNative() => nativePublication?.Observe()
+    readonly ReplayFileExtent _identity;
+    readonly string _partial;
+    ReplayGuardDirectory _nativeDirectory;
+    readonly ReplayGuardDirectory.FileTicket _nativeChecked;
+    ReplayGuardDirectory.FileTicket _nativePublication;
+    bool _published;
+    ReplayPacketReadWork _packetRead;
+    internal ReplayFileExtent CheckedIdentity => _identity;
+    internal bool Published => _published;
+    internal ReplayGuardDirectory.Observation ObserveNative() => _nativePublication?.Observe()
         ?? throw new IOException("Lease has no rooted namespace-pinning observer.");
 
     // Full decoding first retains its established immutable lease/path pin.
@@ -41,20 +41,20 @@ internal sealed class ReplayPublicationLease : IDisposable
     {
         try
         {
-            if (published || nativeDirectory != null || publication == null || directory == null
-                || !Path.GetDirectoryName(partial).Equals(directory.OriginalPath, StringComparison.OrdinalIgnoreCase))
+            if (_published || _nativeDirectory != null || publication == null || directory == null
+                || !Path.GetDirectoryName(_partial).Equals(directory.OriginalPath, StringComparison.OrdinalIgnoreCase))
             {
                 throw new IOException("Checked output already owns publication or has a different parent.");
             }
             var actual = publication.Observe().Extent;
-            if (actual.Volume != identity.Volume || actual.Identity != identity.Identity ||
-                actual.Length != identity.Length
-                || actual.AllocationUnit != identity.AllocationUnit || !Stream.CanRead)
+            if (actual.Volume != _identity.Volume || actual.Identity != _identity.Identity ||
+                actual.Length != _identity.Length
+                || actual.AllocationUnit != _identity.AllocationUnit || !Stream.CanRead)
             {
                 throw new IOException("Rooted publication differs from the immutable decoded object.");
             }
-            nativeDirectory = directory;
-            nativePublication = publication;
+            _nativeDirectory = directory;
+            _nativePublication = publication;
         }
         catch
         {
@@ -68,15 +68,15 @@ internal sealed class ReplayPublicationLease : IDisposable
     // independently prevents writes and survives this pin through publication.
     internal SafeFileHandle PinDecoderPath(string decoderPath = null)
     {
-        if (nativeChecked != null)
+        if (_nativeChecked != null)
         {
             throw new IOException("Rooted packet-validation ownership cannot be used by a pathname decoder.");
         }
-        var pin = ReplayStorage.OpenPinnedInventory(decoderPath ?? partial);
+        var pin = ReplayStorage.OpenPinnedInventory(decoderPath ?? _partial);
         try
         {
-            var current = ReplayStorage.ObserveInventory(pin, identity);
-            if (current.Length != identity.Length)
+            var current = ReplayStorage.ObserveInventory(pin, _identity);
+            if (current.Length != _identity.Length)
             {
                 throw new IOException("Decode input extent changed before pathname protection.");
             }
@@ -91,12 +91,12 @@ internal sealed class ReplayPublicationLease : IDisposable
 
     internal ReplayPublicationLease(string partial, OpenTiming timing = null)
     {
-        this.partial = Path.GetFullPath(partial);
+        this._partial = Path.GetFullPath(partial);
         long at = Stopwatch.GetTimestamp();
         ReplayFileExtent listed;
         try
         {
-            listed = ReplayStorage.Observe(this.partial);
+            listed = ReplayStorage.Observe(this._partial);
         }
         finally
         {
@@ -109,7 +109,7 @@ internal sealed class ReplayPublicationLease : IDisposable
         at = Stopwatch.GetTimestamp();
         try
         {
-            Stream = new(this.partial, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 65536,
+            Stream = new(this._partial, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 65536,
                 FileOptions.SequentialScan);
         }
         finally
@@ -125,7 +125,7 @@ internal sealed class ReplayPublicationLease : IDisposable
             at = Stopwatch.GetTimestamp();
             try
             {
-                identity = ReplayStorage.ObserveInventory(Stream.SafeFileHandle, listed);
+                _identity = ReplayStorage.ObserveInventory(Stream.SafeFileHandle, listed);
             }
             finally
             {
@@ -163,10 +163,10 @@ internal sealed class ReplayPublicationLease : IDisposable
     {
         try
         {
-            this.partial = Path.GetFullPath(partial);
+            this._partial = Path.GetFullPath(partial);
             if (directory == null || checkedRead == null || !checkedRead.IsImmutablePublicationReader
                 ||
-                    !Path.GetDirectoryName(this.partial).Equals(directory.OriginalPath,
+                    !Path.GetDirectoryName(this._partial).Equals(directory.OriginalPath,
                     StringComparison.OrdinalIgnoreCase))
             {
                 throw new IOException("Rooted publication requires a compatible immutable reader and admitted parent.");
@@ -178,17 +178,17 @@ internal sealed class ReplayPublicationLease : IDisposable
             {
                 throw new IOException("Rooted checked reader differs from the completed producer.");
             }
-            nativeDirectory = directory;
-            nativeChecked = checkedRead;
-            identity = actual;
-            nativePublication = directory.OpenForRemoval(Path.GetFileName(this.partial), identity);
+            _nativeDirectory = directory;
+            _nativeChecked = checkedRead;
+            _identity = actual;
+            _nativePublication = directory.OpenForRemoval(Path.GetFileName(this._partial), _identity);
             Stream = checkedRead.Data();
         }
         catch
         {
             try
             {
-                nativePublication?.Dispose();
+                _nativePublication?.Dispose();
             }
             finally
             {
@@ -199,32 +199,32 @@ internal sealed class ReplayPublicationLease : IDisposable
     }
     internal void Publish(string destination, Action requireFreshness = null)
     {
-        if (published)
+        if (_published)
         {
             throw new IOException("Validated replay output was already published.");
         }
         destination = Path.GetFullPath(destination);
-        if (nativePublication != null)
+        if (_nativePublication != null)
         {
-            if (!Path.GetDirectoryName(destination).Equals(nativeDirectory.OriginalPath,
+            if (!Path.GetDirectoryName(destination).Equals(_nativeDirectory.OriginalPath,
                 StringComparison.OrdinalIgnoreCase))
             {
                 throw new IOException("Rooted replay publication cannot change its admitted output parent.");
             }
-            nativePublication.RenameTo(nativeDirectory, Path.GetFileName(destination), requireFreshness);
-            published = true;
+            _nativePublication.RenameTo(_nativeDirectory, Path.GetFileName(destination), requireFreshness);
+            _published = true;
             return;
         }
         // The short-lived delete handle denies other renames/replacements. The
         // long-lived read lease still denies writes. Metadata/storage readers
         // need no delete access during validation or durable claim release.
-        using var file = CreateFile(partial, 0x10080, 3, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        using var file = CreateFile(_partial, 0x10080, 3, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
         if (file.IsInvalid)
         {
             throw new Win32Exception();
         }
-        var current = ReplayStorage.ObserveInventory(file, identity);
-        if (current.Length != identity.Length)
+        var current = ReplayStorage.ObserveInventory(file, _identity);
+        if (current.Length != _identity.Length)
         {
             throw new IOException("Validated replay output changed before publication.");
         }
@@ -246,22 +246,22 @@ internal sealed class ReplayPublicationLease : IDisposable
         {
             throw new Win32Exception();
         }
-        published = true;
+        _published = true;
     }
     internal ReplayPacketReadWork OpenPacketReadWork()
     {
-        if (nativeChecked == null || !nativeChecked.IsImmutablePublicationReader || !Stream.IsAsync)
+        if (_nativeChecked == null || !_nativeChecked.IsImmutablePublicationReader || !Stream.IsAsync)
         {
             return null;
         }
-        if (packetRead != null)
+        if (_packetRead != null)
         {
             throw new IOException("Checked offset-read borrow is single-use.");
         }
         var handle = Stream.SafeFileHandle;
-        return packetRead = new((memory, offset, token) =>
+        return _packetRead = new((memory, offset, token) =>
         {
-            if (published || !Stream.CanRead)
+            if (_published || !Stream.CanRead)
             {
                 throw new IOException("Checked offset-read object is closed or published.");
             }
@@ -270,15 +270,15 @@ internal sealed class ReplayPublicationLease : IDisposable
     }
     public void Dispose()
     {
-        if (packetRead is { Joined: false })
+        if (_packetRead is { Joined: false })
         {
             throw new IOException("Checked readers have not joined; immutable lease remains retained.");
         }
-        if (nativeChecked == null)
+        if (_nativeChecked == null)
         {
             try
             {
-                nativePublication?.Dispose();
+                _nativePublication?.Dispose();
             }
             finally
             {
@@ -288,11 +288,11 @@ internal sealed class ReplayPublicationLease : IDisposable
         }
         try
         {
-            nativePublication?.Dispose();
+            _nativePublication?.Dispose();
         }
         finally
         {
-            nativeChecked.Dispose();
+            _nativeChecked.Dispose();
         }
     }
 }

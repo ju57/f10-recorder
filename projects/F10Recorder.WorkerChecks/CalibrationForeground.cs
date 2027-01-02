@@ -29,14 +29,24 @@ internal static class CalibrationForeground
         while (true)
         {
             health();
-            if (exited()) throw new IOException("Controlled fixture exited before foreground admission; no capture admitted.");
+            if (exited())
+            {
+                throw new IOException("Controlled fixture exited before foreground admission; no capture admitted.");
+            }
             double at = seconds();
             if (!double.IsFinite(at) || at < previous || at > maximumSeconds)
+            {
                 throw new IOException("Controlled fixture foreground deadline or clock failed; no capture admitted.");
+            }
             previous = at;
-            if (ready()) return;
+            if (ready())
+            {
+                return;
+            }
             if (at >= maximumSeconds)
+            {
                 throw new IOException("Controlled fixture did not become foreground within its declared " + maximumSeconds + " seconds. Click the pattern when it appears; no capture admitted.");
+            }
             pause();
         }
     }
@@ -46,7 +56,11 @@ internal static class CalibrationForeground
         var results = new List<object>();
         void Check(string name, Action test) { test(); results.Add(new { name, passed = true }); }
         static void Reject(Action test)
-        { bool rejected = false; try { test(); } catch (IOException) { rejected = true; } if (!rejected) throw new IOException("Foreground admission should reject."); }
+        { bool rejected = false; try { test(); } catch (IOException) { rejected = true; } if (!rejected)
+        {
+            throw new IOException("Foreground admission should reject.");
+        }
+        }
         Check("selected-window-cleanup-leaves-foreground-to-windows", () =>
         {
             RestorePrevious(true, 456, _ => throw new IOException("Selected-window cleanup activated another window."));
@@ -63,33 +77,63 @@ internal static class CalibrationForeground
         });
         Check("already-foreground", () => Wait(() => true, () => false, () => { }, () => throw new IOException("Unexpected wait"), () => 0));
         Check("user-focus-before-deadline", () =>
-        { int polls = 0; Wait(() => polls == 3, () => false, () => { }, () => polls++, () => polls); if (polls != 3) throw new IOException("Premature focus admission."); });
+        { int polls = 0; Wait(() => polls == 3, () => false, () => { }, () => polls++, () => polls); if (polls != 3)
+        {
+            throw new IOException("Premature focus admission.");
+        }
+        });
         Check("operator-handoff-requires-both-marker-and-actual-foreground", () =>
         { int polls = 0; Wait(() => polls >= 2 && polls >= 4, () => false, () => { }, () => polls++, () => polls);
-            if (polls != 4) throw new IOException("A marker alone admitted capture before actual foreground."); });
+            if (polls != 4)
+            {
+                throw new IOException("A marker alone admitted capture before actual foreground.");
+            }
+            });
         Check("timeout-never-admits", () =>
-        { int ticks = 0; Reject(() => Wait(() => false, () => false, () => { }, () => ticks++, () => ticks)); if (ticks != DeadlineSeconds) throw new IOException("Deadline moved."); });
+        { int ticks = 0; Reject(() => Wait(() => false, () => false, () => { }, () => ticks++, () => ticks)); if (ticks != DeadlineSeconds)
+        {
+            throw new IOException("Deadline moved.");
+        }
+        });
         Check("manual-handoff-can-finish-after-ordinary-deadline", () =>
         { int ticks = 0; WaitForUserHandoff(() => ticks == 40, () => false, () => { }, () => ticks++, () => ticks);
-            if (ticks != 40) throw new IOException("Operator wait was not bounded separately."); });
+            if (ticks != 40)
+            {
+                throw new IOException("Operator wait was not bounded separately.");
+            }
+            });
         Check("verified-handoff-after-previous-sixty-second-limit", () =>
         { int ticks = 0; WaitForUserHandoff(() => ticks == 90, () => false, () => { }, () => ticks++, () => ticks);
-            if (ticks != 90) throw new IOException("Disarmed handoff could not complete in its declared window."); });
+            if (ticks != 90)
+            {
+                throw new IOException("Disarmed handoff could not complete in its declared window.");
+            }
+            });
         Check("fixture-survives-latest-handoff-and-full-acquisition", () =>
         {
             foreach (var bound in new[] { (capture: 330, lifetime: CalibrationPattern.ManualLifetimeSeconds),
                 (capture: 580, lifetime: ReplayWorkerLatencyPilot.FixtureLifetimeSeconds) })
             {
                 for (int second = 0; second <= UserHandoffSeconds + bound.capture + 14; second++)
+                {
                     if (CalibrationPattern.LifetimeExpired(second, bound.lifetime))
+                    {
                         throw new IOException("Fixture watchdog can expire during an admitted handoff/acquisition.");
+                    }
+                }
                 if (!CalibrationPattern.LifetimeExpired(bound.lifetime + 1, bound.lifetime))
+                {
                     throw new IOException("Fixture watchdog lost its finite bound.");
+                }
             }
         });
         Check("manual-handoff-timeout-never-admits", () =>
         { int ticks = 0; Reject(() => WaitForUserHandoff(() => false, () => false, () => { }, () => ticks++, () => ticks));
-            if (ticks != UserHandoffSeconds) throw new IOException("Operator deadline moved."); });
+            if (ticks != UserHandoffSeconds)
+            {
+                throw new IOException("Operator deadline moved.");
+            }
+            });
         Check("moving-barcode-covers-entire-admitted-fixture-lifetime", () =>
         {
             foreach (int lifetime in new[] { 350, CalibrationPattern.ManualLifetimeSeconds, ReplayWorkerLatencyPilot.FixtureLifetimeSeconds })
@@ -99,7 +143,9 @@ internal static class CalibrationForeground
                 {
                     int offset = CalibrationPattern.BarcodeOffset(frame, lifetime);
                     if (offset < previous || offset < 0 || offset >= 25000)
+                    {
                         throw new IOException("Moving source ID wraps or exceeds the unchanged catalog range.");
+                    }
                     previous = offset;
                 }
                 Reject(() => CalibrationPattern.BarcodeOffset(maximum + 1, lifetime));
@@ -108,7 +154,9 @@ internal static class CalibrationForeground
                     var sampled = new[] { 183, 333, 483 }.Select(second => CalibrationPattern.BarcodeOffset(
                         second * 1000 / CalibrationPattern.TimerIntervalMilliseconds, lifetime)).ToArray();
                     if (!(sampled[0] < sampled[1] && sampled[1] < sampled[2]))
+                    {
                         throw new IOException("Late-handoff moving inspection IDs do not progress.");
+                    }
                 }
             }
         });
@@ -119,7 +167,10 @@ internal static class CalibrationForeground
             var release = CalibrationForegroundRelease.Create("T01", 123, 456);
             int ticks = 0;
             Reject(() => WaitForUserHandoff(() => release.IsReleased(root), () => false, () => { }, () => ticks++, () => ticks));
-            if (ticks != UserHandoffSeconds) throw new IOException("Focused fixture started without controller release.");
+            if (ticks != UserHandoffSeconds)
+            {
+                throw new IOException("Focused fixture started without controller release.");
+            }
         });
         Check("controller-release-still-requires-current-foreground", () =>
         {
@@ -130,7 +181,10 @@ internal static class CalibrationForeground
             {
                 int ticks = 0;
                 WaitForUserHandoff(() => release.IsReleased(root) && ticks == 4, () => false, () => { }, () => ticks++, () => ticks);
-                if (ticks != 4) throw new IOException("Release bypassed live foreground.");
+                if (ticks != 4)
+                {
+                    throw new IOException("Release bypassed live foreground.");
+                }
             }
             finally { File.Delete(path); }
         });
@@ -147,7 +201,10 @@ internal static class CalibrationForeground
                     Reject(() => release.IsReleased(root));
                 }
                 File.WriteAllText(path, JsonSerializer.Serialize(release));
-                if (!release.IsReleased(root)) throw new IOException("Exact release refused.");
+                if (!release.IsReleased(root))
+                {
+                    throw new IOException("Exact release refused.");
+                }
             }
             finally { File.Delete(path); }
         });
@@ -201,7 +258,10 @@ internal static class CalibrationForeground
         Check("replacement-child-boundary-exact-fit", () =>
         {
             string[] history = Enumerable.Range(0, 4).Select(n => Path.Combine(root, "history-" + n)).ToArray();
-            foreach (string directory in history) Directory.CreateDirectory(directory);
+            foreach (string directory in history)
+            {
+                Directory.CreateDirectory(directory);
+            }
             var plan = new CalibrationPlan(Path.Combine(root, "unused-candidate"), "unused", "pure-admission-control", new(),
                 ["T01", "T02", "T03", "H02", "H01", "H03"], history, 0, 19, MaximumChildren: 51, RetainedOfflineSeconds: 0);
             ReplayCalibrationRun.ValidateResources(plan);
@@ -270,7 +330,10 @@ internal static class CalibrationForeground
             var startup = contention with { MaximumChildren = 147, RetainedChildren = 115, DeadlineSeconds = 18000,
                 OfflineDeadlineSeconds = 8400, RetainedElapsedSeconds = 13800, RetainedOfflineSeconds = 7110,
                 RetainedRoots = history.Concat(Enumerable.Range(0, 10).Select(n => Path.Combine(root, "replacement-history-" + n))).ToArray() };
-            foreach (string directory in startup.RetainedRoots) Directory.CreateDirectory(directory);
+            foreach (string directory in startup.RetainedRoots)
+            {
+                Directory.CreateDirectory(directory);
+            }
             ReplayCalibrationRun.ValidateResources(startup);
             Reject(() => ReplayCalibrationRun.ValidateResources(startup with { RetainedChildren = 116 }));
             Reject(() => ReplayCalibrationRun.ValidateResources(startup with { RetainedElapsedSeconds = 13800.01 }));
@@ -291,7 +354,10 @@ internal static class CalibrationForeground
                 StopBytes = 110_500_000_000, DeadlineSeconds = 28800, OfflineDeadlineSeconds = 16200, DirectoryLimit = 224, FileLimit = 16384,
                 RetainedBudgetBytes = 72_000_000_000, OutsideBuildAllowanceBytes = 1_400_000_000, RetainedElapsedSeconds = 24000, RetainedOfflineSeconds = 14000,
                 RetainedRoots = publication.RetainedRoots.Concat([Path.Combine(root, "export-history"), Path.Combine(root, "capture-evidence-history")]).ToArray() };
-            foreach (string directory in evidence.RetainedRoots) Directory.CreateDirectory(directory);
+            foreach (string directory in evidence.RetainedRoots)
+            {
+                Directory.CreateDirectory(directory);
+            }
             ReplayCalibrationRun.ValidateResources(evidence);
             Reject(() => ReplayCalibrationRun.ValidateResources(evidence with { RetainedChildren = 257 }));
             Reject(() => ReplayCalibrationRun.ValidateResources(evidence with { FileLimit = 16385 }));
@@ -301,7 +367,10 @@ internal static class CalibrationForeground
                 RetainedBudgetBytes = 92_000_000_000, OutsideBuildAllowanceBytes = 2_000_000_000,
                 RetainedElapsedSeconds = 28000, RetainedOfflineSeconds = 16000,
                 RetainedRoots = evidence.RetainedRoots.Concat(Enumerable.Range(0, 7).Select(n => Path.Combine(root, "lifecycle-history-" + n))).ToArray() };
-            foreach (string directory in lifecycle.RetainedRoots) Directory.CreateDirectory(directory);
+            foreach (string directory in lifecycle.RetainedRoots)
+            {
+                Directory.CreateDirectory(directory);
+            }
             ReplayCalibrationRun.ValidateResources(lifecycle);
             Reject(() => ReplayCalibrationRun.ValidateResources(lifecycle with { RetainedChildren = 309 }));
             Reject(() => ReplayCalibrationRun.ValidateResources(lifecycle with { RetainedChildren = 311 }));
@@ -329,7 +398,10 @@ internal static class CalibrationForeground
                 OfflineDeadlineSeconds = 28800, DirectoryLimit = 448, FileLimit = 24576,
                 RetainedBudgetBytes = 124_000_000_000, RetainedElapsedSeconds = 38000, RetainedOfflineSeconds = 23000,
                 RetainedRoots = foreground.RetainedRoots.Concat(Enumerable.Range(0, 3).Select(n => Path.Combine(root, "cadence-history-" + n))).ToArray() };
-            foreach (string directory in cadence.RetainedRoots) Directory.CreateDirectory(directory);
+            foreach (string directory in cadence.RetainedRoots)
+            {
+                Directory.CreateDirectory(directory);
+            }
             ReplayCalibrationRun.ValidateResources(cadence);
             Reject(() => ReplayCalibrationRun.ValidateResources(cadence with { RetainedChildren = 390 }));
             Reject(() => ReplayCalibrationRun.ValidateResources(cadence with { RetainedChildren = 392 }));
@@ -343,7 +415,10 @@ internal static class CalibrationForeground
                 RetainedBudgetBytes = 144_000_000_000, OutsideBuildAllowanceBytes = 2_200_000_000,
                 RetainedElapsedSeconds = 54730, RetainedOfflineSeconds = 37246,
                 RetainedRoots = cadence.RetainedRoots.Concat(Enumerable.Range(0, 9).Select(n => Path.Combine(root, "snapshot-history-" + n))).ToArray() };
-            foreach (string directory in snapshot.RetainedRoots) Directory.CreateDirectory(directory);
+            foreach (string directory in snapshot.RetainedRoots)
+            {
+                Directory.CreateDirectory(directory);
+            }
             ReplayCalibrationRun.ValidateResources(snapshot);
             Reject(() => ReplayCalibrationRun.ValidateResources(snapshot with { RetainedChildren = 480 }));
             Reject(() => ReplayCalibrationRun.ValidateResources(snapshot with { RetainedChildren = 482 }));
@@ -384,7 +459,10 @@ internal static class CalibrationForeground
                 OutsideBuildAllowanceBytes = 3_200_000_000,
                 RetainedElapsedSeconds = 87002, RetainedOfflineSeconds = 64008,
                 RetainedRoots = Enumerable.Range(0, 46).Select(i => Path.Combine(root, "reviewed-history-" + i)).ToArray() };
-            foreach (string path in reviewed.RetainedRoots) Directory.CreateDirectory(path);
+            foreach (string path in reviewed.RetainedRoots)
+            {
+                Directory.CreateDirectory(path);
+            }
             ReplayCalibrationRun.ValidateResources(reviewed);
             Reject(() => ReplayCalibrationRun.ValidateResources(reviewed with { FreezeRetainedAllocations = false }));
             Reject(() => ReplayCalibrationRun.ValidateResources(reviewed with { RetainedChildren = 673 }));
@@ -405,7 +483,10 @@ internal static class CalibrationForeground
                 OfflineDeadlineSeconds = 85000, DirectoryLimit = 768, OutsideBuildAllowanceBytes = 5_000_000_000,
                 RetainedElapsedSeconds = 102576, RetainedOfflineSeconds = 77156,
                 RetainedRoots = Enumerable.Range(0, 51).Select(i => Path.Combine(root, "closure-history-" + i)).ToArray() };
-            foreach (string path in closure.RetainedRoots) Directory.CreateDirectory(path);
+            foreach (string path in closure.RetainedRoots)
+            {
+                Directory.CreateDirectory(path);
+            }
             ReplayCalibrationRun.ValidateResources(closure);
             Reject(() => ReplayCalibrationRun.ValidateResources(closure with { RetainedChildren = 773 }));
             Reject(() => ReplayCalibrationRun.ValidateResources(closure with { MaximumChildren = 807 }));

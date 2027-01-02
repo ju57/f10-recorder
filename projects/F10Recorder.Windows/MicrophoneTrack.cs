@@ -8,13 +8,13 @@ public sealed partial class LoopbackAudio
     // The playback writer never waits for WASAPI activation or a microphone packet.
     sealed class MicrophoneTrack(LoopbackAudio playback, WorkerMicrophone control) : IDisposable
     {
-        Thread owner;
-        volatile bool finished;
-        volatile MicrophoneCapture capture;
-        Action<byte[], int, int, long> calibration;
-        long cursor;
+        Thread _owner;
+        volatile bool _finished;
+        volatile MicrophoneCapture _capture;
+        Action<byte[], int, int, long> _calibration;
+        long _cursor;
 
-        bool Stopping() => finished || playback.stopping || playback.failure != null;
+        bool Stopping() => _finished || playback._stopping || playback._failure != null;
 
         internal static MicrophoneTrack Start(LoopbackAudio playback, WorkerMicrophone control)
         {
@@ -30,16 +30,16 @@ public sealed partial class LoopbackAudio
             var track = new MicrophoneTrack(playback, control);
             try
             {
-                track.calibration = control.SelectCalibrationMixer(supported, playback.trackLayout);
+                track._calibration = control.SelectCalibrationMixer(supported, playback._trackLayout);
                 // Unsupported playback owns only the warning. A calibration
                 // mixer owns the second lane without opening any input device.
-                if (!supported || track.calibration != null)
+                if (!supported || track._calibration != null)
                 {
                     return track;
                 }
-                track.owner = new Thread(track.Run) { IsBackground = true, Name = "F10 WASAPI microphone" };
-                track.owner.SetApartmentState(ApartmentState.MTA);
-                track.owner.Start();
+                track._owner = new Thread(track.Run) { IsBackground = true, Name = "F10 WASAPI microphone" };
+                track._owner.SetApartmentState(ApartmentState.MTA);
+                track._owner.Start();
                 return track;
             }
             catch
@@ -53,8 +53,8 @@ public sealed partial class LoopbackAudio
         {
             try
             {
-                using var input = new MicrophoneCapture(control, playback.mediaClock, Stopping);
-                capture = input;
+                using var input = new MicrophoneCapture(control, playback._mediaClock, Stopping);
+                _capture = input;
                 while (!Stopping())
                 {
                     input.Poll();
@@ -76,18 +76,18 @@ public sealed partial class LoopbackAudio
             }
             finally
             {
-                capture = null;
+                _capture = null;
             }
         }
 
-        internal Action<byte[], int, int, long> Mixer => calibration ?? (owner == null ? null : Mix);
-        internal bool NeedsDelivery => capture?.NeedsDelivery == true;
-        internal long? BufferedEndSample => owner != null && control.TryGetOpenLease(out var revision, out _, out _)
-            ? capture?.BufferedEndSample(revision) ?? 0 : null;
+        internal Action<byte[], int, int, long> Mixer => _calibration ?? (_owner == null ? null : Mix);
+        internal bool NeedsDelivery => _capture?.NeedsDelivery == true;
+        internal long? BufferedEndSample => _owner != null && control.TryGetOpenLease(out var revision, out _, out _)
+            ? _capture?.BufferedEndSample(revision) ?? 0 : null;
 
         internal void Mix(byte[] data, int offset, int count, long start)
         {
-            var input = capture;
+            var input = _capture;
             if (input == null || Stopping())
             {
                 return;
@@ -95,23 +95,23 @@ public sealed partial class LoopbackAudio
             var stereo = MemoryMarshal.Cast<byte, float>(data.AsSpan(offset, count));
             // Playback PTS can advance by slightly less than a packet. Keep the
             // original PTS and all render bytes. Never reuse consumed mic frames.
-            int overlap = (int)Math.Clamp(cursor - start, 0, stereo.Length / 2);
+            int overlap = (int)Math.Clamp(_cursor - start, 0, stereo.Length / 2);
             stereo = stereo[(2 * overlap)..];
             start += overlap;
             while (!stereo.IsEmpty)
             {
                 int samples = Math.Min(stereo.Length, 2 * 4800);
                 input.Mix(stereo[..samples], start);
-                cursor = start += samples / 2;
+                _cursor = start += samples / 2;
                 stereo = stereo[samples..];
             }
         }
 
         public void Dispose()
         {
-            finished = true;
+            _finished = true;
             // Keep the playback producer observable until both owners have left.
-            owner?.Join();
+            _owner?.Join();
             control.Detach();
         }
     }

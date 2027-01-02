@@ -3,18 +3,18 @@ namespace F10Recorder;
 // Event subscribers observe a save; they do not own its lifetime or result.
 internal sealed class ReplaySaveNotifications
 {
-    readonly object gate = new();
-    Task tail = Task.CompletedTask;
+    readonly object _gate = new();
+    Task _tail = Task.CompletedTask;
 
     internal Task Observe(Task<ReplaySaveResult> completion, Action started, Action<string, bool> finished,
         Action<ReplaySaveResult> completed = null)
     {
-        lock (gate)
+        lock (_gate)
         {
-            var previous = tail;
+            var previous = _tail;
             // Callers enqueue at admission. Slow or throwing observers cannot hold
             // the cache busy, but A's completion must precede B's start notice.
-            return tail = Task.Run(async () =>
+            return _tail = Task.Run(async () =>
             {
                 await previous.ConfigureAwait(false);
                 Start(started);

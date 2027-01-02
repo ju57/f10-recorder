@@ -15,21 +15,33 @@ internal static partial class PlaybackRecoveryChecks
         if (!csv.StartsWith(artifacts, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(csv) != "segments.csv"
             || !root.StartsWith(artifacts, StringComparison.OrdinalIgnoreCase) || Directory.Exists(root) || File.Exists(root)
             || new FileInfo(csv).Length is <= 0 or > 1048576)
+        {
             throw new InvalidDataException("Invalid retained paths");
+        }
         string directory = Path.GetDirectoryName(csv);
         TrustedStorage.ValidateFile(csv);
         using var guard = File.Open(csv, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(guard)) != expected)
+        {
             throw new InvalidDataException("Manifest changed");
+        }
         var segments = ReplaySelection.Read(csv, directory).Take(17).ToList();
         if (segments.Count != 17 || File.Exists(segments[0].Path))
+        {
             throw new InvalidDataException("Expected a discarded startup segment");
+        }
         var history = new PlaybackRecoverySegments(directory, excludeInitial: true);
         if (history.Observe(segments.Take(1).ToList(), 1000, 1000))
+        {
             throw new InvalidDataException("Startup counted as valid footage");
+        }
         for (int i = 2; i <= segments.Count; i++)
+        {
             if (!history.Observe(segments.Take(i).ToList(), i * 1000, 1000))
+            {
                 throw new InvalidDataException("No closed segment progress");
+            }
+        }
         var closed = history.Seal(segments, true, true, segments[^1].End, segments[1].Start);
         Directory.CreateDirectory(root);
         using var output = File.Open(Path.Combine(root, "retained.json"), FileMode.CreateNew, FileAccess.Write);
@@ -42,11 +54,16 @@ internal static partial class PlaybackRecoveryChecks
     {
         static void Check(bool good, string why)
         {
-            if (!good) throw new InvalidDataException(why);
+            if (!good)
+            {
+                throw new InvalidDataException(why);
+            }
         }
         foreach (var path in new[] { root, single, cards, chunks })
+        {
             Check(path.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar,
                 StringComparison.OrdinalIgnoreCase), "Expected private artifacts");
+        }
         Check(!Directory.Exists(root) && !File.Exists(root), "Fresh folder required");
         Directory.CreateDirectory(root);
         var dir = Path.Combine(root, "session");
@@ -86,7 +103,7 @@ internal static partial class PlaybackRecoveryChecks
         Check(panel.Classify(obscured) == Panel.Unknown, "Occluded warning accepted");
         using var clipped = new Bitmap(400, 50);
         Check(panel.Classify(clipped) == Panel.Unknown, "Clipped warning accepted");
-        var mix = new PlaybackRecoveryInputs.Mix(Fixture.Endpoint, true, true);
+        var mix = new PlaybackRecoveryInputs.Mix(s_fixture.Endpoint, true, true);
         Check(PlaybackRecoveryInputs.ReadWitness(panel, new(1, false, baseline), mix, true).Visible == Panel.Unknown,
             "Invisible window accepted");
 
@@ -104,7 +121,7 @@ internal static partial class PlaybackRecoveryChecks
             && loss + 2000 < 12800, "Invalid synthetic recovery timeline");
         var stream = new ReplayManifestStream(dir, ".ts", 80);
         var history = new PlaybackRecoverySegments(dir);
-        var controller = new PlaybackRecoveryController(Fixture);
+        var controller = new PlaybackRecoveryController(s_fixture);
         var changes = new List<object>();
         int polls = 0;
         // Transfer one complete file at a time through the production reader.
@@ -137,10 +154,13 @@ internal static partial class PlaybackRecoveryChecks
             Bitmap image = time < loss ? first : time < 10000 ? lost : time < 12800 ? warning : time < resume ? waiting : restored;
             var evidence = PlaybackRecoveryInputs.ReadWitness(panel, new(time, true, image),
                 mix with { Present = present, Compatible = present }, moving);
-            var sample = new Monitor.Sample(status, new(Fixture.Session, Fixture.Epoch, Fixture.StorageRevision), evidence);
+            var sample = new Monitor.Sample(status, new(s_fixture.Session, s_fixture.Epoch, s_fixture.StorageRevision), evidence);
             var previous = controller.Current;
-            var phase = controller.Observe(time - 1000, status, Monitor.Validate(Fixture.Endpoint, sample, time, time));
-            if (phase != previous) changes.Add(new { time, phase = phase.ToString(), present, missing });
+            var phase = controller.Observe(time - 1000, status, Monitor.Validate(s_fixture.Endpoint, sample, time, time));
+            if (phase != previous)
+            {
+                changes.Add(new { time, phase = phase.ToString(), present, missing });
+            }
             polls++;
         }
         controller.Finish();

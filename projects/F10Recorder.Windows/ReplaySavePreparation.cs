@@ -6,27 +6,27 @@ namespace F10Recorder;
 // request exists. Only a CLOSED boundary capability can cross that boundary.
 internal sealed class ReplaySavePreparation : IDisposable
 {
-    readonly int owner = Environment.CurrentManagedThreadId;
-    readonly ReplayRootedFiles files;
-    readonly ReplaySessionInfo info;
-    readonly ReplayInterval interval;
-    readonly double sourceStart, sourceEnd;
-    readonly int first, count;
-    readonly Action check;
-    readonly string directoryIdentity;
-    readonly ReplayGuardDirectory.FileTicket creator, observer;
-    ReplayStagedProcess process;
-    ReplayGuardDirectory.FileTicket feedOwner;
-    ReplayBoundaryProjection projection;
-    ReplayTransportInput projectedSource;
-    bool started, closed, transferred, disposed;
-    bool receiptRecorded;
+    readonly int _owner = Environment.CurrentManagedThreadId;
+    readonly ReplayRootedFiles _files;
+    readonly ReplaySessionInfo _info;
+    readonly ReplayInterval _interval;
+    readonly double _sourceStart, _sourceEnd;
+    readonly int _first, _count;
+    readonly Action _check;
+    readonly string _directoryIdentity;
+    readonly ReplayGuardDirectory.FileTicket _creator, _observer;
+    ReplayStagedProcess _process;
+    ReplayGuardDirectory.FileTicket _feedOwner;
+    ReplayBoundaryProjection _projection;
+    ReplayTransportInput _projectedSource;
+    bool _started, _closed, _transferred, _disposed;
+    bool _receiptRecorded;
     internal Action<ReplayExportProcessReceipt> RecordReceipt;
-    volatile bool launchPending;
+    volatile bool _launchPending;
     internal readonly string Partial, WorkDirectory, Boundary;
-    internal ReplayStagedProcessTiming Timing => process?.Timing;
-    internal bool Stopped => !launchPending && (process?.Stopped ?? true);
-    internal bool Joined => (closed || disposed) && Stopped;
+    internal ReplayStagedProcessTiming Timing => _process?.Timing;
+    internal bool Stopped => !_launchPending && (_process?.Stopped ?? true);
+    internal bool Joined => (_closed || _disposed) && Stopped;
 
     internal static (int First, int Count)? Candidate(ReplaySessionInfo info, ReplayInterval interval, Segment source)
     {
@@ -58,14 +58,14 @@ internal sealed class ReplaySavePreparation : IDisposable
     internal ReplaySavePreparation(ReplayRootedFiles files, ReplaySessionInfo info, ReplayInterval interval,
         Segment candidate, string partial, Action guard)
     {
-        this.files = files;
-        this.info = info;
-        this.interval = interval;
-        check = guard;
-        (first, count) = Candidate(info, interval, candidate) ??
+        this._files = files;
+        this._info = info;
+        this._interval = interval;
+        _check = guard;
+        (_first, _count) = Candidate(info, interval, candidate) ??
             throw new IOException("No bounded staged boundary candidate.");
-        sourceStart = candidate.Start;
-        sourceEnd = candidate.End;
+        _sourceStart = candidate.Start;
+        _sourceEnd = candidate.End;
         Partial = partial;
         WorkDirectory = partial + ".work";
         Boundary = ReplayOutputWorkspace.BoundaryPath(partial, 0);
@@ -75,28 +75,28 @@ internal sealed class ReplaySavePreparation : IDisposable
             throw new IOException("Staged workspace is not exclusive.");
         }
         files.CreateDirectory(WorkDirectory);
-        directoryIdentity = files.DirectoryOwner(WorkDirectory).Native.Identity;
+        _directoryIdentity = files.DirectoryOwner(WorkDirectory).Native.Identity;
         // Constructor does not publish a producer yet; caller forces evidence
         // immediately after installing this owner, before Start can launch.
         var root = files.DirectoryOwner(WorkDirectory).Native;
-        creator = root.CreateExternalScratch(Path.GetFileName(Boundary));
+        _creator = root.CreateExternalScratch(Path.GetFileName(Boundary));
         try
         {
-            observer = root.OpenObservation(Path.GetFileName(Boundary), creator.Observe().Extent);
+            _observer = root.OpenObservation(Path.GetFileName(Boundary), _creator.Observe().Extent);
         }
         catch
         {
-            creator.Dispose();
+            _creator.Dispose();
             throw;
         }
     }
     void Require()
     {
-        if (disposed || owner != Environment.CurrentManagedThreadId)
+        if (_disposed || _owner != Environment.CurrentManagedThreadId)
         {
-            throw new IOException($"Staged workspace owner or native identity changed; disposed={disposed}; ownerThread={owner}; currentThread={Environment.CurrentManagedThreadId}.");
+            throw new IOException($"Staged workspace owner or native identity changed; disposed={_disposed}; ownerThread={_owner}; currentThread={Environment.CurrentManagedThreadId}.");
         }
-        if (files.DirectoryOwner(WorkDirectory).Native.Identity != directoryIdentity)
+        if (_files.DirectoryOwner(WorkDirectory).Native.Identity != _directoryIdentity)
         {
             throw new IOException("Staged workspace native directory identity changed.");
         }
@@ -104,39 +104,39 @@ internal sealed class ReplaySavePreparation : IDisposable
     internal void Start(Func<IReadOnlyList<string>, ReplaySavePreparation, ReplayStagedProcess> launch)
     {
         Require();
-        if (started)
+        if (_started)
         {
             throw new IOException("Staged preparation starts once.");
         }
-        started = true;
-        check();
-        var arguments = ReplaySaveExport.BoundaryArguments(info, "pipe:0", first, count, Boundary).ToList();
+        _started = true;
+        _check();
+        var arguments = ReplaySaveExport.BoundaryArguments(_info, "pipe:0", _first, _count, Boundary).ToList();
         int input = arguments.IndexOf("-i");
         arguments.InsertRange(input, ["-f", "mpegts"]);
-        launchPending = true;
+        _launchPending = true;
         try
         {
-            process = launch(arguments, this) ?? throw new IOException("Staged launcher returned no request owner.");
+            _process = launch(arguments, this) ?? throw new IOException("Staged launcher returned no request owner.");
         }
         finally
         {
-            launchPending = false;
+            _launchPending = false;
         }
     }
     internal void Pump()
     {
         Require();
-        process?.Pump();
+        _process?.Pump();
     }
     internal void WaitForReady()
     {
         Require();
-        process.WaitForReady();
+        _process.WaitForReady();
     }
     internal ReplayNativeExportScope.Snapshot Observe()
     {
         Require();
-        var parent = files.DirectoryOwner(Path.GetDirectoryName(Partial)).Native;
+        var parent = _files.DirectoryOwner(Path.GetDirectoryName(Partial)).Native;
         if (parent.LeafExists(Path.GetFileName(Partial)))
         {
             throw new IOException("Staged preparation must not create the main output.");
@@ -148,15 +148,15 @@ internal sealed class ReplaySavePreparation : IDisposable
     {
         Require();
         var result = new Dictionary<string, ReplayFileExtent>(StringComparer.OrdinalIgnoreCase);
-        var entries = files.DirectoryOwner(WorkDirectory).Native.EnumerateLeaves(3);
-        if (!transferred &&
+        var entries = _files.DirectoryOwner(WorkDirectory).Native.EnumerateLeaves(3);
+        if (!_transferred &&
             (entries.Count != 1 || !entries[0].Path.Equals(Boundary, StringComparison.OrdinalIgnoreCase)))
         {
             throw new IOException("Staged workspace has an unowned or missing member.");
         }
-        if (!transferred)
+        if (!_transferred)
         {
-            var observed = observer.Observe();
+            var observed = _observer.Observe();
             RequireBoundary(entries[0], observed);
             result.Add(Boundary, observed.Extent);
         }
@@ -179,7 +179,7 @@ internal sealed class ReplaySavePreparation : IDisposable
     {
         Require();
         if (request.Preparation != this || request.NativeFiles == null || request.Partial != Partial ||
-            request.Interval != interval || request.OwnWorkDirectory)
+            request.Interval != _interval || request.OwnWorkDirectory)
         {
             throw new IOException("Staged workspace cannot bind this export request.");
         }
@@ -189,8 +189,8 @@ internal sealed class ReplaySavePreparation : IDisposable
     {
         Require();
         var candidates = request.Inputs.Select((input,
-            ordinal) => (input, ordinal)).Where(pair => pair.input.Start == sourceStart &&
-            pair.input.End == sourceEnd).ToArray();
+            ordinal) => (input, ordinal)).Where(pair => pair.input.Start == _sourceStart &&
+            pair.input.End == _sourceEnd).ToArray();
         if (candidates.Length != 1)
         {
             throw new IOException("Protected selection changed the staged source.");
@@ -200,28 +200,28 @@ internal sealed class ReplaySavePreparation : IDisposable
     internal void Feed(ReplayExportRequest request, int ordinal, ReplayTransportIndex index)
     {
         Require();
-        if (projection != null || ordinal != CandidateInput(request))
+        if (_projection != null || ordinal != CandidateInput(request))
         {
             throw new IOException("Staged source can bind once.");
         }
         var input = request.Inputs[ordinal];
-        projectedSource = new(input.Start, input.End, index);
-        projection = ReplayBoundaryProjection.Create(ordinal, projectedSource, index, request.Interval,
-            info.FramesPerSecond);
-        if (projection == null || projection.First != first || projection.Count != count)
+        _projectedSource = new(input.Start, input.End, index);
+        _projection = ReplayBoundaryProjection.Create(ordinal, _projectedSource, index, request.Interval,
+            _info.FramesPerSecond);
+        if (_projection == null || _projection.First != _first || _projection.Count != _count)
         {
             throw new IOException("Indexed physical boundary differs from the staged fixed arguments.");
         }
-        feedOwner = files.DirectoryOwner(Path.GetDirectoryName(input.Path)).Native.OpenAsyncRead(Path.GetFileName(input.Path), input.Extent);
-        process.Feed(feedOwner.Data(), input.Extent.Length, index.Sha256, () =>
+        _feedOwner = _files.DirectoryOwner(Path.GetDirectoryName(input.Path)).Native.OpenAsyncRead(Path.GetFileName(input.Path), input.Extent);
+        _process.Feed(_feedOwner.Data(), input.Extent.Length, index.Sha256, () =>
         {
             Require();
-            check();
+            _check();
             if (request.SourceProtection == null || request.SourceProtection.Inputs.Count != request.Inputs.Count + 1)
             {
                 throw new IOException("Every selected source and concat must be protected before staged input release.");
             }
-            if (feedOwner.Observe().Extent != input.Extent)
+            if (_feedOwner.Observe().Extent != input.Extent)
             {
                 throw new IOException("Staged source native extent changed.");
             }
@@ -232,23 +232,23 @@ internal sealed class ReplaySavePreparation : IDisposable
         Require();
         var actual = request.Inputs[CandidateInput(request)];
         var finalSource = new ReplayTransportInput(actual.Start, actual.End, finalIndex);
-        RequireFinalBoundary(projection, fullPlan, finalSource, request.Interval, info.FramesPerSecond);
+        RequireFinalBoundary(_projection, fullPlan, finalSource, request.Interval, _info.FramesPerSecond);
         try
         {
-            process.Join();
+            _process.Join();
         }
         finally
         {
             ObserveReceipt();
         }
-        feedOwner.Data().Dispose();
-        feedOwner.Dispose();
-        feedOwner = null;
-        var expected = observer.Observe().Extent;
-        creator.Dispose();
-        files.Admit(Boundary, expected, true);
-        closed = true;
-        check();
+        _feedOwner.Data().Dispose();
+        _feedOwner.Dispose();
+        _feedOwner = null;
+        var expected = _observer.Observe().Extent;
+        _creator.Dispose();
+        _files.Admit(Boundary, expected, true);
+        _closed = true;
+        _check();
     }
     internal static void RequireFinalBoundary(ReplayBoundaryProjection projection, ReplayHybridPlan plan,
         ReplayTransportInput finalSource, ReplayInterval interval, int fps)
@@ -261,74 +261,74 @@ internal sealed class ReplaySavePreparation : IDisposable
     internal ReplayGuardDirectory.FileTicket TransferClosed(ReplayExportRequest request)
     {
         Require();
-        if (!Joined || transferred || request.Preparation != this || !request.OwnWorkDirectory)
+        if (!Joined || _transferred || request.Preparation != this || !request.OwnWorkDirectory)
         {
             throw new IOException("Boundary transfer requires a single closed request-owned capability.");
         }
-        transferred = true;
-        return observer;
+        _transferred = true;
+        return _observer;
     }
     internal void Cancel()
     {
         Require();
         try
         {
-            process?.AbortAndJoin();
+            _process?.AbortAndJoin();
         }
         finally
         {
             ObserveReceipt();
         }
-        feedOwner?.Data().Dispose();
-        feedOwner?.Dispose();
-        feedOwner = null;
-        if (!closed)
+        _feedOwner?.Data().Dispose();
+        _feedOwner?.Dispose();
+        _feedOwner = null;
+        if (!_closed)
         {
-            var expected = observer.Observe().Extent;
-            creator.Dispose();
-            files.Admit(Boundary, expected, true);
-            closed = true;
+            var expected = _observer.Observe().Extent;
+            _creator.Dispose();
+            _files.Admit(Boundary, expected, true);
+            _closed = true;
         }
-        check();
+        _check();
     }
     void ObserveReceipt()
     {
-        var receipt = process?.ObservedReceipt;
-        if (receiptRecorded || receipt == null)
+        var receipt = _process?.ObservedReceipt;
+        if (_receiptRecorded || receipt == null)
         {
             return;
         }
         RecordReceipt?.Invoke(receipt);
-        receiptRecorded = true;
+        _receiptRecorded = true;
     }
     public void Dispose()
     {
-        if (disposed)
+        if (_disposed)
         {
             return;
         }
         Require();
         try
         {
-            process?.Dispose();
+            _process?.Dispose();
         }
         finally
         {
             ObserveReceipt();
         }
-        if (process != null && !process.Stopped)
+        if (_process != null && !_process.Stopped)
         {
-            files.RetainUncertain();
+            _files.RetainUncertain();
             throw new IOException("Staged users remain live.");
         }
-        feedOwner?.Data().Dispose();
-        feedOwner?.Dispose();
-        feedOwner = null;
-        creator.Dispose();
-        if (!transferred)
+        _feedOwner?.Data().Dispose();
+        _feedOwner?.Dispose();
+        _feedOwner = null;
+        _creator.Dispose();
+        if (!_transferred)
         {
-            observer.Dispose();
+            _observer.Dispose();
         }
-        disposed = true;
+        _disposed = true;
     }
 }

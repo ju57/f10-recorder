@@ -23,7 +23,7 @@ internal static partial class ReplayCalibrationRun
             string folder = Path.Combine(root, name);
             FreshPlaybackFolder(folder);
             var meter = new MeterSamples();
-            var control = DualInput.StartInput(folder, ControlledDualHash, () => [ControlledDualMic], meter.Observe);
+            var control = DualInput.StartInput(folder, ControlledDualHash, () => [s_controlledDualMic], meter.Observe);
             var mono = new float[MeterBlock];
             long Now() => meter.Cursor + MeterBlock + MeterRate / 10;
             TimeSpan Elapsed() => TimeSpan.FromSeconds(name == "setup-expired" ||
@@ -31,7 +31,9 @@ internal static partial class ReplayCalibrationRun
             void Poll()
             {
                 if (name == "revoked" && meter.Points.Count == 7)
-                    control.Lost(control.State.Revision, ControlledDualMic.Id, MicrophoneAccess.Denied, "simulated");
+                {
+                    control.Lost(control.State.Revision, s_controlledDualMic.Id, MicrophoneAccess.Denied, "simulated");
+                }
                 Require(control.TryAcquire(out _, out _), "Input revoked.");
             }
             void Mix(float[] stereo, long start)

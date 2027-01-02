@@ -15,10 +15,17 @@ internal static class ReplayStagingProtectionCosts
     internal static int EvidenceCosts(string root)
     {
         if (!root.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || Directory.Exists(root) || File.Exists(root)) throw new IOException("Fresh isolated component root required.");
+            || Directory.Exists(root) || File.Exists(root))
+        {
+            throw new IOException("Fresh isolated component root required.");
+        }
         Directory.CreateDirectory(root);
         var clock = Stopwatch.StartNew();
-        void Bound() { if (clock.Elapsed.TotalSeconds >= 10) throw new IOException("Evidence component deadline."); }
+        void Bound() { if (clock.Elapsed.TotalSeconds >= 10)
+        {
+            throw new IOException("Evidence component deadline.");
+        }
+        }
         using var files = new ReplayRootedFiles(); files.Root(root);
         string partial = Path.Combine(root, "owned.partial.mp4");
         var info = new ReplaySessionInfo(root, Path.Combine(root, "unused.csv"), 300, 20, 60, "h264_nvenc", ".ts", false, false);
@@ -33,21 +40,27 @@ internal static class ReplayStagingProtectionCosts
             ?? throw new IOException("Exact diagnostic Cache shape changed.");
         var constructor = claimType.GetConstructors(flags).Single();
         object claim = constructor.Invoke([null, root, partial, volume, demand, null]);
-        var snapshot = typeof(ReplayCache).GetField("nativeSnapshot", flags) ?? throw new IOException("Native snapshot seam changed.");
+        var snapshot = typeof(ReplayCache).GetField("_nativeSnapshot", flags) ?? throw new IOException("Native snapshot seam changed.");
         var method = typeof(ReplayCache).GetMethod("ObserveOutputEvidence", flags) ?? throw new IOException("Evidence method changed.");
         var namespaces = new Dictionary<string, ReplayNamespaceIdentity>();
         int expectedMissing = 0;
         void FirstChance(object sender, FirstChanceExceptionEventArgs args)
         {
             if (args.Exception is FileNotFoundException && args.Exception.TargetSite?.DeclaringType == typeof(ReplayCache)
-                && args.Exception.TargetSite.Name == "ObserveOutputEvidence") expectedMissing++;
+                && args.Exception.TargetSite.Name == "ObserveOutputEvidence")
+            {
+                expectedMissing++;
+            }
         }
         void Full(ReplayNativeExportScope.Snapshot observed)
         {
             snapshot.SetValue(cache, observed);
             try
             {
-                if ((long)method.Invoke(cache, [claim, namespaces]) != 0) throw new IOException("Absent main output allocated bytes.");
+                if ((long)method.Invoke(cache, [claim, namespaces]) != 0)
+                {
+                    throw new IOException("Absent main output allocated bytes.");
+                }
             }
             finally { snapshot.SetValue(cache, null); }
         }
@@ -56,7 +69,10 @@ internal static class ReplayStagingProtectionCosts
         AppDomain.CurrentDomain.FirstChanceException += FirstChance;
         try { for (int i = 0; i < 301; i++) { Bound(); using var observed = preparation.Observe(); Full(observed); } }
         finally { AppDomain.CurrentDomain.FirstChanceException -= FirstChance; }
-        if (expectedMissing != 301) throw new IOException("Expected absence attribution shape changed.");
+        if (expectedMissing != 301)
+        {
+            throw new IOException("Expected absence attribution shape changed.");
+        }
         var rows = new List<object>();
         foreach (bool full in new[] { false, true, true, false })
         {
@@ -64,7 +80,10 @@ internal static class ReplayStagingProtectionCosts
             for (int i = 0; i < 301; i++)
             {
                 Bound(); using var observed = preparation.Observe();
-                if (full) Full(observed);
+                if (full)
+                {
+                    Full(observed);
+                }
             }
             rows.Add(new { fullEvidenceMethod = full, calls = 301, milliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                 allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - bytes, firstChanceObserverAttached = false });
@@ -77,19 +96,19 @@ internal static class ReplayStagingProtectionCosts
     }
     sealed class Source(string directory, bool staged) : IReplaySessionSource
     {
-        readonly Native.ProcessJob job = new(recoverable: true);
-        ReplaySavePreparation preparation;
-        bool childStopped;
-        int disposed;
+        readonly Native.ProcessJob _job = new(recoverable: true);
+        ReplaySavePreparation _preparation;
+        bool _childStopped;
+        int _disposed;
         internal int Preparations, GuardCalls;
         internal double GuardMilliseconds;
-        public ReplayProducerProof ProducerProof => ReplayProducerProof.Current(job.Name, true);
+        public ReplayProducerProof ProducerProof => ReplayProducerProof.Current(_job.Name, true);
         public ReplaySessionInfo ReplayInfo => new(directory, Path.Combine(directory, "unused.csv"), 300, 20, 60, "h264_nvenc", ".ts", false, false);
         public bool SupportsOwnedExport => true;
         public bool SupportsStagedPreparation => staged;
         public bool PreserveEvidence => true;
         public bool Stopped => true;
-        public bool OutputProducerStopped => preparation?.Joined ?? true;
+        public bool OutputProducerStopped => _preparation?.Joined ?? true;
         public string OutputDemandIdentity => "controlled-301-input-protection-cost";
         public string Diagnostics => "Dummy file-only native ownership attribution; no codec or capture.";
         public List<Segment> ReadSegments() => Enumerable.Range(0, 302).Select(i => new Segment {
@@ -108,25 +127,25 @@ internal static class ReplayStagingProtectionCosts
             Action accepted, Action<ReplayProducerProof> changed, Action check, Action<ReplaySavePreparation> take)
         {
             Preparations++;
-            preparation = new(files, ReplayInfo, interval, candidate, partial, check); take(preparation);
+            _preparation = new(files, ReplayInfo, interval, candidate, partial, check); take(_preparation);
             void TracedGuard()
             {
                 long start = Stopwatch.GetTimestamp();
                 try { check(); }
                 finally { GuardCalls++; GuardMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
             }
-            preparation.Start((_, retained) => new ReplayStagedProcess((guard, ready, _) => {
+            _preparation.Start((_, retained) => new ReplayStagedProcess((guard, ready, _) => {
                 changed(ProducerProof);
-                using var sink = new MemoryStream(); ready(sink, () => Volatile.Write(ref childStopped, true));
-                while (!Volatile.Read(ref childStopped)) { guard(); Thread.Sleep(100); }
+                using var sink = new MemoryStream(); ready(sink, () => Volatile.Write(ref _childStopped, true));
+                while (!Volatile.Read(ref _childStopped)) { guard(); Thread.Sleep(100); }
                 return new() { ProducerAbsent = true, ActualExitObserved = true, ExitCode = 0, CaptureComplete = true, ResourcesFinal = true };
             }, accepted, TracedGuard, 10000, retained));
-            return preparation;
+            return _preparation;
         }
         public void Export(IReadOnlyList<string> arguments, string snapshot) => throw new IOException("Request-aware control required.");
         public void Export(ReplayExportRequest request, string snapshot, Action<ReplayProducerProof> changed, Action check)
         {
-            if (preparation != null) { preparation.Cancel(); request.NativeFiles.AdoptPreparedBoundary(); }
+            if (_preparation != null) { _preparation.Cancel(); request.NativeFiles.AdoptPreparedBoundary(); }
             request.SelectRecipe(ReplayExactExport.Recipe); request.NativeFiles.BeginExternal(request.Partial);
             using (var writer = new FileStream(request.Partial, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
             { writer.Write(new byte[2048]); writer.Flush(true); }
@@ -137,7 +156,11 @@ internal static class ReplayStagingProtectionCosts
             request.FreezeValidatedOutput(new ReplayPublicationLease(request.Partial));
             return new("FullDecode", 18000, 0, 60, ExportRecipe: ReplayExactExport.Recipe);
         }
-        public void Dispose() { if (Interlocked.Exchange(ref disposed, 1) == 0) job.Dispose(); }
+        public void Dispose() { if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            _job.Dispose();
+        }
+        }
     }
 
     static double Elapsed(ReplaySaveTiming timing, long? start, long? end) => start.HasValue && end.HasValue
@@ -147,17 +170,26 @@ internal static class ReplayStagingProtectionCosts
     {
         string artifacts = Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar;
         if (!root.StartsWith(artifacts, StringComparison.OrdinalIgnoreCase) || Directory.Exists(root) || File.Exists(root))
+        {
             throw new IOException("Fresh isolated artifact root required.");
+        }
         Directory.CreateDirectory(root);
         var clock = Stopwatch.StartNew();
-        void Bound() { if (clock.Elapsed.TotalSeconds >= 25) throw new IOException("Whole attribution deadline."); }
+        void Bound() { if (clock.Elapsed.TotalSeconds >= 25)
+        {
+            throw new IOException("Whole attribution deadline.");
+        }
+        }
         var rows = new List<object>();
         foreach (var (label, staged) in new[] { ("OFF1", false), ("ON1", true), ("ON2", true), ("OFF2", false) })
         {
             Bound();
             string arm = Path.Combine(root, label), inputs = Path.Combine(arm, "inputs"), output = Path.Combine(arm, "output");
             Directory.CreateDirectory(inputs); Directory.CreateDirectory(output);
-            foreach (int i in Enumerable.Range(0, 302)) File.WriteAllBytes(Path.Combine(inputs, $"chunk{i:D3}.ts"), new byte[188]);
+            foreach (int i in Enumerable.Range(0, 302))
+            {
+                File.WriteAllBytes(Path.Combine(inputs, $"chunk{i:D3}.ts"), new byte[188]);
+            }
             using var source = new Source(inputs, staged);
             var diagnostics = new List<string>();
             var ledger = new ReplayVolumeReservations(Path.Combine(arm, "authority"));
@@ -166,7 +198,10 @@ internal static class ReplayStagingProtectionCosts
                 volumeReservations: ledger, diagnostic: diagnostics.Add);
             var id = cache.RegisterSession(source);
             var submission = cache.TrySave(id, Stopwatch.GetTimestamp(), output);
-            if (!submission.Accepted) throw new IOException("Attribution admission rejected: " + submission.Rejection);
+            if (!submission.Accepted)
+            {
+                throw new IOException("Attribution admission rejected: " + submission.Rejection);
+            }
             var result = submission.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             var timing = result.Timing;
             using var claims = JsonDocument.Parse(File.ReadAllText(Path.Combine(arm, "authority", "replay-volume-reservations.json")));
@@ -182,7 +217,9 @@ internal static class ReplayStagingProtectionCosts
             File.WriteAllText(Path.Combine(arm, "result.json"), JsonSerializer.Serialize(row, new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
             if (!result.Succeeded || timing.HardLinkedInputs != 301 || source.Preparations != (staged ? 1 : 0)
                 || !source.OutputProducerStopped || closed != 1 || remaining != 0 || cache.AuthoritySessionOwnedForChecks)
+            {
                 throw new IOException("Attribution did not preserve the actual known-closed native path: " + result.Error);
+            }
         }
         Bound();
         // Direct lower-bound attribution for the extra per-link local observation.
@@ -200,7 +237,9 @@ internal static class ReplayStagingProtectionCosts
                 Bound(); long start = Stopwatch.GetTimestamp();
                 using (var observed = preparation.Observe())
                     if (observed.Work.Count != 1 || observed.Main != null || observed.RequiresConservative)
+                    {
                         throw new IOException("Local attribution workspace changed.");
+                    }
                 double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 total += elapsed; maximum = Math.Max(maximum, elapsed);
             }
@@ -208,7 +247,10 @@ internal static class ReplayStagingProtectionCosts
                 maximumMilliseconds = maximum, realProcesses = 0, scope = "Actual preparation.Observe plus snapshot disposal only; no global policy/ObserveOutputEvidence, producer or file linking." }));
         }
         long bytes = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
-        if (bytes >= 32 * 1024 * 1024) throw new IOException("Attribution logical byte bound.");
+        if (bytes >= 32 * 1024 * 1024)
+        {
+            throw new IOException("Attribution logical byte bound.");
+        }
         File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(new { result = "collected-file-only-staging-protection-costs",
             rows, seconds = clock.Elapsed.TotalSeconds, bytes, realProcesses = 0,
             claim = "Prespecified OFF/ON/ON/OFF actual native Cache controls and301 direct local observations. Dummy validation is not decode; no absolute performance threshold, media/worker acceptance or removal of guards." },

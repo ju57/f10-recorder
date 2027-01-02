@@ -50,11 +50,17 @@ internal static class ReplayStorageWorkerChecks
             File.WriteAllText(Path.Combine(config.OutputDirectory, "saved.mp4"), "Owned saved-media sentinel, not playable media.");
             File.WriteAllText(Path.Combine(config.ScreenshotDirectory, "saved.png"), "Owned picture sentinel, not a real image.");
             foreach (string file in new[] { Path.Combine(profile, "settings.json"), Path.Combine(profile, "worker-state.json"), retained,
-                Path.Combine(config.OutputDirectory, "saved.mp4"), Path.Combine(config.ScreenshotDirectory, "saved.png") }) hashes.Add(file, Hash(file));
+                Path.Combine(config.OutputDirectory, "saved.mp4"), Path.Combine(config.ScreenshotDirectory, "saved.png") })
+            {
+                hashes.Add(file, Hash(file));
+            }
             File.WriteAllText(Path.Combine(root, "before.json"), JsonSerializer.Serialize(hashes, WorkerProtocol.Json));
             var launch = new ProcessStartInfo(workerExecutable) { UseShellExecute = false, CreateNoWindow = true };
             string[] arguments = ["--profile-correction-worker", profile, "--ownership-root", Path.Combine(root, "ownership"), "--engine-root", engineRoot];
-            foreach (string argument in arguments) launch.ArgumentList.Add(argument);
+            foreach (string argument in arguments)
+            {
+                launch.ArgumentList.Add(argument);
+            }
             report["arguments"] = arguments;
             worker = Process.Start(launch) ?? throw new IOException("Task-owned paused worker did not launch.");
             report["workerPid"] = worker.Id; report["workerStartedUtc"] = worker.StartTime.ToUniversalTime().ToString("O");
@@ -107,7 +113,10 @@ internal static class ReplayStorageWorkerChecks
                         if (!worker.HasExited) { fallbackTermination = true; worker.Kill(true); worker.WaitForExit(10000); }
                     }
                     report["workerExited"] = worker.HasExited;
-                    if (worker.HasExited) report["workerExitCode"] = worker.ExitCode;
+                    if (worker.HasExited)
+                    {
+                        report["workerExitCode"] = worker.ExitCode;
+                    }
                     if (!worker.HasExited || !normalQuit || fallbackTermination) { report["result"] = "failed"; report["cleanupFailed"] = true; }
                 }
                 catch (Exception ex) { report["result"] = "failed"; report["cleanupError"] = ex.ToString(); }
@@ -116,7 +125,10 @@ internal static class ReplayStorageWorkerChecks
         }
         report["normalQuit"] = normalQuit; report["fallbackTermination"] = fallbackTermination; report["checks"] = checks;
         report["startupPreserved"] = StartupValue() == startupBefore;
-        if (!(bool)report["startupPreserved"]) report["result"] = "failed";
+        if (!(bool)report["startupPreserved"])
+        {
+            report["result"] = "failed";
+        }
         report["effects"] = "One isolated paused/activation-held worker, current-user named pipe, private profile ownership and hidden Ctrl+Alt+Shift F4-F6 shortcuts; read-only approved engine hash checks. No engine/probe/capture/GPU/audio/UI/startup registry write/install/vendor change. Missing-field control is framed-consumer compatibility, not model qualification or runtime enforcement.";
         File.WriteAllText(receipt, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"Replay storage actual-worker tracer: {report["result"]}; {checks.Count} checks. {root}");
@@ -130,7 +142,10 @@ internal static class ReplayStorageWorkerChecks
         }
         void AssertPreserved()
         {
-            foreach (var item in hashes) Require(File.Exists(item.Key) && Hash(item.Key) == item.Value, "Tracer modified a preserved profile/media sentinel: " + item.Key);
+            foreach (var item in hashes)
+            {
+                Require(File.Exists(item.Key) && Hash(item.Key) == item.Value, "Tracer modified a preserved profile/media sentinel: " + item.Key);
+            }
             Require(!File.Exists(Path.Combine(profile, "fixture-startup-intent.txt")), "Status-only tracer invoked the fixture startup writer.");
             Require(StartupValue() == startupBefore, "Actual F10 startup registry value or kind changed.");
         }
@@ -144,5 +159,9 @@ internal static class ReplayStorageWorkerChecks
         object value = key?.GetValue("F10Recorder", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         return JsonSerializer.Serialize(new { exists = value != null, kind = value == null ? "absent" : key.GetValueKind("F10Recorder").ToString(), value });
     }
-    static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    static void Require(bool condition, string message) { if (!condition)
+    {
+        throw new InvalidOperationException(message);
+    }
+    }
 }

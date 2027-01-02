@@ -7,16 +7,16 @@ namespace F10Recorder;
 internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check, long? maximumBytes = null) : Stream
 {
     internal const int Capacity = 1024 * 1024;
-    readonly byte[] buffer = new byte[Capacity];
-    int used;
-    Task pending;
-    bool failed;
-    long charged;
-    internal bool Joined => pending == null || pending.IsCompleted;
+    readonly byte[] _buffer = new byte[Capacity];
+    int _used;
+    Task _pending;
+    bool _failed;
+    long _charged;
+    internal bool Joined => _pending == null || _pending.IsCompleted;
 
     void Run(Func<CancellationToken, Task> operation)
     {
-        if (failed)
+        if (_failed)
         {
             throw new IOException("Packet output has already failed.");
         }
@@ -24,12 +24,12 @@ internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check
         long started = Stopwatch.GetTimestamp();
         // Even issuing an overlapped write can synchronously stall in the OS.
         var token = cancellation.Token;
-        pending = Task.Run(() => operation(token));
+        _pending = Task.Run(() => operation(token));
         try
         {
-            while (!pending.IsCompleted)
+            while (!_pending.IsCompleted)
             {
-                if (((IAsyncResult)pending).AsyncWaitHandle.WaitOne(25))
+                if (((IAsyncResult)_pending).AsyncWaitHandle.WaitOne(25))
                 {
                     break;
                 }
@@ -39,53 +39,53 @@ internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check
                     throw new IOException("Packet output I/O deadline exceeded.");
                 }
             }
-            pending.GetAwaiter().GetResult();
-            pending = null;
+            _pending.GetAwaiter().GetResult();
+            _pending = null;
         }
         catch
         {
-            failed = true;
+            _failed = true;
             cancellation.Cancel();
             // An unjoined write keeps the exact stream, buffer and native
             // creator owned. The mux must never close or publish that output.
-            if (!pending.IsCompleted)
+            if (!_pending.IsCompleted)
             {
-                ((IAsyncResult)pending).AsyncWaitHandle.WaitOne(2000);
+                ((IAsyncResult)_pending).AsyncWaitHandle.WaitOne(2000);
             }
-            if (pending.IsFaulted)
+            if (_pending.IsFaulted)
             {
-                _ = pending.Exception;
+                _ = _pending.Exception;
             }
             throw;
         }
     }
     void Drain()
     {
-        if (used == 0)
+        if (_used == 0)
         {
             return;
         }
-        int count = used;
-        Run(token => destination.WriteAsync(buffer.AsMemory(0, count), token).AsTask());
-        used = 0;
+        int count = _used;
+        Run(token => destination.WriteAsync(_buffer.AsMemory(0, count), token).AsTask());
+        _used = 0;
     }
     public override void Write(ReadOnlySpan<byte> bytes)
     {
         if (maximumBytes is long limit)
         {
-            if (charged > limit - bytes.Length || Position > limit - bytes.Length)
+            if (_charged > limit - bytes.Length || Position > limit - bytes.Length)
             {
                 throw new IOException("Private MP4 write ceiling exceeded.");
             }
-            charged += bytes.Length;
+            _charged += bytes.Length;
         }
         while (!bytes.IsEmpty)
         {
-            int count = Math.Min(bytes.Length, buffer.Length - used);
-            bytes[..count].CopyTo(buffer.AsSpan(used));
-            used += count;
+            int count = Math.Min(bytes.Length, _buffer.Length - _used);
+            bytes[..count].CopyTo(_buffer.AsSpan(_used));
+            _used += count;
             bytes = bytes[count..];
-            if (used == buffer.Length)
+            if (_used == _buffer.Length)
             {
                 Drain();
             }
@@ -99,7 +99,7 @@ internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check
     }
     public override long Position
     {
-        get => checked(destination.Position + used);
+        get => checked(destination.Position + _used);
         set
         {
             Drain();

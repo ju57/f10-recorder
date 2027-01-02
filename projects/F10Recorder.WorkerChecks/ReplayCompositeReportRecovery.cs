@@ -20,14 +20,18 @@ internal static partial class ReplayCalibrationRun
         foreach (var binding in p.GetProperty("files").EnumerateObject())
         { Check(); Require(HashFile(binding.Name) == binding.Value.GetString(), "Recovery input changed: " + binding.Name); }
         foreach (string field in new[] { "originalPlan", "originalController", "originalStderr", "preservation", "metadataManifest" })
+        {
             Require(p.GetProperty("files").TryGetProperty(p.GetProperty(field).GetString(), out _), "Recovery role is not bound: " + field);
+        }
         foreach (string actual in new[] { typeof(ReplayCalibrationRun).Assembly.Location, Environment.ProcessPath })
+        {
             Require(p.GetProperty("files").TryGetProperty(actual, out _), "Actual recovery helper/host is not bound.");
+        }
         string originalPath = p.GetProperty("originalPlan").GetString();
         using var originalDocument = JsonDocument.Parse(File.ReadAllText(originalPath));
         var original = originalDocument.RootElement.GetProperty("plan").Deserialize<CalibrationPlan>();
         ValidateResources(original);
-        Require(original.CompositeQualification && original.CompositeTrainingRoot != null && original.Order.SequenceEqual(Order.Skip(2)),
+        Require(original.CompositeQualification && original.CompositeTrainingRoot != null && original.Order.SequenceEqual(s_order.Skip(2)),
             "Only the completed four-case continuation is eligible.");
         string originalHash = HashFile(originalPath), prior = original.CompositeTrainingRoot;
         string controllerPath = p.GetProperty("originalController").GetString();
@@ -38,7 +42,9 @@ internal static partial class ReplayCalibrationRun
         Require(File.ReadAllText(stderr).Contains("Calibration JSON exceeds128KiB.", StringComparison.Ordinal), "Original reporting failure is not evidenced.");
         using var preservation = JsonDocument.Parse(File.ReadAllText(p.GetProperty("preservation").GetString()));
         foreach (string name in new[] { "allFilesUnchanged", "startupUnchanged", "allListedIdsAbsent" })
+        {
             Require(preservation.RootElement.GetProperty(name).GetBoolean(), "Original state/process preservation failed.");
+        }
         string manifest = p.GetProperty("metadataManifest").GetString();
         Require(new FileInfo(manifest).Length <= 1048576, "Metadata manifest1MiB bound.");
         var bound = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(manifest));
@@ -51,7 +57,10 @@ internal static partial class ReplayCalibrationRun
                 && HashFile(binding.Key) == binding.Value, "Recovery metadata changed or exceeded64MiB envelope.");
         }
         void Bound(string file) => Require(bound.ContainsKey(Path.GetFullPath(file)), "Missing raw recovery binding: " + file);
-        foreach (string name in new[] { "qualified-reference.json", "frozen-training-model.json", "qualification-sources.json", "observation-summary.json", "storage.csv", "storage-writer.json", "child-admissions.jsonl" }) Bound(Path.Combine(original.Root, name));
+        foreach (string name in new[] { "qualified-reference.json", "frozen-training-model.json", "qualification-sources.json", "observation-summary.json", "storage.csv", "storage-writer.json", "child-admissions.jsonl" })
+        {
+            Bound(Path.Combine(original.Root, name));
+        }
         MediaDependency.RootDirectory = original.EngineRoot;
         var first = ReadCompositeTraining(original); Check();
         var sources = first.Select(s => s.Primary).ToList(); var legacy = first.Select(s => s.Legacy).ToList();
@@ -60,8 +69,8 @@ internal static partial class ReplayCalibrationRun
         {
             Check(); string cell = Path.Combine(original.Root, label), other = Path.Combine(cell, "legacy");
             Bound(Path.Combine(cell, "sample.json")); Bound(Path.Combine(other, "sample.json"));
-            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(Path.Combine(cell, "sample.json")), Json);
-            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(Path.Combine(other, "sample.json")), Json);
+            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(Path.Combine(cell, "sample.json")), s_json);
+            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(Path.Combine(other, "sample.json")), s_json);
             var q = ReadBoundCompositeVariant(sample, cell, label, bound, target.Volume, target.AllocationUnit);
             var lq = ReadBoundCompositeVariant(paired, other, label, bound, target.Volume, target.AllocationUnit);
             RequireCompositePair(sample, paired, q, lq);

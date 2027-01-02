@@ -40,12 +40,17 @@ internal static partial class ReplayCalibrationRun
             && model?.Playback?.FileHash == digest && model.Scope == plan.Endpoint.Scope
             && ReplayCalibrationCatalog.CandidateForChecks == null);
         if (layouts != null)
+        {
             return CheckLayoutSaves(layouts, plan, sha, root, data, receipts, settings, startup, token);
+        }
         int reads = 0, starts = 0;
         ReplayCalibrationAvailability Read(ReplayPlaybackKey requested)
         {
             var result = receipts.Read(requested);
-            if (requested == key && result.Model?.Revision == model.Revision) Interlocked.Increment(ref reads);
+            if (requested == key && result.Model?.Revision == model.Revision)
+            {
+                Interlocked.Increment(ref reads);
+            }
             return result;
         }
         string cache = receipts.Cache, output = receipts.Output;
@@ -69,7 +74,10 @@ internal static partial class ReplayCalibrationRun
         var closed = new ClosedReplayCheck(NewGuard(), () => Interlocked.Increment(ref starts) == 1 ? source : null,
             (_, _, closing) => {
                 source.Registered.Set();
-                while (!closing() && !token.IsCancellationRequested) Thread.Sleep(10);
+                while (!closing() && !token.IsCancellationRequested)
+                {
+                    Thread.Sleep(10);
+                }
             });
         RunSwitchWorker(data, closed, token, trace, call =>
         {
@@ -124,7 +132,10 @@ internal static partial class ReplayCalibrationRun
         PlaybackRecoveryInputs inputs = null;
         ReplayCalibrationAvailability Candidate(int minutes)
         {
-            if (minutes != key.Minutes) return new(null, "Wrong private duration.");
+            if (minutes != key.Minutes)
+            {
+                return new(null, "Wrong private duration.");
+            }
             Interlocked.Increment(ref reads);
             var current = receipts.Read(key);
             return current.Model?.Playback?.FileHash == digest && current.Model.Revision == revision
@@ -147,7 +158,10 @@ internal static partial class ReplayCalibrationRun
             wrong.PlaybackEndpointId = endpoint.Id;
             // Off bypasses CandidateForChecks. Query this private test catalog
             // directly so a measured account-level Off profile cannot affect it.
-            if (namedOnly) controls.Check("recovery-rejects-off", receipts.Read(VideoCell).Model == null);
+            if (namedOnly)
+            {
+                controls.Check("recovery-rejects-off", receipts.Read(s_videoCell).Model == null);
+            }
             wrong.ReplayMinutes = 5;
             controls.Reject("private-duration-unavailable", () => guard.RequireAdmission(cache, settings.OutputDirectory, wrong));
             guard.RequireAdmission(cache, settings.OutputDirectory, settings);
@@ -177,7 +191,10 @@ internal static partial class ReplayCalibrationRun
                         && source.ReferenceContext?.Endpoint == endpoint.Id && source.ReferenceScope == endpoint.Scope
                         && source.OutputCalibration?.Playback?.FileHash == digest && source.OutputCalibration.Revision == revision,
                         "Worker did not select the measured recipe before acquisition.");
-                    if (recovery) inputs = new(source, endpoint.Id, digest, revision);
+                    if (recovery)
+                    {
+                        inputs = new(source, endpoint.Id, digest, revision);
+                    }
                     observed.TrySetResult(source.ReferenceScope);
                 }
                 catch (Exception e) { observed.TrySetException(e); }

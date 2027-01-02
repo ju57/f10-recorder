@@ -329,7 +329,10 @@ internal static partial class ReplayCalibrationCatalogChecks
         string sameFile=Path.Combine(sameCatalog,ReplayCalibrationCatalog.SameCaptureFileName);
         void WriteSame(ReplaySameCaptureReceipt r){r=r with{ReceiptHash=ReplayCalibrationCatalog.SameReceiptHash(r)};File.WriteAllBytes(sameFile,JsonSerializer.SerializeToUtf8Bytes(r));}
         WriteSame(sameReceipt);
-        foreach(int minute in new[]{1,5,30})Check("v10-serialized-loader-"+minute,ReplayCalibrationCatalog.LoadFrom(sameCatalog,ControlledHost,minute).Model?.ReplayMinutes==minute);
+        foreach(int minute in new[]{1,5,30})
+        {
+            Check("v10-serialized-loader-"+minute,ReplayCalibrationCatalog.LoadFrom(sameCatalog,ControlledHost,minute).Model?.ReplayMinutes==minute);
+        }
         foreach(var bad in new[]{sameReceipt with{C00=null},sameReceipt with{Manifest=null},sameReceipt with{Acceptances=[]},
             sameReceipt with{Acceptances=[SA(sc)]},sameReceipt with{Frozen=frozen}})
         {WriteSame(bad);Check("v10-missing-parent-manifest-reference-policy-rejected-"+cases.Count,ReplayCalibrationCatalog.LoadFrom(sameCatalog,ControlledHost).Model==null);}

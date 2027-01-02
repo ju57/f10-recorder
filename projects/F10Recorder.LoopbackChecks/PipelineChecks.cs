@@ -6,44 +6,51 @@ namespace F10Recorder;
 
 public sealed partial class LoopbackAudio
 {
-    static Pipeline pipeline;
+    static Pipeline s_pipeline;
 
     // Real capture threads and transport. Only the device calls and passage
     // of time are simulated. The barrier makes each virtual 10 ms repeatable.
     sealed class Pipeline : IDisposable
     {
-        readonly WorkerMicrophone control;
-        readonly MicrophoneShortcut shortcut;
-        readonly Settings settings = new();
-        int now;
+        readonly WorkerMicrophone _control;
+        readonly MicrophoneShortcut _shortcut;
+        readonly Settings _settings = new();
+        int _now;
         internal Pipeline(WorkerMicrophone control)
         {
-            this.control = control;
-            shortcut = new(control, (id, flags, key) => id == 4 && flags == 0x4001 && key == 113,
-                id => id == 4, () => now);
+            this._control = control;
+            _shortcut = new(control, (id, flags, key) => id == 4 && flags == 0x4001 && key == 113,
+                id => id == 4, () => _now);
         }
-        readonly AutoResetEvent advance = new(false), polled = new(false);
+        readonly AutoResetEvent _advance = new(false), _polled = new(false);
         internal Action StopDuringStart;
         internal Action<int> RecoveryStep { get; init; }
         internal int DisableAtMs { get; init; }
-        internal void Release() => advance.Set();
+        internal void Release() => _advance.Set();
         internal void WaitForStep()
         {
-            polled.Set();
-            Require(advance.WaitOne(3000), "Virtual input was not advanced.");
+            _polled.Set();
+            Require(_advance.WaitOne(3000), "Virtual input was not advanced.");
         }
         internal void Ready()
         {
-            if (StopDuringStart == null) Require(polled.WaitOne(3000), "Input owner did not poll.");
+            if (StopDuringStart == null)
+            {
+                Require(_polled.WaitOne(3000), "Input owner did not poll.");
+            }
         }
 
         internal static float[] Tones(int ms, params int[] hz)
         {
             var values = new float[480 * hz.Length];
             for (int i = 0; i < 480; i++)
+            {
                 for (int c = 0; c < hz.Length; c++)
+                {
                     values[i * hz.Length + c] = (float)((hz.Length == 1 ? .25 : .15) *
                         Math.Sin(Math.Tau * hz[c] * (ms * 48 + i) / 48000));
+                }
+            }
             return values;
         }
 
@@ -52,22 +59,22 @@ public sealed partial class LoopbackAudio
             if (StopDuringStart != null) { StopDuringStart(); return; }
             if (ms == 11100)
             {
-                endpoint.Owner.Dispose();
-                advance.Set();
+                s_endpoint.Owner.Dispose();
+                _advance.Set();
                 return;
             }
-            mic.Now = Origin + ms * Frequency / 1000;
-            now = ms;
+            s_mic.Now = Origin + ms * Frequency / 1000;
+            _now = ms;
             if (RecoveryStep != null)
             {
                 RecoveryStep(ms);
-                advance.Set();
+                _advance.Set();
                 Ready();
                 return;
             }
-            shortcut.Sync(settings, true);
+            _shortcut.Sync(_settings, true);
             void Change(MicrophoneAction action) =>
-                control.Change(new(control.State.Revision, action), Stopwatch.GetTimestamp(), default);
+                _control.Change(new(_control.State.Revision, action), Stopwatch.GetTimestamp(), default);
 
             // Playback has a 100 ms cushion. Revoke before the next delivered
             // block. On opening, the acquisition timestamp is the lower bound.
@@ -75,14 +82,14 @@ public sealed partial class LoopbackAudio
             {
                 case 1100:
                 case 4000:
-                    Require(shortcut.Dispatch(4, 0x710001, (uint)ms), "Simulated Alt+F2 rejected.");
+                    Require(_shortcut.Dispatch(4, 0x710001, (uint)ms), "Simulated Alt+F2 rejected.");
                     break;
-                case 5100: mic.Fail = "read"; break;
+                case 5100: s_mic.Fail = "read"; break;
                 case 6000:
-                    mic.Fail = null;
-                    control.Refresh();
-                    Require(control.State.Action == MicrophoneAction.Enable, "Restoration enabled the microphone.");
-                    Require(!shortcut.Dispatch(4, 0x710001, (uint)ms), "Shortcut enabled restored input.");
+                    s_mic.Fail = null;
+                    _control.Refresh();
+                    Require(_control.State.Action == MicrophoneAction.Enable, "Restoration enabled the microphone.");
+                    Require(!_shortcut.Dispatch(4, 0x710001, (uint)ms), "Shortcut enabled restored input.");
                     break;
                 case 7000: Change(MicrophoneAction.Enable); break;
             }
@@ -90,16 +97,19 @@ public sealed partial class LoopbackAudio
             {
                 Change(MicrophoneAction.Disable);
             }
-            if (control.State.Audible) mic.Packets.Enqueue((ms, (ulong)ms * 48, 480, 0, 0));
-            advance.Set();
+            if (_control.State.Audible)
+            {
+                s_mic.Packets.Enqueue((ms, (ulong)ms * 48, 480, 0, 0));
+            }
+            _advance.Set();
             Ready();
         }
 
         public void Dispose()
         {
-            shortcut.Dispose();
-            advance.Dispose();
-            polled.Dispose();
+            _shortcut.Dispose();
+            _advance.Dispose();
+            _polled.Dispose();
         }
     }
 
@@ -137,10 +147,10 @@ public sealed partial class LoopbackAudio
 
     static void CheckCalibrationRoute(string path)
     {
-        endpoint = new Endpoint(Scenario.Loss, Invalidated);
+        s_endpoint = new Endpoint(Scenario.Loss, Invalidated);
         using var audio = new LoopbackAudio(Selected);
-        endpoint.Owner = audio;
-        mic = new();
+        s_endpoint.Owner = audio;
+        s_mic = new();
         int calls = 0;
         var control = new WorkerMicrophone(() => [new("generated", "Virtual", MicrophoneAccess.Available, true)])
         {
@@ -155,15 +165,15 @@ public sealed partial class LoopbackAudio
         }
         catch (IOException error) when (error.Message == "Invalid calibration microphone transport.") { }
         Require(!control.Attached, "Failed calibration remained attached.");
-        audio.trackLayout = AudioTrackLayout.Separate;
+        audio._trackLayout = AudioTrackLayout.Separate;
         using (var track = MicrophoneTrack.Start(audio, control))
         {
             Require(control.Attached && track.Mixer != null, "Calibration route was not selected.");
             track.Mixer(new byte[8], 0, 8, 0);
         }
-        Require(!control.Attached && calls == 1 && mic.Activations == 0 && mic.Starts == 0,
+        Require(!control.Attached && calls == 1 && s_mic.Activations == 0 && s_mic.Starts == 0,
             "Generated input opened a microphone or survived closure.");
-        mic = null;
+        s_mic = null;
         control.Stop();
     }
 
@@ -171,22 +181,25 @@ public sealed partial class LoopbackAudio
     {
         bool separate = layout == AudioTrackLayout.Separate;
         var control = PipelineControl(path);
-        endpoint = new Endpoint(Scenario.Loss, Invalidated);
+        s_endpoint = new Endpoint(Scenario.Loss, Invalidated);
         using var audio = new LoopbackAudio(Selected);
-        endpoint.Owner = audio;
-        mic = new();
-        mic.Packets.Enqueue((0, 0, 480, 0, 0));
+        s_endpoint.Owner = audio;
+        s_mic = new();
+        s_mic.Packets.Enqueue((0, 0, 480, 0, 0));
         // Keep the 9.110 s Disable as an independent revocation check.
         // The 9.130 s control delivers the last idle block through 9 s
         // before closing the gate, preserving the calibrated media.
-        using var steps = pipeline = new Pipeline(control) { DisableAtMs = disableDuringMargin ? 9110 : 9130 };
+        using var steps = s_pipeline = new Pipeline(control) { DisableAtMs = disableDuringMargin ? 9110 : 9130 };
         var file = Path.Combine(path, separate ? "separate.mka" : "mix.mka");
         using Stream stream = disableDuringMargin ? new MemoryStream() : File.Create(file);
         audio.Start(stream, new MediaClock(Origin, Frequency, 0, 0), control, layout);
-        Require(audio.worker.Join(15000) && audio.ProducerAbsent, "Audio producer did not exit.");
-        if (audio.Failure != null) throw new IOException(layout + " capture failed.", audio.Failure);
-        Require(endpoint.Starts.Count == 1 && endpoint.Stops == 1 && mic.Starts == 3 && mic.Stops == 3 &&
-            mic.Reads == mic.Releases + 1 && control.State.Peak == null, layout + " client lifetime changed.");
+        Require(audio._worker.Join(15000) && audio.ProducerAbsent, "Audio producer did not exit.");
+        if (audio.Failure != null)
+        {
+            throw new IOException(layout + " capture failed.", audio.Failure);
+        }
+        Require(s_endpoint.Starts.Count == 1 && s_endpoint.Stops == 1 && s_mic.Starts == 3 && s_mic.Stops == 3 &&
+            s_mic.Reads == s_mic.Releases + 1 && control.State.Peak == null, layout + " client lifetime changed.");
         // CI needs no codec installation. Check the exact PCM transport,
         // including every transition and the reused playback-silence buffer.
         using var expected = new MemoryStream();
@@ -198,7 +211,10 @@ public sealed partial class LoopbackAudio
             if (ms / 1000 is 0 or 4 or 7 or 8 && (!disableDuringMargin || ms < 8980))
             {
                 var mono = Pipeline.Tones(ms, 997);
-                for (int i = 0; i < input.Length; i++) input[i] += mono[i / 2];
+                for (int i = 0; i < input.Length; i++)
+                {
+                    input[i] += mono[i / 2];
+                }
             }
             var bytes = MemoryMarshal.AsBytes(stereo.AsSpan()).ToArray();
             writer.WriteAcquired(bytes, 0, bytes.Length, ms * 48,
@@ -212,12 +228,12 @@ public sealed partial class LoopbackAudio
         {
             File.WriteAllText(Path.Combine(path, separate ? "separate.json" : "pipeline.json"), JsonSerializer.Serialize(new
             {
-                playbackStarts = endpoint.Starts.Count, playbackStops = endpoint.Stops, mic.Starts, mic.Stops,
-                mic.Reads, mic.Releases, deniedReads = 1, audio.ProducerAbsent, AudioPacketClock.ResamplerFilter
+                playbackStarts = s_endpoint.Starts.Count, playbackStops = s_endpoint.Stops, s_mic.Starts, s_mic.Stops,
+                s_mic.Reads, s_mic.Releases, deniedReads = 1, audio.ProducerAbsent, AudioPacketClock.ResamplerFilter
             }));
         }
-        pipeline = null;
-        mic = null;
+        s_pipeline = null;
+        s_mic = null;
         control.Stop();
     }
 
@@ -254,12 +270,18 @@ public sealed partial class LoopbackAudio
         var settings = new Settings();
         for (int pass = 0; pass < 2; pass++)
         {
-            endpoint = new Endpoint(Scenario.Loss, Invalidated);
+            s_endpoint = new Endpoint(Scenario.Loss, Invalidated);
             using var audio = new LoopbackAudio(Selected);
-            endpoint.Owner = audio;
-            audio.mediaClock = new MediaClock(Origin, Frequency, 0, 0);
-            if (pass == 0) audio.SampleRate = 44100;
-            else audio.Channels = 6;
+            s_endpoint.Owner = audio;
+            audio._mediaClock = new MediaClock(Origin, Frequency, 0, 0);
+            if (pass == 0)
+            {
+                audio.SampleRate = 44100;
+            }
+            else
+            {
+                audio.Channels = 6;
+            }
             shortcut.Sync(settings, true);
             Require(shortcut.Status == MicrophoneShortcutStatus.Ready, "Missing initial shortcut.");
             using (var restricted = MicrophoneTrack.Start(audio, control))
@@ -278,9 +300,12 @@ public sealed partial class LoopbackAudio
             audio.SampleRate = 48000;
             audio.Channels = 2;
             // Thirteen acquired packets are ready when Start returns.
-            mic = new() { DuringStart = () => mic.Now += 13 * Frequency / 100 };
-            using var steps = pipeline = new Pipeline(control);
-            for (int i = 0; i < 13; i++) mic.Packets.Enqueue((10 * i, (ulong)i * 480, 480, 0, 0));
+            s_mic = new() { DuringStart = () => s_mic.Now += 13 * Frequency / 100 };
+            using var steps = s_pipeline = new Pipeline(control);
+            for (int i = 0; i < 13; i++)
+            {
+                s_mic.Packets.Enqueue((10 * i, (ulong)i * 480, 480, 0, 0));
+            }
             var before = control.State.Revision;
             using (var track = MicrophoneTrack.Start(audio, control))
             {
@@ -305,11 +330,11 @@ public sealed partial class LoopbackAudio
                     Require(control.State.Peak > 0 && tail.AsSpan().IndexOfAnyExcept((byte)0) >= 0,
                         "Positive correction lost microphone stream.");
                 }
-                finally { audio.stopping = true; steps.Release(); }
+                finally { audio._stopping = true; steps.Release(); }
             }
-            Require(control.State.Peak == null && control.State.Audible && mic.Stops == 1, "Timeline did not detach.");
-            pipeline = null;
-            mic = null;
+            Require(control.State.Peak == null && control.State.Audible && s_mic.Stops == 1, "Timeline did not detach.");
+            s_pipeline = null;
+            s_mic = null;
         }
         control.Stop();
         Console.WriteLine("Passed 44.1 kHz and surround restrictions, compatible restart, overlapping PTS and large playback packets.");
@@ -318,14 +343,14 @@ public sealed partial class LoopbackAudio
     static void CheckBlockedInput(string path)
     {
         var control = PipelineControl(path);
-        endpoint = new Endpoint(Scenario.Loss, Invalidated);
+        s_endpoint = new Endpoint(Scenario.Loss, Invalidated);
         using var audio = new LoopbackAudio(Selected);
-        endpoint.Owner = audio;
+        s_endpoint.Owner = audio;
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         using var stopping = new ManualResetEventSlim();
-        mic = new() { DuringStart = () => { entered.Set(); Require(release.Wait(5000), "Start release timed out."); } };
-        using var steps = pipeline = new Pipeline(control);
+        s_mic = new() { DuringStart = () => { entered.Set(); Require(release.Wait(5000), "Start release timed out."); } };
+        using var steps = s_pipeline = new Pipeline(control);
         steps.StopDuringStart = () =>
         {
             Require(entered.Wait(3000), "Input start was never reached.");
@@ -336,10 +361,10 @@ public sealed partial class LoopbackAudio
         audio.Start(output, new MediaClock(Origin, Frequency, 0, 0), control);
         try { Require(stopping.Wait(4000) && !audio.ProducerAbsent, "Input owner disappeared during blocked Start."); }
         finally { release.Set(); }
-        Require(audio.worker.Join(3000) && audio.Failure == null && audio.ProducerAbsent &&
-            mic.Starts == 1 && mic.Stops == 1 && mic.Reads == 0, "Input read or leaked during shutdown.");
-        pipeline = null;
-        mic = null;
+        Require(audio._worker.Join(3000) && audio.Failure == null && audio.ProducerAbsent &&
+            s_mic.Starts == 1 && s_mic.Stops == 1 && s_mic.Reads == 0, "Input read or leaked during shutdown.");
+        s_pipeline = null;
+        s_mic = null;
         control.Stop();
         Console.WriteLine("Passed producer shutdown during blocked microphone Start.");
     }

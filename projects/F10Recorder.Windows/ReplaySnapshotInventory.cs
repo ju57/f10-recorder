@@ -9,12 +9,12 @@ internal sealed class ReplaySnapshotInventory : ReplayFiles, IDisposable
 {
     const int MaximumHandles = 4096;
     sealed record Entry(SafeFileHandle Handle, ReplayFileExtent Identity);
-    readonly Dictionary<string, Entry> handles = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> snapshots = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-    readonly Dictionary<string, int> completedInputs = new(StringComparer.OrdinalIgnoreCase);
-    internal int HandleCount => handles.Count;
-    internal void Seal(string directory) => snapshots.Add(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar);
+    readonly Dictionary<string, Entry> _handles = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _snapshots = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, int> _completedInputs = new(StringComparer.OrdinalIgnoreCase);
+    internal int HandleCount => _handles.Count;
+    internal void Seal(string directory) => _snapshots.Add(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar);
     // Exact manifest-complete originals only, scoped to accepted work. No
     // allocation/EOF value is retained and current tails never enter this set.
     internal IDisposable LeaseCompletedInputs(IEnumerable<string> paths)
@@ -22,40 +22,40 @@ internal sealed class ReplaySnapshotInventory : ReplayFiles, IDisposable
         string[] exact = paths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaximumHandles +
             1).ToArray();
         if (exact.Length > MaximumHandles || exact.Any(p => !p.EndsWith(".ts", StringComparison.OrdinalIgnoreCase))
-            || completedInputs.Count + exact.Count(p => !completedInputs.ContainsKey(p)) > MaximumHandles)
+            || _completedInputs.Count + exact.Count(p => !_completedInputs.ContainsKey(p)) > MaximumHandles)
         {
             return null;
         }
         foreach (string path in exact)
         {
-            completedInputs[path] = completedInputs.TryGetValue(path, out int count) ? checked(count + 1) : 1;
+            _completedInputs[path] = _completedInputs.TryGetValue(path, out int count) ? checked(count + 1) : 1;
         }
         return new CompletedInputLease(this, exact);
     }
     sealed class CompletedInputLease(ReplaySnapshotInventory owner, string[] paths) : IDisposable
     {
-        ReplaySnapshotInventory current = owner;
+        ReplaySnapshotInventory _current = owner;
         public void Dispose()
         {
-            var reader = Interlocked.Exchange(ref current, null);
+            var reader = Interlocked.Exchange(ref _current, null);
             if (reader == null)
             {
                 return;
             }
             foreach (string path in paths)
             {
-                if (!reader.completedInputs.TryGetValue(path, out int count))
+                if (!reader._completedInputs.TryGetValue(path, out int count))
                 {
                     continue;
                 }
                 if (count > 1)
                 {
-                    reader.completedInputs[path] = count - 1;
+                    reader._completedInputs[path] = count - 1;
                 }
                 else
                 {
-                    reader.completedInputs.Remove(path);
-                    if (!reader.snapshots.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                    reader._completedInputs.Remove(path);
+                    if (!reader._snapshots.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
                     {
                         reader.Release(path);
                     }
@@ -63,17 +63,17 @@ internal sealed class ReplaySnapshotInventory : ReplayFiles, IDisposable
             }
         }
     }
-    internal void BeginScan() => seen.Clear();
+    internal void BeginScan() => _seen.Clear();
     internal void EndScan()
     {
-        foreach (string path in handles.Keys.Where(p => !seen.Contains(p)).ToArray())
+        foreach (string path in _handles.Keys.Where(p => !_seen.Contains(p)).ToArray())
         {
             Release(path);
         }
     }
     void Release(string path)
     {
-        if (handles.Remove(path, out var entry))
+        if (_handles.Remove(path, out var entry))
         {
             entry.Handle.Dispose();
         }
@@ -82,32 +82,32 @@ internal sealed class ReplaySnapshotInventory : ReplayFiles, IDisposable
     {
         string full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar), prefix = full +
             Path.DirectorySeparatorChar;
-        foreach (string name in handles.Keys.Where(p => p.Equals(full, StringComparison.OrdinalIgnoreCase) ||
+        foreach (string name in _handles.Keys.Where(p => p.Equals(full, StringComparison.OrdinalIgnoreCase) ||
             p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray())
         {
             Release(name);
         }
-        snapshots.RemoveWhere(p => p.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
+        _snapshots.RemoveWhere(p => p.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
             p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
     internal override ReplayFileExtent ObserveInventory(string path, ReplayFileExtent enumerated)
     {
         string full = Path.GetFullPath(path);
         if (!full.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)
-            || !completedInputs.ContainsKey(full) &&
-                !snapshots.Any(p => full.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+            || !_completedInputs.ContainsKey(full) &&
+                !_snapshots.Any(p => full.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
         {
             return base.ObserveInventory(path, enumerated);
         }
-        if (handles.TryGetValue(full, out var previous) && (previous.Identity.Volume != enumerated.Volume
+        if (_handles.TryGetValue(full, out var previous) && (previous.Identity.Volume != enumerated.Volume
             || previous.Identity.Identity != enumerated.Identity ||
                 previous.Identity.AllocationUnit != enumerated.AllocationUnit))
         {
             Release(full);
         }
-        if (!handles.TryGetValue(full, out var entry))
+        if (!_handles.TryGetValue(full, out var entry))
         {
-            if (handles.Count >= MaximumHandles)
+            if (_handles.Count >= MaximumHandles)
             {
                 return base.ObserveInventory(path, enumerated);
             }
@@ -115,8 +115,8 @@ internal sealed class ReplaySnapshotInventory : ReplayFiles, IDisposable
             try
             {
                 var verified = ReplayStorage.ObserveInventory(handle, enumerated);
-                handles.Add(full, new(handle, verified));
-                seen.Add(full);
+                _handles.Add(full, new(handle, verified));
+                _seen.Add(full);
                 return verified;
             }
             catch
@@ -125,18 +125,18 @@ internal sealed class ReplaySnapshotInventory : ReplayFiles, IDisposable
                 throw;
             }
         }
-        seen.Add(full);
+        _seen.Add(full);
         return ReplayStorage.RefreshInventoryAllocation(entry.Handle, entry.Identity);
     }
     public void Dispose()
     {
-        foreach (var entry in handles.Values)
+        foreach (var entry in _handles.Values)
         {
             entry.Handle.Dispose();
         }
-        handles.Clear();
-        snapshots.Clear();
-        seen.Clear();
-        completedInputs.Clear();
+        _handles.Clear();
+        _snapshots.Clear();
+        _seen.Clear();
+        _completedInputs.Clear();
     }
 }

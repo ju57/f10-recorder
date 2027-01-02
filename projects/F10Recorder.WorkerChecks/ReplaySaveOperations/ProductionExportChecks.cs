@@ -6,12 +6,20 @@ internal static class ProductionExportChecks
     sealed class ClosingProbe(bool fail) : IDisposable
     {
         internal bool Called;
-        public void Dispose() { Called = true; if (fail) throw new IOException("Controlled aggregate close failure."); }
+        public void Dispose() { Called = true; if (fail)
+        {
+            throw new IOException("Controlled aggregate close failure.");
+        }
+        }
     }
-    static void Need(bool condition, string message) { if (!condition) throw new IOException(message); }
+    static void Need(bool condition, string message) { if (!condition)
+    {
+        throw new IOException(message);
+    }
+    }
     sealed class Source(string directory, string output, byte[] template, ReplayMp4Expectation proof) : IReplaySessionSource
     {
-        readonly ReplayExportLifetime lifetime = new();
+        readonly ReplayExportLifetime _lifetime = new();
         internal bool RetainEvidence, CreateWork;
         internal int HealthChecks;
         internal Action<ReplayExportRequest> ObserveExport;
@@ -20,7 +28,7 @@ internal static class ProductionExportChecks
         public ReplaySessionInfo ReplayInfo { get; } = new(directory, Path.Combine(directory, "segments.csv"), 1, 20, 60, "h264_nvenc", ".ts", false, true);
         public bool SupportsOwnedExport => true;
         public bool Stopped => true;
-        public bool OutputProducerStopped => lifetime.Stopped;
+        public bool OutputProducerStopped => _lifetime.Stopped;
         public string Diagnostics => "Synthetic owned-source lifecycle control; no capture or codec.";
         public string OutputDemandIdentity => "TEST-owned-source-lifecycle";
         public double SaveCutoffAt(long timestamp) => 1;
@@ -37,7 +45,7 @@ internal static class ProductionExportChecks
         public void Export(IReadOnlyList<string> arguments, string snapshot) => throw new IOException("Request route required.");
         public void Export(ReplayExportRequest request, string snapshot, Action<ReplayProducerProof> changed, Action check)
         {
-            using var activity = lifetime.Begin();
+            using var activity = _lifetime.Begin();
             try
             {
                 Need(request.NativeFiles != null, "Ordinary owned source did not receive request-scoped operations.");
@@ -59,11 +67,11 @@ internal static class ProductionExportChecks
                 request.FreezeManagedMux(new(Environment.ProcessId, parent.StartTime.ToUniversalTime(), true, true, "Completed", 1, 4096,
                     0, 0, ReplayStorage.Observe(request.Partial), null, null, null, 65536, 0, new(), new(), 0, 0));
             }
-            finally { lifetime.ObserveRequest(request); }
+            finally { _lifetime.ObserveRequest(request); }
         }
         public ReplayValidation ValidateOutput(ReplayExportRequest request, Action<ReplayProducerProof> changed, Action check)
         {
-            using var activity = lifetime.Begin();
+            using var activity = _lifetime.Begin();
             try
             {
                 var result = ReplayOutputIntegrity.Read(request, check, true);
@@ -71,7 +79,7 @@ internal static class ProductionExportChecks
                 return new(ReplayOutputIntegrity.Kind, 0, 0, result.CodedPictures, result.AudioPackets, request.Recipe,
                     request.Integrity.Fingerprint, request.ValidatedOutput.CheckedIdentity);
             }
-            finally { lifetime.ObserveRequest(request); }
+            finally { _lifetime.ObserveRequest(request); }
         }
     }
 
@@ -221,7 +229,10 @@ internal static class ProductionExportChecks
         finally { observer?.Dispose(); retained?.Dispose(); }
         passed("production-qualification-serialized-publication-work-cleanup-and-continuous-owner", new { mutations });
         string retainedSession = Path.Combine(root, "retained-buffer", "session"); Directory.CreateDirectory(retainedSession);
-        foreach (int n in new[] { 0, 20 }) File.WriteAllBytes(Path.Combine(retainedSession, $"chunk-{n:D9}.ts"), new byte[4096]);
+        foreach (int n in new[] { 0, 20 })
+        {
+            File.WriteAllBytes(Path.Combine(retainedSession, $"chunk-{n:D9}.ts"), new byte[4096]);
+        }
         File.WriteAllText(Path.Combine(retainedSession, "segments.csv"), "chunk-000000000.ts,0,1\nchunk-000000020.ts,20,21\n");
         using (var cache = new ReplayCache(cacheDirectory: Path.GetDirectoryName(retainedSession), cacheBudgetBytes: 1048576))
         {

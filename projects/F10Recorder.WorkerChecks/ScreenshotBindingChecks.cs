@@ -17,13 +17,35 @@ internal static class ScreenshotBindingChecks
         try { return new WindowCaptureTarget(new Settings { CaptureMode = "window", WindowExecutable = choice.Executable, WindowClass = choice.ClassName }, selection); }
         finally { WindowCaptureTarget.Release(selection); }
     }
-    static void Wait(string path, int seconds = 270) { var t = Stopwatch.StartNew(); while (!File.Exists(path) && t.Elapsed.TotalSeconds < seconds) Thread.Sleep(10); if (!File.Exists(path)) throw new Exception("Timed out: " + path); }
-    static T NoDispatch<T>(Func<T> action) { var task = Task.Run(action); while (!task.IsCompleted) Thread.Sleep(10); return task.GetAwaiter().GetResult(); }
+    static void Wait(string path, int seconds = 270)
+    {
+        var t = Stopwatch.StartNew();
+        while (!File.Exists(path) && t.Elapsed.TotalSeconds < seconds)
+        {
+            Thread.Sleep(10);
+        }
+        if (!File.Exists(path))
+        {
+            throw new Exception("Timed out: " + path);
+        }
+    }
+    static T NoDispatch<T>(Func<T> action)
+    {
+        var task = Task.Run(action);
+        while (!task.IsCompleted)
+        {
+            Thread.Sleep(10);
+        }
+        return task.GetAwaiter().GetResult();
+    }
     static object Snapshot(WindowTargetSnapshot s) => new { s.Handle, s.ProcessId, s.ProcessStartedUtcTicks, s.Generation, s.Available };
     static object Pixel(string path) { using var image = new Bitmap(path); var c = image.GetPixel(image.Width / 2, image.Height / 2); return new { c.R, c.G, c.B, image.Width, image.Height }; }
     internal static int Run(string data, string engine)
     {
-        if (Directory.Exists(data) && Directory.EnumerateFileSystemEntries(data).Any()) throw new IOException("Use a new empty evidence directory.");
+        if (Directory.Exists(data) && Directory.EnumerateFileSystemEntries(data).Any())
+        {
+            throw new IOException("Use a new empty evidence directory.");
+        }
         TrustedStorage.CreatePrivateDirectory(data); RecorderHost.Initialize(data); MediaDependency.RootDirectory = engine;
         string fixture = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath), "F10ScreenshotFixture-" + Guid.NewGuid().ToString("N") + ".exe");
         File.Copy(Environment.ProcessPath, fixture);
@@ -32,7 +54,11 @@ internal static class ScreenshotBindingChecks
         {
             var info = new ProcessStartInfo(fixture) { UseShellExecute = false, CreateNoWindow = true }; info.ArgumentList.Add("--screenshot-binding-fixture"); info.ArgumentList.Add(data); child = Process.Start(info); Wait(Path.Combine(data, "ready.json"));
             using var ready = JsonDocument.Parse(File.ReadAllText(Path.Combine(data, "ready.json"))); long hwnd = ready.RootElement.GetProperty("handle").GetInt64();
-            var choice = WindowCaptureTarget.Inspect(new IntPtr(hwnd)); if (choice == null) throw new Exception("Fixture inspection failed");
+            var choice = WindowCaptureTarget.Inspect(new IntPtr(hwnd));
+            if (choice == null)
+            {
+                throw new Exception("Fixture inspection failed");
+            }
             using var staleRow = new WindowPickerItem(choice);
             _ = staleRow.Selection;
             tracker = Bind(choice);
@@ -42,11 +68,17 @@ internal static class ScreenshotBindingChecks
             using (var second = Bind(choice))
             {
                 var secondSnapshot = second.ReadForScreenshot(); string secondMarker = Marker(second);
-                if (secondMarker == marker || GetProp(new IntPtr(hwnd), marker) != new IntPtr(1)) throw new Exception("Trackers share identity property");
+                if (secondMarker == marker || GetProp(new IntPtr(hwnd), marker) != new IntPtr(1))
+                {
+                    throw new Exception("Trackers share identity property");
+                }
                 second.Dispose(); report["independentTrackersAndDisposal"] = GetProp(new IntPtr(hwnd), secondMarker) == IntPtr.Zero && GetProp(new IntPtr(hwnd), marker) == new IntPtr(1);
             }
             Forms.Application.DoEvents();
-            if (!original.Available) throw new Exception("Fixture unavailable");
+            if (!original.Available)
+            {
+                throw new Exception("Fixture unavailable");
+            }
             string source = CaptureSession.WindowVideoSource(original, 1).Replace(":capture_cursor=1", ":capture_cursor=0");
             string control = NoDispatch(() => ScreenshotCapture.CaptureSource(source, Path.Combine(data, "control"), true, () => ScreenshotCapture.SameTarget(original, tracker.ReadForScreenshot()))); report["control"] = new { path = control, pixel = Pixel(control) };
             File.WriteAllText(Path.Combine(data, "cycle"), "cycle"); Wait(Path.Combine(data, "cycled.json")); using var cycled = JsonDocument.Parse(File.ReadAllText(Path.Combine(data, "cycled.json"))); report["reuse"] = cycled.RootElement.Clone();
@@ -56,14 +88,20 @@ internal static class ScreenshotBindingChecks
             try { _ = staleRow.Selection; throw new Exception("Stale picker row authorized a recycled handle."); }
             catch (IOException) { report["staleRowRejected"] = true; }
             var ordinaryBefore = NoDispatch(() => tracker.Read()); report["ordinaryBeforePump"] = Snapshot(ordinaryBefore);
-            if (ordinaryBefore.Available) throw new Exception("Recording followed a recycled window handle.");
+            if (ordinaryBefore.Available)
+            {
+                throw new Exception("Recording followed a recycled window handle.");
+            }
             var before = NoDispatch(() => tracker.ReadForScreenshot()); report["beforeDelayedEventPump"] = Snapshot(before);
             report["sameTargetBeforePump"] = ScreenshotCapture.SameTarget(original, before);
             try { string replacement = NoDispatch(() => ScreenshotCapture.CaptureSource(source, Path.Combine(data, "replacement"), true, () => ScreenshotCapture.SameTarget(original, tracker.ReadForScreenshot()))); report["replacement"] = new { path = replacement, pixel = Pixel(replacement) }; report["publishedReplacement"] = true; }
             catch (Exception ex) { report["publishedReplacement"] = false; report["captureError"] = ex.ToString(); }
             report["replacementPublishedPngs"] = Directory.GetFiles(Path.Combine(data, "replacement"), "*.png").Length;
             Forms.Application.DoEvents();
-            if (tracker.ReadForScreenshot().Available) throw new Exception("Replacement selected without consent.");
+            if (tracker.ReadForScreenshot().Available)
+            {
+                throw new Exception("Replacement selected without consent.");
+            }
             tracker.Dispose();
             tracker = Bind(WindowCaptureTarget.Inspect(new IntPtr(hwnd)) ?? throw new Exception("Replacement unavailable."));
             var current = tracker.ReadForScreenshot(); report["afterReselection"] = Snapshot(current);
@@ -74,10 +112,15 @@ internal static class ScreenshotBindingChecks
             if ((bool)report["publishedReplacement"] || (int)report["replacementPublishedPngs"] != 0
              || (bool)report["sameTargetBeforePump"] || (long)report["oldMarkerAfterActualReuse"] != 0
              || !(bool)report["independentTrackersAndDisposal"] || !(bool)report["finalMarkerCleaned"])
+            {
                 throw new Exception("Screenshot lifetime regression.");
+            }
             using (var white = new Bitmap(control)) using (var black = new Bitmap(later))
             {
-                if (white.GetPixel(white.Width / 2, white.Height / 2).R < 240 || black.GetPixel(black.Width / 2, black.Height / 2).R > 15) throw new Exception("Fixture pixel identities were not established.");
+                if (white.GetPixel(white.Width / 2, white.Height / 2).R < 240 || black.GetPixel(black.Width / 2, black.Height / 2).R > 15)
+                {
+                    throw new Exception("Fixture pixel identities were not established.");
+                }
             }
             report["scope"] = "Owned-window screenshots and recording identity only, before message dispatch. No performance, hostile-owner or desktop/audio claim.";
             report["result"] = "passed"; return 0;
@@ -108,7 +151,10 @@ internal static class ScreenshotBindingFixture
     internal static void Run(string data)
     {
         Directory.CreateDirectory(data); IntPtr current = New(true), original = current;
-        if (current == IntPtr.Zero) throw new Exception("CreateWindow failed");
+        if (current == IntPtr.Zero)
+        {
+            throw new Exception("CreateWindow failed");
+        }
         ShowWindow(current, 4); UpdateWindow(current);
         File.WriteAllText(Path.Combine(data, "ready.json"), JsonSerializer.Serialize(new { handle = current.ToInt64(), pid = Environment.ProcessId }));
         var clock = Stopwatch.StartNew(); bool cycled = false;
@@ -127,21 +173,43 @@ internal static class ScreenshotBindingFixture
                     DestroyWindow(current); current = IntPtr.Zero; var cycle = Stopwatch.StartNew(); int count = 0, slotMatches = 0; bool exact = false;
                     for (; count < 80000 && cycle.Elapsed.TotalSeconds < 240; count++)
                     {
-                        current = New(false); if (current == IntPtr.Zero) throw new Exception("Recreate failed");
-                        if ((current.ToInt64() & 65535) == (original.ToInt64() & 65535)) slotMatches++;
-                        else break;
+                        current = New(false);
+                        if (current == IntPtr.Zero)
+                        {
+                            throw new Exception("Recreate failed");
+                        }
+                        if ((current.ToInt64() & 65535) == (original.ToInt64() & 65535))
+                        {
+                            slotMatches++;
+                        }
+                        else
+                        {
+                            break;
+                        }
                         if (current == original) { exact = true; break; }
                         DestroyWindow(current); current = IntPtr.Zero;
                     }
-                    if (current == IntPtr.Zero) current = New(false);
+                    if (current == IntPtr.Zero)
+                    {
+                        current = New(false);
+                    }
                     SetWindowLongPtr(current, -16, new IntPtr(0x00CF0004)); SetWindowPos(current, IntPtr.Zero, 60, 60, 320, 240, 0x34); ShowWindow(current, 4); UpdateWindow(current); Pump(); cycled = true;
                     File.WriteAllText(Path.Combine(data, "cycled.json"), JsonSerializer.Serialize(new { exact, original = original.ToInt64(), replacement = current.ToInt64(), iterations = count + 1, slotMatches, milliseconds = cycle.Elapsed.TotalMilliseconds, pid = Environment.ProcessId }));
                 }
-                if (File.Exists(Path.Combine(data, "stop"))) break;
+                if (File.Exists(Path.Combine(data, "stop")))
+                {
+                    break;
+                }
                 Thread.Sleep(16);
             }
             return;
         }
-        finally { if (current != IntPtr.Zero) DestroyWindow(current); }
+        finally
+        {
+            if (current != IntPtr.Zero)
+            {
+                DestroyWindow(current);
+            }
+        }
     }
 }

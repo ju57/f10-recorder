@@ -33,10 +33,16 @@ internal static class ReplaySamplerPublicationChecks
             coordinator.BeginCapture(scope, cache, root, () => stopped = true);
             coordinator.StartSupervision(); sampler.BeginActive();
             while (Volatile.Read(ref sampler.Observations) < 4)
-            { sampler.Check(); if (timer.Elapsed.TotalSeconds > 5) throw new IOException("Sampler readiness deadline."); Thread.Sleep(20); }
+            { sampler.Check(); if (timer.Elapsed.TotalSeconds > 5)
+            {
+                throw new IOException("Sampler readiness deadline.");
+            }
+            Thread.Sleep(20); }
             ledgerRetained = sampler.RetainsMetadata(Path.Combine(authority, "replay-volume-reservations.json"));
             foreach (string guard in Directory.GetFiles(Path.Combine(authority, "profiles"), "*.json"))
+            {
                 guardRetained |= sampler.RetainsMetadata(guard);
+            }
             for (int n = 0; n < 40; n++)
             {
                 sampler.Check();
@@ -46,14 +52,22 @@ internal static class ReplaySamplerPublicationChecks
                 claims.Update(owner, [new(Path.Combine(root, "export-growth"), root, capacity.Volume, capacity.AllocationUnit,
                     4096 + n, ReplayVolumeClaimKind.UnmaterializedGrowth)], files, acceptedWork: true);
                 updates++;
-                if (stopped || coordinator.Stopped) throw new IOException("Production coordinator stopped during observer publication control.");
+                if (stopped || coordinator.Stopped)
+                {
+                    throw new IOException("Production coordinator stopped during observer publication control.");
+                }
                 Thread.Sleep(30);
             }
             claims.Release(owner, acceptedWork: true);
             coordinator.CompleteCapture(true);
             if (coordinator.CapturePending || coordinator.Stopped || latch.Read().Held)
+            {
                 throw new IOException("Atomic capture guard/claim closure failed while sampler was active.");
-            if (ledgerRetained || guardRetained) throw new IOException("Mutable atomic claim metadata retained a conflicting leaf handle.");
+            }
+            if (ledgerRetained || guardRetained)
+            {
+                throw new IOException("Mutable atomic claim metadata retained a conflicting leaf handle.");
+            }
             sampler.EndActive(); sampler.StopAndCheck();
         }
         catch (Exception error) { failure = error; }

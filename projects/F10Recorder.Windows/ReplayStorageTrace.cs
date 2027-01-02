@@ -15,8 +15,8 @@ internal sealed class ReplayStorageTrace
 internal sealed partial class ReplayCache
 {
     internal Action<ReplayStorageTrace> StorageObservedForChecks;
-    StorageTraceScope storageTrace;
-    long storageTraceOrdinal;
+    StorageTraceScope _storageTrace;
+    long _storageTraceOrdinal;
 
     // Call only inside the cache gate. Nesting correlates a full observation
     // and its estimate with the actual callback, rather than adding maxima.
@@ -25,52 +25,52 @@ internal sealed partial class ReplayCache
 
     sealed class StorageTraceScope : IDisposable
     {
-        readonly ReplayCache owner;
-        readonly StorageTraceScope parent;
-        readonly Action<ReplayStorageTrace> observer;
-        readonly ReplayStorageTrace trace;
-        string phase;
-        long phaseAt;
+        readonly ReplayCache _owner;
+        readonly StorageTraceScope _parent;
+        readonly Action<ReplayStorageTrace> _observer;
+        readonly ReplayStorageTrace _trace;
+        string _phase;
+        long _phaseAt;
         internal StorageTraceScope(ReplayCache owner, string scope, Action<ReplayStorageTrace> observer,
             long? startedQpc)
         {
-            this.owner = owner;
-            this.observer = observer;
-            parent = owner.storageTrace;
-            trace = new()
+            this._owner = owner;
+            this._observer = observer;
+            _parent = owner._storageTrace;
+            _trace = new()
             {
-                Ordinal = ++owner.storageTraceOrdinal,
-                ParentOrdinal = parent?.trace.Ordinal ?? 0,
+                Ordinal = ++owner._storageTraceOrdinal,
+                ParentOrdinal = _parent?._trace.Ordinal ?? 0,
                 Scope = scope,
                 StartedQpc = startedQpc ?? Stopwatch.GetTimestamp()
             };
-            owner.storageTrace = this;
+            owner._storageTrace = this;
         }
         internal void AddPhase(string name, long started, long completed)
-            => trace.Phases.Add(new(name, started, completed));
+            => _trace.Phases.Add(new(name, started, completed));
         internal void Phase(string next)
         {
             long now = Stopwatch.GetTimestamp();
-            if (phase != null)
+            if (_phase != null)
             {
-                AddPhase(phase, phaseAt, now);
+                AddPhase(_phase, _phaseAt, now);
             }
-            phase = next;
-            phaseAt = now;
+            _phase = next;
+            _phaseAt = now;
         }
-        internal void Failed(Exception error) => trace.Error = error.ToString();
+        internal void Failed(Exception error) => _trace.Error = error.ToString();
         public void Dispose()
         {
             Phase(null);
-            trace.CompletedQpc = Stopwatch.GetTimestamp();
-            owner.storageTrace = parent;
+            _trace.CompletedQpc = Stopwatch.GetTimestamp();
+            _owner._storageTrace = _parent;
             try
             {
-                observer(trace);
+                _observer(_trace);
             }
-            catch (Exception error) when (trace.Error != null)
+            catch (Exception error) when (_trace.Error != null)
             {
-                trace.ObserverError = error.ToString();
+                _trace.ObserverError = error.ToString();
             } // Never replace the actual storage failure.
         }
     }

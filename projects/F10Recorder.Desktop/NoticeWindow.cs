@@ -11,13 +11,13 @@ namespace F10Recorder;
 
 internal sealed class NoticeWindow : Window
 {
-    readonly TextBlock title = Ui.Label("", 14, null, FontWeight.SemiBold), detail = Ui.Label("", 12, Ui.Muted);
-    readonly TextBlock symbol = Ui.Label("", 24, Ui.Accent, FontWeight.SemiBold);
-    readonly Border frame;
-    readonly DispatcherTimer dismiss = new();
+    readonly TextBlock _title = Ui.Label("", 14, null, FontWeight.SemiBold), _detail = Ui.Label("", 12, Ui.Muted);
+    readonly TextBlock _symbol = Ui.Label("", 24, Ui.Accent, FontWeight.SemiBold);
+    readonly Border _frame;
+    readonly DispatcherTimer _dismiss = new();
     internal event Action PresentationChanged;
     internal event Action Dismissed;
-    int presentation;
+    int _presentation;
     readonly HashSet<Control> _interacting = [];
     TimeSpan _remaining;
     long _started;
@@ -31,8 +31,8 @@ internal sealed class NoticeWindow : Window
         get; private set;
     }
     internal bool RequiresDismissal => HasNotice && _remaining == TimeSpan.Zero;
-    public string Heading => title.Text;
-    internal string Detail => detail.Text;
+    public string Heading => _title.Text;
+    internal string Detail => _detail.Text;
     public NoticeWindow()
     {
         // Register before changing decorations. Avalonia recalculates both styles
@@ -63,38 +63,38 @@ internal sealed class NoticeWindow : Window
             ColumnSpacing = 14,
             Margin = new Thickness(16, 15, 20, 15)
         };
-        symbol.VerticalAlignment = VerticalAlignment.Center;
-        symbol.HorizontalAlignment = HorizontalAlignment.Center;
-        content.Children.Add(symbol);
+        _symbol.VerticalAlignment = VerticalAlignment.Center;
+        _symbol.HorizontalAlignment = HorizontalAlignment.Center;
+        content.Children.Add(_symbol);
         var text = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-        title.MaxLines = 2;
-        detail.MaxLines = 2;
-        title.TextTrimming = TextTrimming.CharacterEllipsis;
-        detail.TextTrimming = TextTrimming.CharacterEllipsis;
-        text.Children.Add(title);
-        text.Children.Add(detail);
+        _title.MaxLines = 2;
+        _detail.MaxLines = 2;
+        _title.TextTrimming = TextTrimming.CharacterEllipsis;
+        _detail.TextTrimming = TextTrimming.CharacterEllipsis;
+        text.Children.Add(_title);
+        text.Children.Add(_detail);
         Grid.SetColumn(text, 1);
         content.Children.Add(text);
-        frame = new Border
+        _frame = new Border
         {
             Background = Ui.Background,
             BorderBrush = Ui.Accent,
             BorderThickness = new Thickness(5, 0, 0, 0),
             Child = content
         };
-        Content = frame;
+        Content = _frame;
         if (!WindowStyles.InitializeNotice(TryGetPlatformHandle()?.Handle ?? 0))
         {
             Log.Write("Could not initialize the passive notification layer.");
         }
         CaptureVisibility.Exclude(this);
-        dismiss.Tick += (_, _) => Expire();
+        _dismiss.Tick += (_, _) => Expire();
     }
     internal void Prepare(string heading, string message, NotificationKind kind, int durationMilliseconds,
         SavedReplay saved = null)
     {
-        ++presentation;
-        dismiss.Stop();
+        ++_presentation;
+        _dismiss.Stop();
         _interacting.Clear();
         Publication = saved;
         _remaining = TimeSpan.FromMilliseconds(durationMilliseconds);
@@ -109,14 +109,14 @@ internal sealed class NoticeWindow : Window
 
     void SetContent(string heading, string message, NotificationKind kind)
     {
-        title.Text = heading;
-        detail.Text = message;
-        frame.BorderBrush = kind == NotificationKind.Warning ? Ui.Warning : Ui.Accent;
+        _title.Text = heading;
+        _detail.Text = message;
+        _frame.BorderBrush = kind == NotificationKind.Warning ? Ui.Warning : Ui.Accent;
         bool expanded = message.Length > 90 || heading.Length > 45;
         Height = expanded ? 144 : 112;
-        detail.MaxLines = expanded ? 4 : 2;
-        symbol.Text = kind == NotificationKind.Warning ? "!" : kind == NotificationKind.Success ? "✓" : "↻";
-        symbol.Foreground = frame.BorderBrush;
+        _detail.MaxLines = expanded ? 4 : 2;
+        _symbol.Text = kind == NotificationKind.Warning ? "!" : kind == NotificationKind.Success ? "✓" : "↻";
+        _symbol.Foreground = _frame.BorderBrush;
         AutomationProperties.SetName(this, heading + ". " + message);
         HasNotice = true;
         PresentationChanged?.Invoke();
@@ -180,11 +180,11 @@ internal sealed class NoticeWindow : Window
 
     void StartTimer()
     {
-        if (_remaining > TimeSpan.Zero && _interacting.Count == 0 && IsVisible && !dismiss.IsEnabled)
+        if (_remaining > TimeSpan.Zero && _interacting.Count == 0 && IsVisible && !_dismiss.IsEnabled)
         {
             _started = System.Diagnostics.Stopwatch.GetTimestamp();
-            dismiss.Interval = _remaining;
-            dismiss.Start();
+            _dismiss.Interval = _remaining;
+            _dismiss.Start();
         }
     }
 
@@ -208,18 +208,18 @@ internal sealed class NoticeWindow : Window
         // A pointer can arrive during the short fade.
         if (IsVisible)
         {
-            ++presentation;
+            ++_presentation;
             Opacity = 1;
         }
     }
 
     void PauseTimer()
     {
-        if (!dismiss.IsEnabled)
+        if (!_dismiss.IsEnabled)
         {
             return;
         }
-        dismiss.Stop();
+        _dismiss.Stop();
         _remaining -= System.Diagnostics.Stopwatch.GetElapsedTime(_started);
         if (_remaining <= TimeSpan.Zero)
         {
@@ -230,18 +230,18 @@ internal sealed class NoticeWindow : Window
 
     void Expire()
     {
-        dismiss.Stop();
+        _dismiss.Stop();
         if (_interacting.Count != 0)
         {
             return;
         }
         // A screenshot or interaction can interrupt the fade.
         _remaining = TimeSpan.FromMilliseconds(160);
-        int current = ++presentation;
+        int current = ++_presentation;
         Opacity = 0;
         DispatcherTimer.RunOnce(() =>
             {
-                if (presentation != current)
+                if (_presentation != current)
                 {
                     return;
                 }
@@ -259,7 +259,7 @@ internal sealed class NoticeWindow : Window
     // through screenshot preparation until it can be shown again.
     internal void Suspend()
     {
-        ++presentation;
+        ++_presentation;
         PauseTimer();
         Hide();
     }

@@ -8,7 +8,9 @@ internal static class CalibrationProducerAbsenceChecks
         void Check(bool expected, ReplayExportProcessReceipt receipt, string name)
         {
             if (ReplayCalibrationRun.ConfirmedProducerAbsent(receipt) != expected)
+            {
                 throw new IOException("Producer-absence classification failed: " + name);
+            }
             checks++;
         }
         var start = new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc);

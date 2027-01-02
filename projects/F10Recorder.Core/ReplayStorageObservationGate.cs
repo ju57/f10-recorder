@@ -25,7 +25,7 @@ internal sealed class ReplayStorageObservationGate
     readonly double _interval, _maximumGap;
     readonly ReplayStorageCheckTiming _timing;
     readonly Func<long> _completedEvidenceAt;
-    long observedAt, _lastReadAt, _lastWorkCompletedAt;
+    long _observedAt, _lastReadAt, _lastWorkCompletedAt;
     bool _isDirty = true;
     internal ReplayStorageObservationGate(Func<bool> observe, double intervalMilliseconds,
         double maximumGapMilliseconds,
@@ -47,7 +47,7 @@ internal sealed class ReplayStorageObservationGate
         _timing = timing ?? new();
         _completedEvidenceAt = completedEvidenceAt;
         _lastReadAt = _timestamp();
-        observedAt = completedEvidenceAt?.Invoke() ?? _lastReadAt;
+        _observedAt = completedEvidenceAt?.Invoke() ?? _lastReadAt;
         _lastWorkCompletedAt = _lastReadAt;
     }
     long ReadTimestamp()
@@ -62,11 +62,11 @@ internal sealed class ReplayStorageObservationGate
     }
     double Age(long now)
     {
-        if (now < observedAt)
+        if (now < _observedAt)
         {
             throw _error("Storage observation clock moved backwards; evidence is retained.");
         }
-        return (now - (double)observedAt) * 1000 / _frequency;
+        return (now - (double)_observedAt) * 1000 / _frequency;
     }
     void RequireFresh(long now)
     {
@@ -124,11 +124,11 @@ internal sealed class ReplayStorageObservationGate
             return;
         }
         long evidenceAt = _completedEvidenceAt?.Invoke() ?? now;
-        if (evidenceAt < observedAt || evidenceAt > now)
+        if (evidenceAt < _observedAt || evidenceAt > now)
         {
             throw _error("Storage observation evidence epoch is invalid.");
         }
-        if (evidenceAt != observedAt || _timing.Observations == 0)
+        if (evidenceAt != _observedAt || _timing.Observations == 0)
         {
             _timing.Observations++;
         }
@@ -136,7 +136,7 @@ internal sealed class ReplayStorageObservationGate
         {
             _timing.Coalesced++;
         }
-        observedAt = evidenceAt;
+        _observedAt = evidenceAt;
         RequireFresh(now);
         _lastWorkCompletedAt = now;
         _isDirty = false;

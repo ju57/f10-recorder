@@ -16,7 +16,7 @@ internal static partial class ReplayCalibrationRun
         Directory.CreateDirectory(root);
         string prior = Path.Combine(root, "prior"); Directory.CreateDirectory(prior);
         var continuation = original with { Root = Path.Combine(root, "future"), CompositeTrainingRoot = prior,
-            Order = Order.Skip(2).ToArray(), RetainedRoots = [prior], MetadataHandleRoots = [prior],
+            Order = s_order.Skip(2).ToArray(), RetainedRoots = [prior], MetadataHandleRoots = [prior],
             RetainedChildren = 21, RetainedElapsedSeconds = 1147, RetainedOfflineSeconds = 70,
             MaximumChildren = 58, ValidationChildren = 12 };
         var rows = new List<object>(); int failed = 0;
@@ -24,11 +24,14 @@ internal static partial class ReplayCalibrationRun
         {
             bool accepted = false; string error = null;
             try { ValidateCompositeResources(plan); accepted = true; } catch (IOException ex) { error = ex.Message; }
-            bool passed = accepted == expected; if (!passed) failed++;
+            bool passed = accepted == expected; if (!passed)
+            {
+                failed++;
+            }
             rows.Add(new { name, passed, expected, accepted, error });
         }
         Check("actual-1147-seconds-and-conservative-58-roles", continuation, true);
-        var fresh = original with { Root = Path.Combine(root, "fresh"), CompositeTrainingRoot = null, Order = Order,
+        var fresh = original with { Root = Path.Combine(root, "fresh"), CompositeTrainingRoot = null, Order = s_order,
             RetainedRoots = [prior], MetadataHandleRoots = [prior], RetainedChildren = 0, RetainedElapsedSeconds = 0,
             RetainedOfflineSeconds = 0, MaximumChildren = 61, ValidationChildren = 18 };
         Check("fresh30-with-explicit-copy-reserve", fresh, true);
@@ -48,7 +51,11 @@ internal static partial class ReplayCalibrationRun
         Check("wrong-spent-role-count-rejected", continuation with { RetainedChildren = 20 }, false);
         Check("fresh-original-61-role-route-preserved", original with { RetainedRoots = [prior], MetadataHandleRoots = [prior] }, true);
         void Evidence(string name, bool passed)
-        { if (!passed) failed++; rows.Add(new { name, passed }); }
+        { if (!passed)
+        {
+            failed++;
+        }
+        rows.Add(new { name, passed }); }
         Evidence("actual-bound-controller-ceiling-matches", CompositeElapsedMatches(1147, 1146.5852218));
         Evidence("old1106-undercharge-does-not-match", !CompositeElapsedMatches(1106, 1146.5852218));
         Evidence("fractional-undercharge-does-not-match", !CompositeElapsedMatches(1146.5852218, 1146.5852218));

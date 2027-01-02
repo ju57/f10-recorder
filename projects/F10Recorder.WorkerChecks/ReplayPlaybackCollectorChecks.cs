@@ -55,7 +55,9 @@ internal static partial class ReplayCalibrationRun
             // Same static T01 seed and complement geometry as CalibrationPattern.
             string graph = "color=black:s=1920x1080:r=60:d=1";
             for (int bit = 0; bit < 24; bit++)
+            {
                 graph += $",drawbox=x={16 + bit * 24}:y={(((13579 * 256) >> bit & 1) != 0 ? 8 : 32)}:w=24:h=24:color=white:t=fill";
+            }
             string[] names = separate ? ["ordered", "swapped", "duplicate", "missing", "third", "silent-mic", "mono", "gap",
                 "partial", "delayed", "corrupt", "acoustic", "mic-leak", "system-leak", "unrelated", "weak", "trace"]
                 : ["tone", "video", "silence"];
@@ -173,15 +175,36 @@ internal static partial class ReplayCalibrationRun
         string Source(string graph) => name == "partial" ? graph + ".01" : graph;
         var args = new List<string> { "-f","lavfi","-i",Source(stereo),"-f","lavfi","-i",Source(second),
             "-map","0:v","-map",name == "swapped" ? "2:a" : "1:a" };
-        if (name != "missing") args.AddRange(["-map", name is "swapped" or "duplicate" ? "1:a" : "2:a"]);
-        if (name == "third") args.AddRange(["-map","1:a"]);
+        if (name != "missing")
+        {
+            args.AddRange(["-map", name is "swapped" or "duplicate" ? "1:a" : "2:a"]);
+        }
+        if (name == "third")
+        {
+            args.AddRange(["-map","1:a"]);
+        }
         // Shift after input normalization, which resets each lavfi input
         // independently. A 10 ms edit starts inside an AAC frame.
-        if (name == "partial") args.AddRange(["-af","asetpts=PTS-480"]);
-        if (name == "delayed") args.AddRange(["-filter:a:1","asetpts=PTS+4800"]);
-        if (name == "mono") args.AddRange(["-ac:a:1","1"]);
-        if (name == "gap") args.AddRange(["-bsf:a:1","noise=drop='eq(n,25)'"]);
-        if (name == "corrupt") args.AddRange(["-bsf:a:1","noise=amount='if(eq(n,25),1,0)'"]);
+        if (name == "partial")
+        {
+            args.AddRange(["-af","asetpts=PTS-480"]);
+        }
+        if (name == "delayed")
+        {
+            args.AddRange(["-filter:a:1","asetpts=PTS+4800"]);
+        }
+        if (name == "mono")
+        {
+            args.AddRange(["-ac:a:1","1"]);
+        }
+        if (name == "gap")
+        {
+            args.AddRange(["-bsf:a:1","noise=drop='eq(n,25)'"]);
+        }
+        if (name == "corrupt")
+        {
+            args.AddRange(["-bsf:a:1","noise=amount='if(eq(n,25),1,0)'"]);
+        }
         args.AddRange(["-c:a","aac","-b:a","192k"]);
         return args.ToArray();
     }

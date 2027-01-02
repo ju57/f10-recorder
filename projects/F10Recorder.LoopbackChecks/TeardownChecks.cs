@@ -5,8 +5,8 @@ namespace F10Recorder;
 
 public sealed partial class LoopbackAudio
 {
-    static Action<object>? onRelease;
-    static void ReleaseReference(object instance) => onRelease?.Invoke(instance);
+    static Action<object>? s_onRelease;
+    static void ReleaseReference(object instance) => s_onRelease?.Invoke(instance);
 
     static void CheckTeardown()
     {
@@ -15,7 +15,9 @@ public sealed partial class LoopbackAudio
         foreach (var fault in new[] { "normal", "lost", "negative", "throw", "release" })
         {
             if (fault == "throw")
-                stopReported = 0; // Exercise the exception independently of HRESULT suppression.
+            {
+                s_stopReported = 0; // Exercise the exception independently of HRESULT suppression.
+            }
             CheckEndpointCleanup(fault, true);
             CheckEndpointCleanup(fault, false);
         }
@@ -51,7 +53,9 @@ public sealed partial class LoopbackAudio
         protected override void Dispose(bool disposing)
         {
             if (++Attempts == 1 && fail)
+            {
                 throw Error;
+            }
             base.Dispose(disposing);
             Resume.Set();
         }
@@ -59,9 +63,9 @@ public sealed partial class LoopbackAudio
 
     static LoopbackAudio OpenVirtualPlayback()
     {
-        endpoint = new Endpoint(Scenario.Loss, Invalidated);
-        endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
-        return endpoint.Owner = new LoopbackAudio(Selected);
+        s_endpoint = new Endpoint(Scenario.Loss, Invalidated);
+        s_endpoint.SaveClock = new ReplaySaveClock(s_endpoint.Clock);
+        return s_endpoint.Owner = new LoopbackAudio(Selected);
     }
 
     static void CheckClose(bool fail)
@@ -70,7 +74,7 @@ public sealed partial class LoopbackAudio
         var output = new BlockedOutput(fail);
         try
         {
-            audio.Start(output, endpoint.Clock);
+            audio.Start(output, s_endpoint.Clock);
             Require(output.Writing.Wait(3000), "No blocked writer.");
             Require(Task.Run(audio.Dispose).Wait(3000), "Unbounded audio disposal.");
             audio.Dispose();
@@ -80,14 +84,16 @@ public sealed partial class LoopbackAudio
         finally
         {
             output.Resume.Set();
-            Require(audio.worker.Join(3000) && audio.ProducerAbsent, "Writer did not exit.");
+            Require(audio._worker.Join(3000) && audio.ProducerAbsent, "Writer did not exit.");
             Require(output.CanWrite == fail, "Writer exit changed stream ownership.");
             if (output.CanWrite)
+            {
                 output.Dispose(); // CaptureSession retains its pipe.
+            }
             output.Resume.Dispose();
             output.Writing.Dispose();
         }
-        Require(output.Attempts == (fail ? 2 : 1) && !output.CanWrite && audio.Failure == null && endpoint.Stops == 1, "Shutdown failed.");
+        Require(output.Attempts == (fail ? 2 : 1) && !output.CanWrite && audio.Failure == null && s_endpoint.Stops == 1, "Shutdown failed.");
     }
 
     static void CheckEndpointCleanup(string fault, bool transport)
@@ -96,14 +102,18 @@ public sealed partial class LoopbackAudio
         using var output = new ObservedOutput();
         var original = new IOException("transport");
         if (transport)
+        {
             output.OnPayload = () => throw original;
+        }
         var attempts = new List<int>();
         int released = 0;
-        endpoint.OnStop = () =>
+        s_endpoint.OnStop = () =>
         {
             attempts.Add(0);
-            if (endpoint.Stops > 1)
+            if (s_endpoint.Stops > 1)
+            {
                 return 0;
+            }
             return fault switch
             {
                 "lost" => Invalidated,
@@ -112,31 +122,39 @@ public sealed partial class LoopbackAudio
                 _ => 0
             };
         };
-        onRelease = instance =>
+        s_onRelease = instance =>
         {
-            if (instance != endpoint || attempts.Count == 0)
+            if (instance != s_endpoint || attempts.Count == 0)
+            {
                 return;
-            if (endpoint.Lookups.Count is 3 or 4)
+            }
+            if (s_endpoint.Lookups.Count is 3 or 4)
+            {
                 return; // Missing and incompatible opens.
+            }
             attempts[^1]++;
             if (fault == "release" && attempts.Count == 1 && attempts[0] == 1)
+            {
                 throw new ArgumentException("release");
+            }
             released++;
         };
         try
         {
-            audio.Start(output, endpoint.Clock);
-            Require(audio.worker.Join(5000), "Cleanup stalled.");
+            audio.Start(output, s_endpoint.Clock);
+            Require(audio._worker.Join(5000), "Cleanup stalled.");
         }
         finally
         {
-            onRelease = null;
+            s_onRelease = null;
         }
         Require(audio.Failure == (transport ? original : null), $"Changed capture outcome ({fault}).");
-        Require(endpoint.Stops == (transport ? 1 : 2) && endpoint.Stops == endpoint.Starts.Count &&
+        Require(s_endpoint.Stops == (transport ? 1 : 2) && s_endpoint.Stops == s_endpoint.Starts.Count &&
             attempts.All(count => count == 4) && attempts.Sum() - released == (fault == "release" ? 1 : 0),
             $"Missing cleanup ({fault}).");
         if (!transport)
+        {
             CheckTransport(output.ToArray(), 4000);
+        }
     }
 }

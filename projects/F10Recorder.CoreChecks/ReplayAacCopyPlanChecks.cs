@@ -2,12 +2,19 @@ using F10Recorder;
 
 internal static class ReplayAacCopyPlanChecks
 {
-    static void Require(bool value, string why) { if (!value) throw new Exception(why); }
+    static void Require(bool value, string why)
+    {
+        if (!value)
+        {
+            throw new Exception(why);
+        }
+    }
     static void Reject<T>(Action action, string why) where T : Exception
     { try { action(); } catch (T) { return; } throw new Exception(why); }
     internal static void Run()
     {
         foreach (int seconds in new[] { 1, 60, 300, 1800 })
+        {
         foreach (int phase in new[] { 0, 1, 255, 512, 1023 })
         {
             var input = Input(seconds, phase); var interval = new ReplayInterval(0, seconds, seconds); var video = Plan();
@@ -18,6 +25,7 @@ internal static class ReplayAacCopyPlanChecks
                 && copy.Expected[^1].Duration is >= 1 and <= 1024, "AAC copy changed genuine preroll or physical sample coverage.");
             Require(copy.Frames.Zip(copy.Expected).All(p => p.First.PayloadSha256 == p.Second.PayloadSha256)
                 && copy.Filters.Contains("time_base=1/48000:prescale=1") && copy.Filters.Contains("amount=0"), "AAC copy lost source-byte proof or canonical sample clock.");
+        }
         }
         var good = Input(1, 0); var selected = new ReplayInterval(0, 1, 1);
         double minimumStart = 203d / 60;

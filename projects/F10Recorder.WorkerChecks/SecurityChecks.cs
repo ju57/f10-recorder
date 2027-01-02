@@ -8,18 +8,35 @@ namespace F10Recorder;
 
 internal static class SecurityChecks
 {
-    static void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
+    static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new Exception(message);
+        }
+    }
     static Process Start(params string[] args)
     {
         var info = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
-        info.ArgumentList.Add("--security-child"); foreach (string arg in args) info.ArgumentList.Add(arg);
-        foreach (string arg in new[] { "--engine-root", MediaDependency.RootDirectory, "--ownership-root", ProfileOwnership.RootDirectory }) info.ArgumentList.Add(arg);
+        info.ArgumentList.Add("--security-child");
+        foreach (string arg in args)
+        {
+            info.ArgumentList.Add(arg);
+        }
+        foreach (string arg in new[] { "--engine-root", MediaDependency.RootDirectory, "--ownership-root", ProfileOwnership.RootDirectory })
+        {
+            info.ArgumentList.Add(arg);
+        }
         return Process.Start(info) ?? throw new IOException("Security test child did not start.");
     }
     static void Stop(Process child) { if (!child.HasExited) { child.Kill(); child.WaitForExit(5000); } }
     static void Until(Func<bool> condition)
     {
-        var deadline = Stopwatch.StartNew(); while (!condition() && deadline.ElapsedMilliseconds < 10000) Thread.Sleep(25);
+        var deadline = Stopwatch.StartNew();
+        while (!condition() && deadline.ElapsedMilliseconds < 10000)
+        {
+            Thread.Sleep(25);
+        }
         Require(condition(), "Security fixture timed out.");
     }
     internal static int Child(string[] args)
@@ -96,7 +113,10 @@ internal static class SecurityChecks
         bool replaced = false;
         RecorderRuntime.CaptureArgumentProbe = arguments => arguments.Select(argument =>
         {
-            if (!argument.StartsWith("ddagrab=", StringComparison.Ordinal)) return argument;
+            if (!argument.StartsWith("ddagrab=", StringComparison.Ordinal))
+            {
+                return argument;
+            }
             replaced = true; int comma = argument.IndexOf(',');
             return "testsrc2=size=640x360:rate=30" + (comma < 0 ? "" : argument.Substring(comma));
         }).ToList();
@@ -124,7 +144,10 @@ internal static class SecurityChecks
                 while (!decode.WaitForExit(200))
                 {
                     disk.PollOutput();
-                    if (decoding.ElapsedMilliseconds >= 15000) throw new TimeoutException("Live audio fixture decode timed out.");
+                    if (decoding.ElapsedMilliseconds >= 15000)
+                    {
+                        throw new TimeoutException("Live audio fixture decode timed out.");
+                    }
                 }
             }
             finally
@@ -246,12 +269,24 @@ internal static class SecurityChecks
         bool IsReady(string path) { try { return Read(path).Paused; } catch (IOException) { return false; } catch (OperationCanceledException) { return false; } }
         try
         {
-            Until(() => { if (workerA.HasExited) throw new IOException("First paused worker exited: " + workerA.StandardError.ReadToEnd()); return IsReady(first); });
+            Until(() =>
+            {
+                if (workerA.HasExited)
+                {
+                    throw new IOException("First paused worker exited: " + workerA.StandardError.ReadToEnd());
+                }
+            return IsReady(first); });
             var oldRequest = WorkerProtocol.CallAsync(first, new WorkerRequest { Version = 2 }).GetAwaiter().GetResult();
             Require(oldRequest.Error != null && Read(first).Paused, "An older client request changed the paused worker.");
             Directory.Delete(alias); CreateJunction(alias, second);
             workerB = Start("worker", ProfileOwnership.RootDirectory, alias);
-            Until(() => { if (workerB.HasExited) throw new IOException("Second paused worker exited: " + workerB.StandardError.ReadToEnd()); return IsReady(second); });
+            Until(() =>
+            {
+                if (workerB.HasExited)
+                {
+                    throw new IOException("Second paused worker exited: " + workerB.StandardError.ReadToEnd());
+                }
+            return IsReady(second); });
             Require(Read(first).WorkerProcessId == workerA.Id && Read(second).WorkerProcessId == workerB.Id, "Retargeting changed an active worker's bound profile.");
             string sentinel = Path.Combine(second, "buffer", "session-preserve", "chunk-sentinel.ts"); Directory.CreateDirectory(Path.GetDirectoryName(sentinel)); File.WriteAllText(sentinel, "keep");
             var config = Read(first).Config; config.BitrateMbps = 11;
@@ -271,7 +306,10 @@ internal static class SecurityChecks
     {
         string command = "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:F10_SECURITY_LINK -Target $env:F10_SECURITY_TARGET | Out-Null";
         var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
-        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(command)) }) info.ArgumentList.Add(argument);
+        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(command)) })
+        {
+            info.ArgumentList.Add(argument);
+        }
         info.Environment["F10_SECURITY_LINK"] = alias; info.Environment["F10_SECURITY_TARGET"] = target;
         using var child = Process.Start(info) ?? throw new IOException("Junction fixture did not start.");
         var error = child.StandardError.ReadToEndAsync();

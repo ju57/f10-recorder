@@ -7,22 +7,28 @@ public sealed partial class LoopbackAudio
     // Observe completed payloads, not just timestamps in a stream flushed after recovery.
     sealed class ObservedOutput : MemoryStream
     {
-        int delivered, writing;
-        internal int DeliveredMs => Volatile.Read(ref delivered);
+        int _delivered, _writing;
+        internal int DeliveredMs => Volatile.Read(ref _delivered);
         internal Action OnPayload;
 
         public override void Write(byte[] data, int offset, int count)
         {
-            Require(Interlocked.Exchange(ref writing, 1) == 0, "Concurrent transport writers.");
+            Require(Interlocked.Exchange(ref _writing, 1) == 0, "Concurrent transport writers.");
             try
             {
                 // In these fixtures the smallest PCM payload is 5 ms, larger than any header.
                 bool pcm = count >= 5 * 48 * 8;
-                if (pcm) OnPayload?.Invoke();
+                if (pcm)
+                {
+                    OnPayload?.Invoke();
+                }
                 base.Write(data, offset, count);
-                if (pcm) Interlocked.Add(ref delivered, count / (48 * 8));
+                if (pcm)
+                {
+                    Interlocked.Add(ref _delivered, count / (48 * 8));
+                }
             }
-            finally { Volatile.Write(ref writing, 0); }
+            finally { Volatile.Write(ref _writing, 0); }
         }
     }
 
@@ -31,10 +37,10 @@ public sealed partial class LoopbackAudio
         var results = new List<object>();
         foreach (string test in new[] { "initialize", "start", "late", "write-failure", "stop", "stop-join" })
         {
-            endpoint = new Endpoint(Scenario.Loss, Invalidated);
-            endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
+            s_endpoint = new Endpoint(Scenario.Loss, Invalidated);
+            s_endpoint.SaveClock = new ReplaySaveClock(s_endpoint.Clock);
             using var audio = new LoopbackAudio(Selected);
-            endpoint.Owner = audio;
+            s_endpoint.Owner = audio;
             using var output = new ObservedOutput();
             using var blocked = new ManualResetEventSlim();
             using var release = new ManualResetEventSlim();
@@ -47,7 +53,10 @@ public sealed partial class LoopbackAudio
                 // native call is still waiting, with 100 ms held back throughout.
                 for (int step = 0; step <= 250; step += 10)
                 {
-                    if (step > 0) e.Elapse(10);
+                    if (step > 0)
+                    {
+                        e.Elapse(10);
+                    }
                     if (test == "start" && step == 250)
                     {
                         // Force a full writer iteration after the cap. A loop that
@@ -66,35 +75,47 @@ public sealed partial class LoopbackAudio
             switch (test)
             {
                 case "initialize":
-                    endpoint.ReturnAt = 4250;
-                    endpoint.Opening = Delay;
+                    s_endpoint.ReturnAt = 4250;
+                    s_endpoint.Opening = Delay;
                     break;
                 case "start":
-                    endpoint.Starting = Delay;
+                    s_endpoint.Starting = Delay;
                     break;
                 case "late":
-                    endpoint.Late = true;
+                    s_endpoint.Late = true;
                     break;
                 case "write-failure":
                 case "stop":
                 case "stop-join":
-                    endpoint.Opening = e =>
+                    s_endpoint.Opening = e =>
                     {
                         output.OnPayload = () =>
                         {
                             blocked.Set();
-                            if (test == "write-failure") throw new IOException("injected transport failure");
+                            if (test == "write-failure")
+                            {
+                                throw new IOException("injected transport failure");
+                            }
                             Require(release.Wait(5000), "Blocked write not released.");
                         };
                         e.Elapse(20);
                         Require(blocked.Wait(1000), "Writer did not run during open.");
-                        if (test == "write-failure") throw new System.Runtime.InteropServices.COMException("loss", Invalidated);
-                        if (test == "stop") Require(release.Wait(2000), "Open not released.");
+                        if (test == "write-failure")
+                        {
+                            throw new System.Runtime.InteropServices.COMException("loss", Invalidated);
+                        }
+                        if (test == "stop")
+                        {
+                            Require(release.Wait(2000), "Open not released.");
+                        }
                     };
-                    if (test == "stop-join") endpoint.Starting = _ => started.Set();
+                    if (test == "stop-join")
+                    {
+                        s_endpoint.Starting = _ => started.Set();
+                    }
                     break;
             }
-            audio.Start(output, endpoint.Clock);
+            audio.Start(output, s_endpoint.Clock);
             if (test == "stop")
             {
                 Require(blocked.Wait(2000) && !audio.ProducerAbsent, "Blocked producer missed.");
@@ -108,7 +129,7 @@ public sealed partial class LoopbackAudio
                 try
                 {
                     Require(started.Wait(2000) && SpinWait.SpinUntil(() =>
-                        (audio.worker.ThreadState & ThreadState.WaitSleepJoin) != 0, 1000), "Missing writer join.");
+                        (audio._worker.ThreadState & ThreadState.WaitSleepJoin) != 0, 1000), "Missing writer join.");
                     // This stream deliberately ignores Close until release. Dispose must
                     // remain bounded without declaring the blocked producer gone.
                     Require(Task.Run(audio.Dispose).Wait(2500) && !output.CanWrite && !audio.ProducerAbsent,
@@ -116,8 +137,8 @@ public sealed partial class LoopbackAudio
                 }
                 finally { release.Set(); }
             }
-            Require(audio.worker.Join(4000) && audio.ProducerAbsent, "Loopback did not join.");
-            Require(endpoint.Stops == endpoint.Starts.Count && endpoint.Lookups.SequenceEqual(new[] { 0, 0, 2000, 3000, 4000 }),
+            Require(audio._worker.Join(4000) && audio.ProducerAbsent, "Loopback did not join.");
+            Require(s_endpoint.Stops == s_endpoint.Starts.Count && s_endpoint.Lookups.SequenceEqual(new[] { 0, 0, 2000, 3000, 4000 }),
                 "Unexpected retry or leaked client.");
             switch (test)
             {
@@ -129,18 +150,18 @@ public sealed partial class LoopbackAudio
                     Require(audio.Failure?.Message == "injected transport failure", "Device loss masked writer failure.");
                     break;
                 case "stop":
-                    Require(audio.Failure == null && audio.Unavailable && endpoint.Starts.Count == 1, "Started after stop.");
+                    Require(audio.Failure == null && audio.Unavailable && s_endpoint.Starts.Count == 1, "Started after stop.");
                     break;
                 case "stop-join":
-                    Require(audio.Failure == null && audio.Unavailable && endpoint.Starts.Count == 2, "Unclean handoff.");
+                    Require(audio.Failure == null && audio.Unavailable && s_endpoint.Starts.Count == 2, "Unclean handoff.");
                     break;
                 default:
                     Require(audio.Failure == null, audio.Failure?.ToString());
-                    Require(endpoint.Starts.Count == 2 && !audio.Unavailable, "Missing recovered client.");
-                    CheckTransport(output.ToArray(), endpoint.ReturnAt, test == "start");
+                    Require(s_endpoint.Starts.Count == 2 && !audio.Unavailable, "Missing recovered client.");
+                    CheckTransport(output.ToArray(), s_endpoint.ReturnAt, test == "start");
                     break;
             }
-            results.Add(new { test, progress, endpoint.Starts, endpoint.Stops, error = audio.Failure?.Message });
+            results.Add(new { test, progress, s_endpoint.Starts, s_endpoint.Stops, error = audio.Failure?.Message });
             Console.WriteLine(progress == 0 ? $"Passed {test}." : $"Passed {test}, delivered through {progress} ms during simulated delay.");
         }
         File.WriteAllText(Path.Combine(root, "reopen.json"), JsonSerializer.Serialize(results));

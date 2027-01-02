@@ -21,12 +21,12 @@ internal static partial class ReplayCalibrationRun
     // listed by the manifest. Look up only the selected acquisition and plans.
     sealed class RetainedFiles : IDisposable
     {
-        readonly Dictionary<string, FileStream> leases = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, RetainedEntry> entries;
+        readonly Dictionary<string, FileStream> _leases = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, RetainedEntry> _entries;
         internal long Bytes { get; private set; }
         internal int Directories { get; private set; }
-        internal int Count => leases.Count;
-        internal bool HasHelper(string hash) => entries.Values.Any(e =>
+        internal int Count => _leases.Count;
+        internal bool HasHelper(string hash) => _entries.Values.Any(e =>
             Path.GetFileName(e.path) == "F10Recorder.WorkerChecks.dll" && e.sha == hash);
 
         internal RetainedFiles(string path, string digest)
@@ -36,15 +36,18 @@ internal static partial class ReplayCalibrationRun
             Require(Convert.ToHexString(SHA256.HashData(bytes)) == digest, "Reviewed trial manifest changed.");
             var manifest = ReplayCalibrationCatalog.ReadEvidence<RetainedManifest>(bytes);
             Require(manifest.exit == 0, "A failed trial cannot supply training data.");
-            entries = manifest.files.ToDictionary(e => e.path, StringComparer.OrdinalIgnoreCase);
+            _entries = manifest.files.ToDictionary(e => e.path, StringComparer.OrdinalIgnoreCase);
         }
 
         internal void Pin(string path)
         {
-            if (!entries.TryGetValue(path, out var item)) throw new IOException("Unlisted evidence: " + path);
+            if (!_entries.TryGetValue(path, out var item))
+            {
+                throw new IOException("Unlisted evidence: " + path);
+            }
             Require(!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint), "Unexpected evidence link.");
             var stream = File.OpenRead(path);
-            leases.Add(path, stream);
+            _leases.Add(path, stream);
             Bytes = checked(Bytes + stream.Length);
             Require(Count <= 49152 && Bytes <= 6_000_000_000 && stream.Length == item.bytes
                 && Convert.ToHexString(SHA256.HashData(stream)) == item.sha, "Retained bytes changed: " + path);
@@ -56,20 +59,26 @@ internal static partial class ReplayCalibrationRun
             {
                 Require(depth <= 12 && ++Directories <= 4096 && !File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint),
                     "Unexpected evidence directory.");
-                foreach (var file in Directory.EnumerateFiles(directory)) Pin(file);
-                foreach (var child in Directory.EnumerateDirectories(directory)) Walk(child, depth + 1);
+                foreach (var file in Directory.EnumerateFiles(directory))
+                {
+                    Pin(file);
+                }
+                foreach (var child in Directory.EnumerateDirectories(directory))
+                {
+                    Walk(child, depth + 1);
+                }
             }
             Walk(root, 0);
-            Require(entries.Keys.Where(p => p.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                .All(leases.ContainsKey), "Incomplete retained acquisition.");
+            Require(_entries.Keys.Where(p => p.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                .All(_leases.ContainsKey), "Incomplete retained acquisition.");
         }
 
-        internal string Digest(string path) => leases.ContainsKey(path) ? entries[path].sha :
+        internal string Digest(string path) => _leases.ContainsKey(path) ? _entries[path].sha :
             throw new IOException("Evidence outside reviewed acquisition: " + path);
 
         internal void CheckObject(string path, ReplayFileExtent expected)
         {
-            var actual = ReplayStorage.ObserveInventory(leases[path].SafeFileHandle, expected);
+            var actual = ReplayStorage.ObserveInventory(_leases[path].SafeFileHandle, expected);
             Require(actual.Volume == expected.Volume && actual.Identity == expected.Identity
                 && actual.Length == expected.Length && actual.AllocationUnit == expected.AllocationUnit,
                 "Retained native object changed.");
@@ -77,7 +86,10 @@ internal static partial class ReplayCalibrationRun
 
         public void Dispose()
         {
-            foreach (var lease in leases.Values) lease.Dispose();
+            foreach (var lease in _leases.Values)
+            {
+                lease.Dispose();
+            }
         }
     }
 
@@ -157,7 +169,7 @@ internal static partial class ReplayCalibrationRun
             && !File.Exists(Path.Combine(root, "failure.json")), "T01 was not completed under the retained contract.");
         var args = RetainedJson(Path.Combine(cell, "capture-arguments.json")).Deserialize<string[]>();
         CheckT01Arguments(current, ReplayCalibrationStartup.NormalizeCaptureArguments(args, cell));
-        CheckT01Settings(RetainedJson(Path.Combine(cell, "settings.json")).Deserialize<Settings>(Json), cell);
+        CheckT01Settings(RetainedJson(Path.Combine(cell, "settings.json")).Deserialize<Settings>(s_json), cell);
         Require(RetainedJson(Path.Combine(cell, "fixture-ready.json")).GetProperty("recipe").GetString() == current.Fixture,
             "Unexpected T01 fixture recipe.");
 
@@ -165,7 +177,10 @@ internal static partial class ReplayCalibrationRun
         var fallback = RetainedOutput(files, cell, Path.Combine(cell, "legacy"), current);
         var inputs = File.ReadLines(Path.Combine(cell, "selection.jsonl")).Take(ReplayReferenceModel.InputCountLimit(1) + 1).Select(row =>
             JsonSerializer.Deserialize<ReplayOutputInput>(row)).ToArray();
-        foreach (var input in inputs) files.CheckObject(input.Path, input.Extent);
+        foreach (var input in inputs)
+        {
+            files.CheckObject(input.Path, input.Extent);
+        }
         var first = primary.Sample;
         var growth = RetainedJson(Path.Combine(cell, "capture-growth.json"));
         Require(first.CapturePollGrowthBytes == growth.GetProperty("PollGrowth").GetInt64()
@@ -233,7 +248,7 @@ internal static partial class ReplayCalibrationRun
         sequence.Begin("T02", past.Charge, capacity.AvailableBytes, system.AvailableBytes, past.Children + 1,
             files.Count, files.Directories, past.Elapsed, past.Offline);
         Write(Path.Combine(scratch, "review.json"), new {
-            result = "eligible-first-training-pair", launchAuthorized = false, next = "T02", remaining = Order.Skip(1),
+            result = "eligible-first-training-pair", launchAuthorized = false, next = "T02", remaining = s_order.Skip(1),
             manifestHash, scheduleHash = past.ScheduleHash, contractHash = past.ContractHash, originalHelper = past.ParentHelper,
             reviewHelper = current.Helper, current.Exporter, current.Host, current.Volume, current.Key,
             pairHash = past.PairHash, first.SelectionHash, first.InputBytes, first.SegmentCount,

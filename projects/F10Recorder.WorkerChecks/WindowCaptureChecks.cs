@@ -13,14 +13,20 @@ internal static class WindowCaptureChecks
     {
         Forms.Application.EnableVisualStyles();
         using var original = new SourceWindow { Text = "F10 selected-window acceptance", Width = 1024, Height = 700, StartPosition = Forms.FormStartPosition.Manual, Left = 500, Top = 100 };
-        if (borderless) original.FormBorderStyle = Forms.FormBorderStyle.None;
+        if (borderless)
+        {
+            original.FormBorderStyle = Forms.FormBorderStyle.None;
+        }
         using var context = new Forms.ApplicationContext(original);
         SourceWindow form = original, duplicate = null;
         string command = Path.Combine(data, "fixture-command.txt");
         using var timer = new Forms.Timer { Interval = 50 };
         timer.Tick += (_, _) =>
         {
-            if (!File.Exists(command)) return;
+            if (!File.Exists(command))
+            {
+                return;
+            }
             string action;
             try { action = File.ReadAllText(command); File.Delete(command); } catch (IOException) { return; }
             switch (action)
@@ -62,18 +68,31 @@ internal static class WindowCaptureChecks
     }
     sealed class SourceWindow : Forms.Form
     {
-        readonly Stopwatch clock = Stopwatch.StartNew();
-        readonly Forms.Timer timer = new() { Interval = 16 };
-        internal SourceWindow() { DoubleBuffered = true; BackColor = System.Drawing.Color.FromArgb(32, 72, 52); timer.Tick += (_, _) => Invalidate(); timer.Start(); }
+        readonly Stopwatch _clock = Stopwatch.StartNew();
+        readonly Forms.Timer _timer = new() { Interval = 16 };
+        internal SourceWindow()
+        {
+            DoubleBuffered = true;
+            BackColor = System.Drawing.Color.FromArgb(32, 72, 52);
+            _timer.Tick += (_, _) => Invalidate();
+            _timer.Start();
+        }
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
-            int x = (int)(clock.Elapsed.TotalSeconds * 200) % Math.Max(1, ClientSize.Width - 60);
+            int x = (int)(_clock.Elapsed.TotalSeconds * 200) % Math.Max(1, ClientSize.Width - 60);
             e.Graphics.FillRectangle(System.Drawing.Brushes.Cyan, x, 200, 50, 50);
             using var font = new System.Drawing.Font("Segoe UI", 20);
-            e.Graphics.DrawString("Selected window · " + clock.Elapsed.TotalMilliseconds.ToString("0"), font, System.Drawing.Brushes.White, 30, 40);
+            e.Graphics.DrawString("Selected window · " + _clock.Elapsed.TotalMilliseconds.ToString("0"), font, System.Drawing.Brushes.White, 30, 40);
         }
-        protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _timer.Dispose();
+        }
+            base.Dispose(disposing);
+        }
     }
     internal static int Run(string data, string desktop)
     {
@@ -84,10 +103,19 @@ internal static class WindowCaptureChecks
         Process Launch(string path, params string[] args)
         {
             var info = new ProcessStartInfo(path) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (var arg in args) info.ArgumentList.Add(arg);
+            foreach (var arg in args)
+            {
+                info.ArgumentList.Add(arg);
+            }
             return Process.Start(info);
         }
-        void Require(bool condition, string reason) { if (!condition) throw new Exception(reason); }
+        void Require(bool condition, string reason)
+        {
+            if (!condition)
+            {
+                throw new Exception(reason);
+            }
+        }
         async Task<WorkerReply> Call(string command = "status", bool value = false, long after = -1) => await WorkerProtocol.CallAsync(data, new WorkerRequest { Command = command, Value = value, AfterEvent = after });
         async Task<WorkerStatus> Until(Func<WorkerStatus, bool> condition, string reason, int seconds = 30)
         {
@@ -95,7 +123,10 @@ internal static class WindowCaptureChecks
             while (clock.Elapsed.TotalSeconds < seconds)
             {
                 var response = await Call(); Require(response.Error == null, response.Error); samples.Add(response.Status);
-                if (condition(response.Status)) return response.Status;
+                if (condition(response.Status))
+                {
+                    return response.Status;
+                }
                 await Task.Delay(100);
             }
             throw new TimeoutException(reason);
@@ -118,13 +149,24 @@ internal static class WindowCaptureChecks
         {
             fixture = Launch(Environment.ProcessPath, "--window-fixture", data, "--borderless");
             WindowCaptureChoice selected = null;
-            for (int i = 0; i < 100 && selected == null; i++) { fixture.Refresh(); selected = WindowCaptureTarget.Inspect(fixture.MainWindowHandle); if (selected == null) await Task.Delay(100); }
+            for (int i = 0; i < 100 && selected == null; i++)
+            {
+                fixture.Refresh();
+                selected = WindowCaptureTarget.Inspect(fixture.MainWindowHandle);
+                if (selected == null)
+                {
+                    await Task.Delay(100);
+                }
+            }
             Require(selected != null, "Owned fixture did not appear."); report["target"] = new { selected.Executable, selected.ClassName, selected.Handle, selected.ProcessId, selected.ProcessStartedUtcTicks };
             var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = selected.Handle };
             async Task ReferenceSize()
             {
                 Command("reference");
-                for (int i = 0; i < 50 && !WindowReplayProfile.ReferenceSize(target); i++) await Task.Delay(100);
+                for (int i = 0; i < 50 && !WindowReplayProfile.ReferenceSize(target); i++)
+                {
+                    await Task.Delay(100);
+                }
                 WindowReplayProfile.RequireSize(target);
             }
             await ReferenceSize();
@@ -151,7 +193,15 @@ internal static class WindowCaptureChecks
             long overlay = 0;
             for (int i = 0; i < 100 && overlay == 0; i++)
             {
-                try { using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(data, "status.json"))); if (json.RootElement.GetProperty("OverlayVisible").GetBoolean()) overlay = json.RootElement.GetProperty("OverlayWindow").GetInt64(); } catch (Exception ex) when (ex is IOException or JsonException) { }
+                try
+                {
+                    using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(data, "status.json")));
+                    if (json.RootElement.GetProperty("OverlayVisible").GetBoolean())
+                    {
+                        overlay = json.RootElement.GetProperty("OverlayWindow").GetInt64();
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or JsonException) { }
                 await Task.Delay(100);
             }
             uint affinity = uint.MaxValue;
@@ -193,9 +243,33 @@ internal static class WindowCaptureChecks
         catch (Exception ex) { report["result"] = "failed"; report["error"] = ex.ToString(); }
         finally
         {
-            if (worker != null) { try { Call("quit").GetAwaiter().GetResult(); worker.WaitForExit(15000); } catch { } if (!worker.HasExited) worker.Kill(true); worker.Dispose(); }
+            if (worker != null)
+            {
+                try
+                {
+                    Call("quit").GetAwaiter().GetResult();
+                    worker.WaitForExit(15000);
+                }
+                catch { }
+                if (!worker.HasExited)
+                {
+                    worker.Kill(true);
+                }
+                worker.Dispose();
+            }
             if (ui != null) { if (!ui.HasExited) { ui.Kill(); ui.WaitForExit(10000); } ui.Dispose(); }
-            if (fixture != null) { if (!fixture.HasExited) { Command("close"); if (!fixture.WaitForExit(5000)) fixture.Kill(true); } fixture.Dispose(); }
+            if (fixture != null)
+            {
+                if (!fixture.HasExited)
+                {
+                    Command("close");
+                    if (!fixture.WaitForExit(5000))
+                    {
+                        fixture.Kill(true);
+                    }
+                }
+                fixture.Dispose();
+            }
             report["clips"] = clips; report["samples"] = samples;
             report["scope"] = "Real owned window + WASAPI + production worker/sidebar. No game, reboot, coded A/V markers, long-session drift or cadence/performance acceptance.";
             File.WriteAllText(Path.Combine(data, "verification.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions(WorkerProtocol.Json) { WriteIndented = true }));

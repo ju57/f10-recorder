@@ -10,18 +10,22 @@ namespace F10Recorder;
 // capture source, UI or audio playback, or reads/adopts an account catalog.
 internal static class ReplayHybridPilot
 {
-    static readonly JsonSerializerOptions Json = new(WorkerProtocol.Json) { WriteIndented = true };
+    static readonly JsonSerializerOptions s_json = new(WorkerProtocol.Json) { WriteIndented = true };
     const long Cap = 2_500_000_000, Stop = 2_200_000_000, Floor = 60_000_000_000;
     sealed record Case(string Label, double Start, int Seconds);
     sealed record Plan(string Kind, string Root, string Baseline, string Reference, string EngineRoot,
         Dictionary<string, string> Files, Dictionary<string, string> Preserved, string Startup, Case[] Cases,
         long RetainedBytes, string[] RetainedRoots, DateTime CreatedUtc, DateTime ExpiresUtc,
         object Bounds, string Effects, string Claim);
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     static string Hash(string path) { using var stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)); }
     static void Write(string path, object value)
     {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(value, Json);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(value, s_json);
         Require(bytes.Length <= 2_097_152, "Pilot receipt exceeds its bound.");
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read); stream.Write(bytes);
     }
@@ -50,12 +54,20 @@ internal static class ReplayHybridPilot
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         void Bind(string file) { file = Path.GetFullPath(file); files.Add(file, Hash(file)); }
         string build = Path.GetDirectoryName(typeof(ReplayHybridPilot).Assembly.Location);
-        foreach (string name in new[] { "F10Recorder.WorkerChecks.dll", "F10Recorder.Windows.dll", "F10Recorder.Core.dll", "F10Recorder.WorkerChecks.deps.json", "F10Recorder.WorkerChecks.runtimeconfig.json" }) Bind(Path.Combine(build, name));
+        foreach (string name in new[] { "F10Recorder.WorkerChecks.dll", "F10Recorder.Windows.dll", "F10Recorder.Core.dll", "F10Recorder.WorkerChecks.deps.json", "F10Recorder.WorkerChecks.runtimeconfig.json" })
+        {
+            Bind(Path.Combine(build, name));
+        }
         Bind(Environment.ProcessPath); Bind(engine); Bind(Path.Combine(Path.GetDirectoryName(engine), "ffprobe.exe"));
         string sdk = Path.GetDirectoryName(Environment.ProcessPath);
         Bind(Path.Combine(sdk, "host", "fxr", Environment.Version.ToString(3), "hostfxr.dll"));
         foreach (string framework in new[] { "Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App" })
-            foreach (string file in Directory.EnumerateFiles(Path.Combine(sdk, "shared", framework, Environment.Version.ToString(3)), "*.dll")) Bind(file);
+        {
+            foreach (string file in Directory.EnumerateFiles(Path.Combine(sdk, "shared", framework, Environment.Version.ToString(3)), "*.dll"))
+            {
+                Bind(file);
+            }
+        }
         foreach (string file in new[] { "projects/F10Recorder.WorkerChecks/ReplayHybridPilot.cs", "projects/F10Recorder.WorkerChecks/Program.cs",
             "projects/F10Recorder.Windows/ReplaySaveExport.cs", "projects/F10Recorder.Windows/ReplayOutputWorkspace.cs", "projects/F10Recorder.Windows/ReplayStorage.cs", "projects/F10Recorder.Windows/ReplayCache.cs",
             "projects/F10Recorder.Windows/ReplayExactExport.cs", "projects/F10Recorder.Windows/ReplayExportProcess.cs", "projects/F10Recorder.Core/ReplayHybridPlan.cs", "projects/F10Recorder.Core/ReplayTransportIndex.cs",
@@ -66,16 +78,28 @@ internal static class ReplayHybridPilot
             "projects/F10Recorder.Windows/ReplayPublicationLease.cs", "projects/F10Recorder.Windows/ReplayExportLifetime.cs",
             "projects/F10Recorder.Windows/ReplayPacketMuxExport.cs", "projects/F10Recorder.Core/ReplayMp4PacketWriter.cs",
             "projects/F10Recorder.Core/ReplayTransportPacketSamples.cs", "projects/F10Recorder.Core/ReplayTransportBatchIndex.cs",
-            "src/ReplayEngine.cs", "src/RecorderMetrics.cs", "src/Native.cs", "tests/replay-hybrid-product.ps1" }) Bind(file);
+            "src/ReplayEngine.cs", "src/RecorderMetrics.cs", "src/Native.cs", "tests/replay-hybrid-product.ps1" })
+        {
+            Bind(file);
+        }
         Bind(Path.Combine(baseline, "first-use.json")); Bind(Path.Combine(baseline, "closure.json"));
         Bind(Path.Combine(reference, "admitted-plan.json")); Bind(Path.Combine(reference, "original-request", "receipt.json"));
-        foreach (string name in new[] { "source-ids.stdout.bin", "source-audio.stdout.bin", "candidate-audio.stdout.bin" }) Bind(ReferenceFile(reference, name));
+        foreach (string name in new[] { "source-ids.stdout.bin", "source-audio.stdout.bin", "candidate-audio.stdout.bin" })
+        {
+            Bind(ReferenceFile(reference, name));
+        }
         var preserved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         foreach (string file in new[] { Path.Combine(local, "F10Recorder", "settings.json"), Path.Combine(local, "F10Recorder", "worker-state.json"),
             Path.Combine(local, "F10Recorder.Security", "storage-calibration", "reference-v1.json"),
             Path.Combine(local, "F10Recorder", "application", "F10Recorder.exe"), Path.Combine(local, "F10Recorder", "application", "F10Recorder.Windows.dll"),
-            Path.Combine(local, "F10Recorder", "application", "F10Recorder.Core.dll") }) if (File.Exists(file)) preserved.Add(file, Hash(file));
+            Path.Combine(local, "F10Recorder", "application", "F10Recorder.Core.dll") })
+        {
+            if (File.Exists(file))
+                {
+                    preserved.Add(file, Hash(file));
+                }
+        }
         var retained = new[] { Path.Combine(Repo, "artifacts", "issue83") }.Concat(Directory.GetDirectories(Path.GetTempPath(), "f10-issue83-*"))
             .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         long retainedBytes = ReplayStorage.Bytes(ReplayStorage.Inventory(retained, new ReplayFiles(), 16000, 8192));
@@ -109,21 +133,21 @@ internal static class ReplayHybridPilot
     {
         sealed class GuardFailure(Exception inner) : Exception("Pilot infrastructure/storage guard failed.", inner);
         internal readonly Stopwatch Clock = Stopwatch.StartNew();
-        readonly object gate = new();
+        readonly object _gate = new();
         internal readonly Native.ProcessJob Job = new();
-        readonly List<FileStream> leases = [];
+        readonly List<FileStream> _leases = [];
         internal readonly List<object> Processes = [];
         internal readonly List<ReplayExportProcessReceipt> Receipts = [];
         internal readonly List<ReplayOutputInput> Inputs = [];
-        Process active;
-        int children;
-        double lastScan = -1, lastGuard = -1;
+        Process _active;
+        int _children;
+        double _lastScan = -1, _lastGuard = -1;
         internal double GuardWork, MaximumGuardGap;
         internal long PeakBytes, PeakParentRam;
         internal int PeakParentHandles;
         internal bool ProducerAbsent = true;
-        Exception guardFailure;
-        internal void ForceObservation() { lastScan = -1; Guard(); }
+        Exception _guardFailure;
+        internal void ForceObservation() { _lastScan = -1; Guard(); }
 
         internal string HashFile(string path)
         {
@@ -140,8 +164,8 @@ internal static class ReplayHybridPilot
             var hashes = reference.RootElement.GetProperty("source_inputs").EnumerateArray().ToDictionary(e => Path.GetFullPath(e.GetProperty("path").GetString()), e => e.GetProperty("sha256").GetString(), StringComparer.OrdinalIgnoreCase);
             foreach (var entry in baseline.RootElement.GetProperty("selection").GetProperty("Inputs").EnumerateArray())
             {
-                Guard(); var input = entry.Deserialize<ReplayOutputInput>(Json); input = input with { Path = Path.GetFullPath(input.Path) };
-                var stream = new FileStream(input.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan); leases.Add(stream);
+                Guard(); var input = entry.Deserialize<ReplayOutputInput>(s_json); input = input with { Path = Path.GetFullPath(input.Path) };
+                var stream = new FileStream(input.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan); _leases.Add(stream);
                 var extent = ReplayStorage.ObserveInventory(stream.SafeFileHandle, input.Extent);
                 Require(extent.Length == input.Extent.Length && Convert.ToHexString(SHA256.HashData(stream)).Equals(hashes[input.Path], StringComparison.OrdinalIgnoreCase), "Original source changed.");
                 Inputs.Add(input);
@@ -150,39 +174,50 @@ internal static class ReplayHybridPilot
         }
         internal void Guard()
         {
-            if (guardFailure != null) throw guardFailure;
+            if (_guardFailure != null)
+            {
+                throw _guardFailure;
+            }
             try { GuardCore(); }
             catch (Exception error)
             {
-                Interlocked.CompareExchange(ref guardFailure, new GuardFailure(error), null);
-                throw guardFailure;
+                Interlocked.CompareExchange(ref _guardFailure, new GuardFailure(error), null);
+                throw _guardFailure;
             }
         }
         void GuardCore()
         {
-            lock (gate)
+            lock (_gate)
             {
                 double now = Clock.Elapsed.TotalSeconds;
-                if (lastGuard >= 0) { MaximumGuardGap = Math.Max(MaximumGuardGap, (now - lastGuard) * 1000); Require(MaximumGuardGap <= 500, "Pilot guard exceeded500ms."); }
-                lastGuard = now;
+                if (_lastGuard >= 0) { MaximumGuardGap = Math.Max(MaximumGuardGap, (now - _lastGuard) * 1000); Require(MaximumGuardGap <= 500, "Pilot guard exceeded500ms."); }
+                _lastGuard = now;
                 Require(now < 200, "Pilot deadline with40s outer cleanup reserve.");
-                if (now - lastScan < .1) return;
-                lastScan = now; long started = Stopwatch.GetTimestamp();
+                if (now - _lastScan < .1)
+                {
+                    return;
+                }
+                _lastScan = now; long started = Stopwatch.GetTimestamp();
                 using var parent = Process.GetCurrentProcess(); PeakParentRam = Math.Max(PeakParentRam, parent.WorkingSet64);
                 PeakParentHandles = Math.Max(PeakParentHandles, parent.HandleCount);
                 Require(parent.WorkingSet64 < 805_306_368 && parent.HandleCount < 1536,
                     $"Pilot parent resource bound: RAM={parent.WorkingSet64}/805306368,handles={parent.HandleCount}/1536.");
-                if (active != null)
+                if (_active != null)
+                {
                     try
                     {
-                        if (!active.HasExited)
+                        if (!_active.HasExited)
                         {
-                            bool measured = ReplayExportProcess.TryWorkingSet(active, out long current);
-                            Require(measured || active.HasExited, "Live media memory measurement is unavailable.");
-                            if (measured) Require(current < 2_147_483_648L, "Pilot media memory bound.");
+                            bool measured = ReplayExportProcess.TryWorkingSet(_active, out long current);
+                            Require(measured || _active.HasExited, "Live media memory measurement is unavailable.");
+                            if (measured)
+                            {
+                                Require(current < 2_147_483_648L, "Pilot media memory bound.");
+                            }
                         }
                     }
-                    catch (InvalidOperationException) { Require(active.HasExited, "Live media identity became unavailable."); }
+                    catch (InvalidOperationException) { Require(_active.HasExited, "Live media identity became unavailable."); }
+                }
                 var inventory = ReplayStorage.Inventory([plan.Root], new ReplayFiles(), 512, 128);
                 long bytes = 0;
                 foreach (var entry in inventory)
@@ -190,7 +225,10 @@ internal static class ReplayHybridPilot
                     using var handle = ReplayStorage.OpenPinnedInventory(entry.Key);
                     var current = ReplayStorage.ObserveInventory(handle, entry.Value);
                     bytes = checked(bytes + Math.Max(current.Length, current.AllocatedBytes));
-                    if (entry.Key.EndsWith(".f32", StringComparison.OrdinalIgnoreCase)) Require(Math.Max(current.Length, current.AllocatedBytes) <= 128_000_000, "Pilot PCM bound.");
+                    if (entry.Key.EndsWith(".f32", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Require(Math.Max(current.Length, current.AllocatedBytes) <= 128_000_000, "Pilot PCM bound.");
+                    }
                 }
                 PeakBytes = Math.Max(PeakBytes, bytes);
                 long stop = PacketKind(plan.Kind) ? 1_300_000_000 : Stop;
@@ -202,12 +240,12 @@ internal static class ReplayHybridPilot
         }
         internal ReplayExportProcessReceipt Run(string label, IReadOnlyList<string> arguments, Action extra = null, bool probe = false)
         {
-            Guard(); Require(++children <= 21, "Prospective media child ceiling.");
+            Guard(); Require(++_children <= 21, "Prospective media child ceiling.");
             string engine = probe ? Path.Combine(Path.GetDirectoryName(MediaDependency.ExecutablePath), "ffprobe.exe") : MediaDependency.ExecutablePath;
             var receipt = ReplayExportProcess.Run(engine, arguments, plan.Root, Job,
-                started: child => { lock (gate) active = child; }, producerStopped: absent => ProducerAbsent = absent,
+                started: child => { lock (_gate) _active = child; }, producerStopped: absent => ProducerAbsent = absent,
                 timeoutMilliseconds: 60_000, checkStorage: () => { extra?.Invoke(); Guard(); });
-            lock (gate) active = null;
+            lock (_gate) _active = null;
             Receipts.Add(receipt);
             Write(Path.Combine(plan.Root, label + ".process.json"), new { arguments, receipt });
             Processes.Add(new { label, receipt.ProcessId, receipt.ProcessStartedUtc, receipt.ExitCode, receipt.Success, receipt.ProducerAbsent,
@@ -215,7 +253,11 @@ internal static class ReplayHybridPilot
             ForceObservation();
             Require(receipt.Success, "Pilot child failed: " + label + ": " + receipt.Error); return receipt;
         }
-        public void Dispose() { Job.Dispose(); foreach (var lease in leases) lease.Dispose(); }
+        public void Dispose() { Job.Dispose(); foreach (var lease in _leases)
+        {
+            lease.Dispose();
+        }
+        }
     }
 
     static uint[] Ids(string path)
@@ -224,12 +266,17 @@ internal static class ReplayHybridPilot
         byte[] bytes = File.ReadAllBytes(path); Require(bytes.Length % 48 == 0, "ID-cell byte count.");
         var ids = new uint[bytes.Length / 48];
         for (int frame = 0; frame < ids.Length; frame++)
+        {
             for (int bit = 0; bit < 24; bit++)
             {
                 byte first = bytes[frame * 48 + bit], complement = bytes[frame * 48 + 24 + bit];
                 Require(!(first > 64 && first < 192) && !(complement > 64 && complement < 192) && (first > 128) != (complement > 128), "Ambiguous source ID/complement.");
-                if (first > 128) ids[frame] |= 1u << bit;
+                if (first > 128)
+                {
+                    ids[frame] |= 1u << bit;
+                }
             }
+        }
         return ids;
     }
     sealed record PhaseResult(int Position, double Correlation, int LagSamples);
@@ -264,14 +311,17 @@ internal static class ReplayHybridPilot
         int count = Math.Min(sampleCount * 2, candidate.Length - actualSample * 2); Require(expectedSample >= 0 && expectedSample * 2L + count <= source.Length, "PCM oracle range.");
         double signal = 0, error = 0;
         for (int n = 0; n < count; n++) { double a = source[expectedSample * 2 + n], delta = a - candidate[actualSample * 2 + n]; signal += a * a; error += delta * delta; }
-        if (!(signal > 0) || !double.IsFinite(signal) || !double.IsFinite(error)) return double.NaN;
+        if (!(signal > 0) || !double.IsFinite(signal) || !double.IsFinite(error))
+        {
+            return double.NaN;
+        }
         return 10 * Math.Log10(signal / Math.Max(error, double.Epsilon));
     }
 
     internal static int Run(string path, string expectedHash)
     {
         Require(new FileInfo(path).Length <= 65536 && Hash(path).Equals(expectedHash, StringComparison.OrdinalIgnoreCase), "Frozen pilot plan changed.");
-        var plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(path), Json);
+        var plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(path), s_json);
         Require(plan.Kind == "issue83-hybrid-packet-cancellable-product-pilot-v1", "Historical construction plans require their frozen helper/product; see tests/replay-latency.md.");
         bool packetMux = PacketKind(plan.Kind), cancellableIndex = plan.Kind == "issue83-hybrid-packet-cancellable-product-pilot-v1";
         bool parallelIndex = cancellableIndex || plan.Kind == "issue83-hybrid-packet-batch-product-pilot-v1";
@@ -282,8 +332,13 @@ internal static class ReplayHybridPilot
             Environment.ProcessPath, Path.Combine(plan.Baseline, "first-use.json"), Path.Combine(plan.Baseline, "closure.json"), Path.Combine(plan.Reference, "admitted-plan.json"),
             Path.Combine(plan.Reference, "original-request", "receipt.json"), ReferenceFile(plan.Reference, "source-ids.stdout.bin"),
             ReferenceFile(plan.Reference, "source-audio.stdout.bin"), ReferenceFile(plan.Reference, "candidate-audio.stdout.bin") })
+        {
             Require(plan.Files.ContainsKey(Path.GetFullPath(required)), "Mandatory current runtime/source/oracle role is unbound.");
-        foreach (var binding in plan.Files) Require(Hash(binding.Key).Equals(binding.Value, StringComparison.OrdinalIgnoreCase), "Bound input changed: " + binding.Key);
+        }
+        foreach (var binding in plan.Files)
+        {
+            Require(Hash(binding.Key).Equals(binding.Value, StringComparison.OrdinalIgnoreCase), "Bound input changed: " + binding.Key);
+        }
         Directory.CreateDirectory(plan.Root); Log.DirectoryPath = plan.Root; Write(Path.Combine(plan.Root, "admitted-plan.json"), plan);
         MediaDependency.RootDirectory = plan.EngineRoot;
         Require(plan.Files.ContainsKey(MediaDependency.ExecutablePath), "Current engine role is unbound.");
@@ -318,13 +373,19 @@ internal static class ReplayHybridPilot
                 bool aligned = trial.Label == "aligned-no-export-child";
                 Require(timing.ExportRecipe == (ReplaySaveExport.PacketRecipe)
                     && stage == (packetMux ? aligned ? 0 : 1 : 2), "Reference source did not exercise the frozen exporter/head path.");
-                if (packetMux) Require(request.ManagedMux is { Closed: true, InputHashesComplete: true, State: "Completed", Error: null, FinalOutput: not null },
+                if (packetMux)
+                {
+                    Require(request.ManagedMux is { Closed: true, InputHashesComplete: true, State: "Completed", Error: null, FinalOutput: not null },
                     "Packet candidate has no complete per-request managed writer receipt.");
-                if (parallelIndex) Require(request.IndexBatch is { Joined: true, DrainError: null } batch
+                }
+                if (parallelIndex)
+                {
+                    Require(request.IndexBatch is { Joined: true, DrainError: null } batch
                     && batch.Workers == Math.Min(4, selected.Length) && batch.PeakActive <= batch.Workers
                     && batch.FinishedSources == selected.Length && batch.UnsupportedSources == 0 && !batch.DeadlineExceeded
                     && batch.CancellableReads == cancellableIndex && batch.ReadDeadlineMilliseconds == 30000,
                     "Parallel index candidate did not join and index every protected source within its worker bound.");
+                }
                 Require(timing.AsynchronousInputs == (cancellableIndex ? selected.Length : 0), "Actual input handle mode count differs from the admitted construction.");
                 Require(request.Integrity != null, "Hybrid output lost its pre-mux coded-byte proof.");
                 expectations.Add(trial.Label, request.Integrity);
@@ -377,7 +438,10 @@ internal static class ReplayHybridPilot
                 var preservation = plan.Preserved.Select(p => new { path = p.Key, unchanged = Hash(p.Key).Equals(p.Value, StringComparison.OrdinalIgnoreCase) }).ToArray();
                 bool startupUnchanged = Startup() == plan.Startup;
                 Write(Path.Combine(plan.Root, "preservation.json"), new { files = preservation, startupUnchanged, noRestorationOrOverwrite = true });
-                if (preservation.Any(p => !p.unchanged) || !startupUnchanged) failure = (failure ?? "") + " Preservation check differs; do not overwrite user state.";
+                if (preservation.Any(p => !p.unchanged) || !startupUnchanged)
+                {
+                    failure = (failure ?? "") + " Preservation check differs; do not overwrite user state.";
+                }
             }
             catch (Exception error) { failure = (failure ?? "") + " Preservation verification incomplete: " + error.Message; }
             Write(Path.Combine(plan.Root, "outcome.json"), new { status = failure == null ? "passed" : "failed", error = failure, results,
@@ -396,7 +460,11 @@ internal static class ReplayHybridPilot
         internal int Publications;
         internal override void Publish(string partial, string final) { base.Publish(partial, final); Publications++; }
         internal override void Publish(ReplayExportRequest request, string final)
-        { base.Publish(request, final); if (request.ValidatedOutput != null) Publications++; }
+        { base.Publish(request, final); if (request.ValidatedOutput != null)
+        {
+            Publications++;
+        }
+        }
     }
     sealed class ControlSource(ReplaySessionInfo info, ReplayInterval interval, List<Segment> inputs, string payload, Runner runner, string label,
         ReplayMp4Expectation expectation = null, string recipe = null) : IReplaySessionSource
@@ -421,7 +489,10 @@ internal static class ReplayHybridPilot
             => ReplayExactExport.ReadValidation(runner.Run(label + "-validation", ReplayExactExport.DecodeArguments(path, true, 60), check), requested, 60);
         public ReplayValidation ValidateOutput(ReplayExportRequest request, Action<ReplayProducerProof> changed, Action check)
         {
-            if (expectation == null) return ValidateOutput(request.Partial, request.Interval, changed, check);
+            if (expectation == null)
+            {
+                return ValidateOutput(request.Partial, request.Interval, changed, check);
+            }
             long at = Stopwatch.GetTimestamp(); var result = ReplayOutputIntegrity.Read(request, () => { check?.Invoke(); runner.Guard(); }, retainForPublication: true);
             return new(ReplayOutputIntegrity.Kind, 0, Stopwatch.GetElapsedTime(at).TotalMilliseconds, result.CodedPictures, result.AudioPackets);
         }
@@ -476,10 +547,16 @@ internal static class ReplayHybridPilot
             }
             catch (Exception ex) when (ex is IOException or NotSupportedException) { fastError = ex.ToString(); }
             Require((fast != null) == control.Success, "Packet-integrity sensitivity disagrees with the frozen control: " + control.Label);
-            if (control.Label == "drift") Require(fastError?.Contains("MP4 cumulative picture timing/cadence drift.", StringComparison.Ordinal) == true,
+            if (control.Label == "drift")
+            {
+                Require(fastError?.Contains("MP4 cumulative picture timing/cadence drift.", StringComparison.Ordinal) == true,
                 "Fast drift control rejected for a different cause than cumulative timing.");
-            if (control.Label == "deep") Require(fastError?.Contains("source bytes changed at picture 10.", StringComparison.Ordinal) == true,
+            }
+            if (control.Label == "deep")
+            {
+                Require(fastError?.Contains("source bytes changed at picture 10.", StringComparison.Ordinal) == true,
                 "Deep control did not exercise pre-mux source-byte proof beyond the picture header.");
+            }
             var files = new ControlFiles();
             using var source = new ControlSource(new(directory, "", 5, 20, 60, "h264_nvenc", ".ts", false, true), interval, inputs, control.File, runner, control.Label);
             using var cache = new ReplayCache(files, cacheDirectory: directory);
@@ -494,8 +571,11 @@ internal static class ReplayHybridPilot
             var receipt = runner.Receipts[^1];
             Require(receipt.ProducerAbsent && receipt.ActualExitObserved && receipt.CaptureComplete && !receipt.TimedOut && !receipt.OutputLimitExceeded
                 && (receipt.Failure == null || receipt.Failure == "exit-nonzero"), "Control failed for infrastructure/cleanup instead of media sensitivity.");
-            if (control.Label == "drift") Require(receipt.Success && System.Text.RegularExpressions.Regex.Matches(receipt.StandardError,
+            if (control.Label == "drift")
+            {
+                Require(receipt.Success && System.Text.RegularExpressions.Regex.Matches(receipt.StandardError,
                 @"\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:").Count > 1, "Drift control did not exercise the cumulative timing gate.");
+            }
             Require(result.Succeeded == control.Success && files.Publications == (control.Success ? 1 : 0), "Full validator/publication sensitivity failed: " + control.Label);
             string normalDirectory = Path.Combine(directory, "normal"); Directory.CreateDirectory(normalDirectory);
             var normalFiles = new ControlFiles();
@@ -508,8 +588,11 @@ internal static class ReplayHybridPilot
             var normal = normalSave.Completion.GetAwaiter().GetResult(); runner.ForceObservation();
             Require(runner.Receipts.Count == beforeNormal && normal.Succeeded == control.Success && normalFiles.Publications == (control.Success ? 1 : 0),
                 "Normal integrity/publication sensitivity failed: " + control.Label);
-            if (normal.Succeeded) Require(normal.Validation.Kind == ReplayOutputIntegrity.Kind && normal.Validation.Frames == 0
+            if (normal.Succeeded)
+            {
+                Require(normal.Validation.Kind == ReplayOutputIntegrity.Kind && normal.Validation.Frames == 0
                 && normal.Validation.CodedPictures == 300 && normal.Validation.AudioPackets > 0, "Normal check misreported decoding or coded counts.");
+            }
             results.Add(new { control.Label, expectedSuccess = control.Success, fast, fastError, result.Succeeded, files.Publications, result.Error, result.Validation, result.Interval,
                 normal = new { normal.Succeeded, normal.Error, normal.Validation, normalFiles.Publications } });
         }

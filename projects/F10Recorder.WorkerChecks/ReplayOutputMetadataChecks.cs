@@ -16,11 +16,16 @@ internal static partial class ReplayCalibrationRun
         Require(!Directory.Exists(root) && p.GetProperty("deadlineSeconds").GetInt32() == 180
             && p.GetProperty("budgetBytes").GetInt64() == 20_000_000_000 && p.GetProperty("floorBytes").GetInt64() == 60_000_000_000,
             "Fresh, bounded nonmedia probe required.");
-        foreach (var binding in p.GetProperty("files").EnumerateObject()) Require(HashFile(binding.Name) == binding.Value.GetString(), "Probe input changed.");
+        foreach (var binding in p.GetProperty("files").EnumerateObject())
+        {
+            Require(HashFile(binding.Name) == binding.Value.GetString(), "Probe input changed.");
+        }
         foreach (string required in new[] { Environment.ProcessPath, typeof(ReplayCalibrationRun).Assembly.Location,
             Path.Combine(Path.GetDirectoryName(typeof(ReplayCalibrationRun).Assembly.Location), "F10Recorder.Windows.dll"),
             Path.Combine(Path.GetDirectoryName(typeof(ReplayCalibrationRun).Assembly.Location), "F10Recorder.Core.dll") })
+        {
             Require(p.GetProperty("files").TryGetProperty(Path.GetFullPath(required), out _), "Probe must bind its actual host/consumers.");
+        }
         Require(SourceFingerprint() == p.GetProperty("sourceFingerprint").GetString(), "Retained dummy bytes changed.");
         using var owned = PilotStorageObservation.Create(root);
         Log.DirectoryPath = root; Log.FileName = "metadata-probe.log";
@@ -34,7 +39,7 @@ internal static partial class ReplayCalibrationRun
             Directory.CreateDirectory(current);
             string[] histories = Directory.GetDirectories(family).Where(d => !Path.GetFullPath(d).Equals(root, StringComparison.OrdinalIgnoreCase))
                 .Concat(retained ? new[] { controls, Path.Combine(root, "ordinary") } : new[] { controls }).ToArray();
-            var plan = new CalibrationPlan(current, "unused", "nonmedia-output-metadata", new(), Order, histories, clock.Elapsed.TotalSeconds, 0,
+            var plan = new CalibrationPlan(current, "unused", "nonmedia-output-metadata", new(), s_order, histories, clock.Elapsed.TotalSeconds, 0,
                 BudgetBytes: 20_000_000_000, StopBytes: 18_000_000_000, FloorBytes: 60_000_000_000, DeadlineSeconds: 175,
                 RetainedOfflineSeconds: 0, MetadataHandleRoots: histories, ReuseCurrentMetadataHandles: true,
                 DirectoryLimit: 2048, FileLimit: 16384, OutputComponentBytes: 1_100_000_000, RetainedBudgetBytes: 14_000_000_000,
@@ -118,7 +123,10 @@ internal static partial class ReplayCalibrationRun
                 try { sampler.StopAndCheck(); }
                 catch (Exception error) { failure = (failure == null ? "" : failure + "\nCleanup: ") + error; }
             }
-            if (retained && failure == null) proposedPassed = true;
+            if (retained && failure == null)
+            {
+                proposedPassed = true;
+            }
             var resultEvidence = new { mode, result = failure == null ? "passed" : "failed", failure, freshChecks,
                 writerCloseMilliseconds, beforeRelease, afterRelease, release, renamedWithoutReopen, replacementObserved,
                 sampler.MaximumActiveGap, sampler.PeakUsed, beforeReleaseOperations, operations = sampler.OutputOperationTimings };

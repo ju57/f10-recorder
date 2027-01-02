@@ -7,21 +7,21 @@ namespace F10Recorder;
 internal sealed class ReplayDirectoryBuffer : IDisposable
 {
     internal const int Size = 65536;
-    readonly ArrayPool<byte> pool;
-    byte[] buffer;
+    readonly ArrayPool<byte> _pool;
+    byte[] _buffer;
     internal ReplayDirectoryBuffer(ArrayPool<byte> pool = null)
     {
-        this.pool = pool ?? ArrayPool<byte>.Shared;
-        buffer = this.pool.Rent(Size);
+        this._pool = pool ?? ArrayPool<byte>.Shared;
+        _buffer = this._pool.Rent(Size);
     }
-    internal byte[] Bytes => buffer ?? throw new ObjectDisposedException(nameof(ReplayDirectoryBuffer));
+    internal byte[] Bytes => _buffer ?? throw new ObjectDisposedException(nameof(ReplayDirectoryBuffer));
     internal void Prepare() => Bytes.AsSpan(0, Size).Clear();
     public void Dispose()
     {
-        var returned = Interlocked.Exchange(ref buffer, null);
+        var returned = Interlocked.Exchange(ref _buffer, null);
         if (returned != null)
         {
-            pool.Return(returned, clearArray: true);
+            _pool.Return(returned, clearArray: true);
         }
     }
 }

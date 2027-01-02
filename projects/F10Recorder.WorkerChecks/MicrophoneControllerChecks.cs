@@ -60,7 +60,10 @@ internal static partial class ReplayCalibrationRun
             if (request.Command == "save")
             {
                 sends++;
-                if (lost) throw new IOException("Simulated lost reply.");
+                if (lost)
+                {
+                    throw new IOException("Simulated lost reply.");
+                }
                 return new() { ReplayAccepted = true, ReplayQueued = false, ReplayRequestId = Guid.NewGuid(),
                     ReplaySessionId = Guid.NewGuid(), ReplayRequestedQpc = request.ReplayTriggerQpc,
                     ReplayRequestedSeconds = 60, ReplayRequestStart = 1, ReplayRequestEnd = 61 };
@@ -125,7 +128,7 @@ internal static partial class ReplayCalibrationRun
         }
         var cycle = new MicCycle(device.Id, change, Send, () => clock, trace);
         reject("incomplete", () => cycle.CheckCutoff(clock));
-        foreach (var action in MicActions)
+        foreach (var action in s_micActions)
         {
             cycle.Next(Snapshot());
             clock += 12 * Stopwatch.Frequency;

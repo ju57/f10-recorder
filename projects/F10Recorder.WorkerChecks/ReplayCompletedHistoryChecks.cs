@@ -9,10 +9,18 @@ namespace F10Recorder;
 // UI runs; controlled child invocation is intercepted before any process start.
 internal static class ReplayCompletedHistoryChecks
 {
-    static void Require(bool condition,string message){if(!condition)throw new IOException(message);}
+    static void Require(bool condition,string message){if(!condition)
+    {
+        throw new IOException(message);
+    }
+    }
     static Exception Failure(Action work){try{work();}catch(Exception error){return error;}throw new IOException("Expected rejection.");}
     static void Wait(Func<bool> ready)
-    {var clock=Stopwatch.StartNew();while(!ready()){if(clock.Elapsed.TotalSeconds>5)throw new TimeoutException("Completed-history fixture deadline.");Thread.Sleep(2);}}
+    {var clock=Stopwatch.StartNew();while(!ready()){if(clock.Elapsed.TotalSeconds>5)
+    {
+        throw new TimeoutException("Completed-history fixture deadline.");
+    }
+    Thread.Sleep(2);}}
     static ReplaySessionInfo Info(string path)=>new(path,Path.Combine(path,"segments.csv"),60,20,60,"h264_nvenc",".ts",false,false);
     static Segment Segment(string root,int n)
     {
@@ -22,7 +30,11 @@ internal static class ReplayCompletedHistoryChecks
     sealed class ClosingFault : IDisposable
     {
         internal bool Fail=true;
-        public void Dispose(){if(Fail)throw new IOException("Controlled reader close uncertainty.");}
+        public void Dispose(){if(Fail)
+        {
+            throw new IOException("Controlled reader close uncertainty.");
+        }
+        }
     }
     sealed class Source : IReplaySessionSource
     {
@@ -56,7 +68,11 @@ internal static class ReplayCompletedHistoryChecks
         public void Export(ReplayExportRequest request,string snapshot,Action<ReplayProducerProof> changed,Action check)
         {
             Request=request;Prepared=request.PreparedInputs?.Count??0;request.ExternalProducersAbsent=()=>true;
-            void Guard(){if(CloseGuardFailure && request.Timing.SourceCloseStarted!=null)throw new IOException("Controlled storage failure after source readers.");check();}
+            void Guard(){if(CloseGuardFailure && request.Timing.SourceCloseStarted!=null)
+            {
+                throw new IOException("Controlled storage failure after source readers.");
+            }
+            check();}
             void Child(IReadOnlyList<string> arguments,Action guard)
             {
                 guard();
@@ -76,7 +92,10 @@ internal static class ReplayCompletedHistoryChecks
                         "Fallback alias was writable before child invocation.");
                 }
                 Require(request.SourceProtection.Inputs.Count==request.Inputs.Count+1+Prepared,"Prepared alias readers were not owned by the child input lease.");
-                if(!CloseGuardFailure)throw new IOException("Controlled fallback invocation reached with protected aliases.");
+                if(!CloseGuardFailure)
+                {
+                    throw new IOException("Controlled fallback invocation reached with protected aliases.");
+                }
                 using var output=new FileStream(arguments[^1],FileMode.Open,FileAccess.Write,FileShare.ReadWrite);
                 output.Write(new byte[4096]);output.SetLength(4096);
             }
@@ -171,23 +190,40 @@ internal static class ReplayCompletedHistoryChecks
                 cancelled.Offer([second]);Require(entered.Wait(2000),"Builder never acquired native ownership.");cancelled.Dispose();
                 Require(cancelled.Status.Entries==0 && cancelled.Status.PreparedSources==0,"Cancelled builder escaped ownership or published metadata.");
             });
-            foreach(bool mixed in new[]{false,true})foreach(bool late in new[]{false,true})foreach(bool copy in new[]{false,true})
+            foreach(bool mixed in new[]{false,true})
+            {
+                foreach(bool late in new[]{false,true})
+                {
+                    foreach(bool copy in new[]{false,true})
+                    {
                 Check($"actual-cache-{(mixed?"mixed":"hits")}-{(late?"late-config":"forced-exact")}-{(copy?"copy":"link")}-fallback",()=>
                 {
                     string caseRoot=Path.Combine(root,$"cache-{mixed}-{late}-{copy}");Directory.CreateDirectory(caseRoot);
                     var source=new Source(Path.Combine(caseRoot,"session")){LateFallback=late};source.Add();
-                    if(!mixed)source.Add();
+                    if(!mixed)
+                            {
+                                source.Add();
+                            }
                     using var cache=new ReplayCache(cacheDirectory:caseRoot,cacheBudgetBytes:32*1024*1024,diagnostic:_=>{});
-                    if(copy)cache.OwnedRequestCreatedForChecks=files=>files.ForceCopyForChecks=true;
+                    if(copy)
+                            {
+                                cache.OwnedRequestCreatedForChecks=files=>files.ForceCopyForChecks=true;
+                            }
                     var id=cache.RegisterSession(source);
                     Wait(()=>{cache.Maintain(id);return cache.CompletedHistoryStatusForChecks(id).PreparedSources==(mixed?1:2);});
-                    if(mixed)source.Add();
+                    if(mixed)
+                            {
+                                source.Add();
+                            }
                     var save=cache.TrySave(id,Stopwatch.GetTimestamp(),Path.Combine(caseRoot,"output"));
                     Require(save.Accepted,save.Rejection);var result=save.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
                     Require(!result.Succeeded && source.Fallbacks==1 && source.Boundaries==(late?1:0),"Expected integrated fallback callsite was not reached: "+result.Error);
                     Require(source.Prepared==(mixed?1:2) && result.Timing.PreparedFallbackInputs==source.Prepared && source.DependenciesClosed,"Fallback lost prepared ownership/closure facts.");
                     cache.CloseAsync().GetAwaiter().GetResult();
                 });
+                    }
+                }
+            }
             Check("actual-cache-storage-failure-after-reader-close-releases-dependencies",()=>
             {
                 string caseRoot=Path.Combine(root,"close-guard");Directory.CreateDirectory(caseRoot);

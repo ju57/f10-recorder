@@ -13,7 +13,7 @@ internal static partial class ReplayCalibrationRun
     }
 
     static GeneratedSignal[] OfflineSignals() =>
-        Order.Where(label => label != "H02").Select(ExpectedSignal).ToArray();
+        s_order.Where(label => label != "H02").Select(ExpectedSignal).ToArray();
 
     // Not a stereo launch contract. Only the endpoint identity is carried
     // forward. Its current presence and mix still need independent confirmation.
@@ -47,9 +47,13 @@ internal static partial class ReplayCalibrationRun
             return 0;
         }
         if (args is ["--playback-dual-minute-check", var fileName, var sha, var scratch])
+        {
             return DualMinute(Path.GetFullPath(fileName), sha, Path.GetFullPath(scratch));
+        }
         if (args is ["--playback-dual-minute-media", var path, var digest, var source, var sourceHash, var output])
+        {
             return DualMinute(Path.GetFullPath(path), digest, Path.GetFullPath(output), Path.GetFullPath(source), sourceHash);
+        }
         return 2;
     }
 
@@ -74,7 +78,7 @@ internal static partial class ReplayCalibrationRun
         };
         CheckPlaybackPlan(p, p, ReplayStorage.ObserveCapacity(folder).AvailableBytes,
             ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes);
-        Require(p.Context.Valid && p.Revision == DualPlanRevision && p.Fixture == DualFixture && p.Labels.SequenceEqual(Order)
+        Require(p.Context.Valid && p.Revision == DualPlanRevision && p.Fixture == DualFixture && p.Labels.SequenceEqual(s_order)
             && p.Context.Arguments.Contains("0:a:1") && p.ExactExport.Contains("0:a:1")
             && p.ExactValidation.Contains("0:a:1") && p.Inspection.Contains("0:a:1"),
             "The schedule lost a separate audio map.");
@@ -111,7 +115,9 @@ internal static partial class ReplayCalibrationRun
             Root = Path.GetDirectoryName(plan.InventoryFile)
         }, scratch);
         if (source != null)
+        {
             return RehearseMinute(p, digest, source, sourceHash, scratch, plan.Signals.Single(s => s.Case == "T01"));
+        }
         FreshPlaybackFolder(scratch);
         var simulated = p with
         {
@@ -164,7 +170,9 @@ internal static partial class ReplayCalibrationRun
         CheckGeneratedSignals(plan, digest, scratch, Refuse);
         int code = RunPlaybackBatch(simulated, plan, digest, null, clock, fixture, plan.Endpoint);
         if (code != 0)
+        {
             return code;
+        }
         var output = Path.Combine(simulated.Root, "private-readback");
         var loaded = ReplayCalibrationCatalog.LoadPlaybackFrom(output, p.Key, host.Identity);
         Require(loaded.Model?.Playback?.Key == p.Key && loaded.Model.Scope == plan.Endpoint.Scope
@@ -235,7 +243,7 @@ internal static partial class ReplayCalibrationRun
             hash,
             synthetic = true,
             activated = false,
-            checkedPaths = Order.Skip(3).ToArray(),
+            checkedPaths = s_order.Skip(3).ToArray(),
             alteredCopyRejected = true
         });
     }

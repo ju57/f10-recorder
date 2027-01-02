@@ -7,18 +7,18 @@ internal static partial class ReplayCalibrationRun
     // Deliver complete 10 ms packets, independently of the variable loop cadence.
     sealed class ScheduledPort(string id, bool other, long origin, Func<long> now) : IPlaybackSignalPort
     {
-        readonly float[] pcm = new float[960];
-        int index;
+        readonly float[] _pcm = new float[960];
+        int _index;
         public void Observe() { }
         public void Play() { }
-        public void Dispose() => Array.Clear(pcm);
+        public void Dispose() => Array.Clear(_pcm);
         public void Pump(IPlaybackPacketSink sink)
         {
-            while (index < 6000 && origin + (index + 1) * 100000L <= now())
+            while (_index < 6000 && origin + (_index + 1) * 100000L <= now())
             {
-                PlaybackSignal.Fill(other, index * 480, pcm);
-                sink.Packet(id, (ulong)index * 480, origin + (index + 1) * 100000L, 0, pcm);
-                index++;
+                PlaybackSignal.Fill(other, _index * 480, _pcm);
+                sink.Packet(id, (ulong)_index * 480, origin + (_index + 1) * 100000L, 0, _pcm);
+                _index++;
             }
         }
     }
@@ -36,13 +36,19 @@ internal static partial class ReplayCalibrationRun
         void Advance(long _)
         {
             long before = due - 3949;
-            if (clock < before) clock = Math.Min(clock + 20000, before);
+            if (clock < before)
+            {
+                clock = Math.Min(clock + 20000, before);
+            }
             else if (!injected)
             {
                 injected = true;
                 clock += skip ? 1200000 : 150858 + 1368;
             }
-            else clock += 20000;
+            else
+            {
+                clock += 20000;
+            }
         }
         try
         {
@@ -88,12 +94,18 @@ internal static partial class ReplayCalibrationRun
             int cutoffs = 0;
             void Status()
             {
-                if (schedule.Origin100ns == null || schedule.Cutoff100ns != null) return;
+                if (schedule.Origin100ns == null || schedule.Cutoff100ns != null)
+                {
+                    return;
+                }
                 if (!injected && clock >= origin + 29850 * ms && mode is not ("display" or "unmatched"))
                 {
                     injected = true;
                     clock += delay;
-                    if (mode == "lost") throw new IOException("Capture lost readiness.");
+                    if (mode == "lost")
+                    {
+                        throw new IOException("Capture lost readiness.");
+                    }
                 }
                 clock += cost;
             }
@@ -103,8 +115,13 @@ internal static partial class ReplayCalibrationRun
                 // Replay coarse wake intervals with up to 1 ms extra timer latency.
                 // The original fixed-step controls remain independent of the timer.
                 if (mode == "coarse" && PlaybackWait.TimerDelay(remaining) is long request)
+                {
                     clock += request == 0 ? 0 : request + ms;
-                else clock += step;
+                }
+                else
+                {
+                    clock += step;
+                }
             }
             long Present(byte id, PlaybackPresentation row)
             {
@@ -118,7 +135,10 @@ internal static partial class ReplayCalibrationRun
                 clock += 10 * ms;
                 long end = Qpc();
                 bool unmatched = id == 23 && mode == "unmatched";
-                if (unmatched) injected = true;
+                if (unmatched)
+                {
+                    injected = true;
+                }
                 row.Polls.Now = () => row.FirstQuery == null ? start : end;
                 long displayed = GpuPacingSource.AwaitDisplay(id, 1, start, flushes => flushes == 0
                     ? new(0, 0, 0, 0, 0, start)
@@ -142,7 +162,9 @@ internal static partial class ReplayCalibrationRun
                 // Preserve a regression in a later case without overwriting the baseline.
                 string file = failure != expected ? $"unexpected-{mode}-{step}-{cost}" : mode;
                 if (failure != null || expected != null || mode == "status" && step == 20000 && cost == 0)
+                {
                     Write(Path.Combine(root, file + ".json"), new { simulated = true, failure, schedule });
+                }
             }
             Require(injected && failure == expected, $"Unexpected {mode} schedule result: {failure ?? "accepted"}");
             if (mode == "unmatched")
@@ -198,19 +220,32 @@ internal static partial class ReplayCalibrationRun
                 cue.Matched == cue.Displayed && cue.Refresh == 42 && cue.Observed100ns.HasValue,
                 "Missing marker timing.");
             long offset = cue.Observed100ns.Value - origin - 30000 * ms;
-            if (mode == "display") Require(offset == 10 * ms + delay, "Display offset changed.");
+            if (mode == "display")
+            {
+                Require(offset == 10 * ms + delay, "Display offset changed.");
+            }
             if (mode == "status")
+            {
                 Require(schedule.Checks.Count(x => x.Validated - x.Safe == delay + cost) == 1,
                     "Injected worker delay missing from trace.");
+            }
             cases.Add(new { mode, step, cost, delay, offset, failure });
         }
 
         foreach (long step in new long[] { 20000, 18000, 21000, 23000, 25000, 27000, 30000, 31000 })
+        {
             foreach (long cost in new long[] { 0, 20000, 40000 })
+            {
                 Run("status", step, cost);
+            }
+        }
         foreach (long step in new long[] { 148279, 150858, 155000, 158338 })
+        {
             foreach (long cost in new long[] { 0, 90000, 150000 })
+            {
                 Run("coarse", step, cost);
+            }
+        }
         Run("display", delay: 100000);
         Run("display", delay: 100001, expected: late);
         Run("unmatched", expected: "DXGI statistics do not identify the displayed marker refresh.");

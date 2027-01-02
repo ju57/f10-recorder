@@ -9,15 +9,15 @@ internal sealed class NamedCalibrationTone : IDisposable
     internal const string Recipe = "GDI texture320x180-nearest-scale barcode25000 named-WASAPI-stereo-f32-48k-chirp220-440-1200peak-v1";
     const int Rate = 48000;
     internal const string StereoRecipe = "microphone-witness-left440-right660-1200peak-v1";
-    readonly float[] samples;
-    readonly string recipe;
-    readonly string file, endpointHash;
-    IAudioClient client;
-    IAudioRenderClient render;
-    uint capacity;
-    long frames;
-    int underruns;
-    bool started;
+    readonly float[] _samples;
+    readonly string _recipe;
+    readonly string _file, _endpointHash;
+    IAudioClient _client;
+    IAudioRenderClient _render;
+    uint _capacity;
+    long _frames;
+    int _underruns;
+    bool _started;
     sealed record Closure(string Recipe, string EndpointHash, long Frames, uint Queued, int Underruns, bool Stopped);
 
     internal static float[] Chirp()
@@ -45,15 +45,18 @@ internal sealed class NamedCalibrationTone : IDisposable
 
     NamedCalibrationTone(string root, string id, bool stereoMarkers)
     {
-        samples = stereoMarkers ? StereoMarkers() : Chirp();
-        recipe = stereoMarkers ? StereoRecipe : Recipe;
-        file = Path.Combine(root, "named-tone.json");
-        endpointHash = ReplayReferenceModel.Hash(id);
+        _samples = stereoMarkers ? StereoMarkers() : Chirp();
+        _recipe = stereoMarkers ? StereoRecipe : Recipe;
+        _file = Path.Combine(root, "named-tone.json");
+        _endpointHash = ReplayReferenceModel.Hash(id);
     }
 
     internal static NamedCalibrationTone Start(string root, string id, bool stereoMarkers = false)
     {
-        if (string.IsNullOrWhiteSpace(id)) throw new IOException("An explicit render endpoint is required.");
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            throw new IOException("An explicit render endpoint is required.");
+        }
         var tone = new NamedCalibrationTone(root, id, stereoMarkers);
         try { tone.Open(id); return tone; }
         catch { tone.Dispose(); throw; }
@@ -63,18 +66,21 @@ internal sealed class NamedCalibrationTone : IDisposable
 
     void Open(string id)
     {
-        client = OpenClient(id, false, out capacity, out _);
+        _client = OpenClient(id, false, out _capacity, out _);
         Guid iid = typeof(IAudioRenderClient).GUID;
-        Check(client.GetService(ref iid, out object service));
-        render = (IAudioRenderClient)service;
+        Check(_client.GetService(ref iid, out object service));
+        _render = (IAudioRenderClient)service;
         Pump();
-        Check(client.Start());
-        started = true;
+        Check(_client.Start());
+        _started = true;
     }
 
     internal static IAudioClient OpenClient(string id, bool loopback, out uint capacity, out string actual)
     {
-        if (string.IsNullOrWhiteSpace(id)) throw new IOException("An explicit render endpoint is required.");
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            throw new IOException("An explicit render endpoint is required.");
+        }
         IAudioClient client = null;
         var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(
             Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
@@ -86,7 +92,10 @@ internal sealed class NamedCalibrationTone : IDisposable
             Check(device.GetId(out actual));
             Check(device.GetState(out uint state));
             Check(((IMMEndpoint)device).GetDataFlow(out int flow));
-            if (!LoopbackAudio.SelectedRender(id, actual, state, flow)) throw new IOException("Render endpoint changed.");
+            if (!LoopbackAudio.SelectedRender(id, actual, state, flow))
+            {
+                throw new IOException("Render endpoint changed.");
+            }
             Guid iid = typeof(IAudioClient).GUID;
             Check(device.Activate(ref iid, 23, IntPtr.Zero, out object audio));
             client = (IAudioClient)audio;
@@ -96,67 +105,93 @@ internal sealed class NamedCalibrationTone : IDisposable
                 && Marshal.PtrToStructure<Guid>(format + 24) == new Guid("00000003-0000-0010-8000-00AA00389B71"));
             if (!floating || Marshal.ReadInt16(format, 2) != 2 || Marshal.ReadInt32(format, 4) != Rate
                 || Marshal.ReadInt16(format, 12) != 8 || Marshal.ReadInt16(format, 14) != 32)
+            {
                 throw new IOException("Expected stereo 48 kHz float32 output.");
+            }
             Guid session = Guid.NewGuid();
             // Shared, 300 ms. Loopback for the independent observer only.
             Check(client.Initialize(0, loopback ? 0x00020000u : 0x00080000u, 3_000_000, 0, format, ref session));
             Check(client.GetBufferSize(out capacity));
-            if (capacity is 0 or > Rate) throw new IOException("Unexpected render buffer size.");
+            if (capacity is 0 or > Rate)
+            {
+                throw new IOException("Unexpected render buffer size.");
+            }
             return client;
         }
         catch
         {
-            if (client != null) Marshal.ReleaseComObject(client);
+            if (client != null)
+            {
+                Marshal.ReleaseComObject(client);
+            }
             throw;
         }
         finally
         {
             Marshal.FreeCoTaskMem(format);
-            if (device != null) Marshal.ReleaseComObject(device);
+            if (device != null)
+            {
+                Marshal.ReleaseComObject(device);
+            }
             Marshal.ReleaseComObject(enumerator);
         }
     }
 
     internal void Pump()
     {
-        Check(client.GetCurrentPadding(out uint queued));
-        if (started && queued == 0) ++underruns;
-        uint count = checked(capacity - queued);
-        if (count == 0) return;
-        Check(render.GetBuffer(count, out IntPtr target));
+        Check(_client.GetCurrentPadding(out uint queued));
+        if (_started && queued == 0)
+        {
+            ++_underruns;
+        }
+        uint count = checked(_capacity - queued);
+        if (count == 0)
+        {
+            return;
+        }
+        Check(_render.GetBuffer(count, out IntPtr target));
         bool filled = false;
         try
         {
-            int offset = (int)(frames % Rate), first = Math.Min((int)count, Rate - offset);
-            Marshal.Copy(samples, offset * 2, target, first * 2);
-            if (first < count) Marshal.Copy(samples, 0, target + first * 8, ((int)count - first) * 2);
+            int offset = (int)(_frames % Rate), first = Math.Min((int)count, Rate - offset);
+            Marshal.Copy(_samples, offset * 2, target, first * 2);
+            if (first < count)
+            {
+                Marshal.Copy(_samples, 0, target + first * 8, ((int)count - first) * 2);
+            }
             filled = true;
         }
-        finally { Check(render.ReleaseBuffer(count, filled ? 0u : 2u)); }
-        frames += count;
+        finally { Check(_render.ReleaseBuffer(count, filled ? 0u : 2u)); }
+        _frames += count;
     }
 
     public void Dispose()
     {
-        if (client == null) return;
+        if (_client == null)
+        {
+            return;
+        }
         bool stopped = false;
         uint queued = 0;
         try
         {
-            if (started)
+            if (_started)
             {
-                Check(client.Stop());
-                Check(client.GetCurrentPadding(out queued));
+                Check(_client.Stop());
+                Check(_client.GetCurrentPadding(out queued));
                 stopped = true;
             }
         }
         finally
         {
-            if (render != null) Marshal.ReleaseComObject(render);
-            Marshal.ReleaseComObject(client);
-            client = null;
-            using var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
-            JsonSerializer.Serialize(output, new Closure(recipe, endpointHash, frames, queued, underruns, stopped));
+            if (_render != null)
+            {
+                Marshal.ReleaseComObject(_render);
+            }
+            Marshal.ReleaseComObject(_client);
+            _client = null;
+            using var output = new FileStream(_file, FileMode.CreateNew, FileAccess.Write);
+            JsonSerializer.Serialize(output, new Closure(_recipe, _endpointHash, _frames, queued, _underruns, stopped));
         }
     }
 
@@ -164,12 +199,17 @@ internal sealed class NamedCalibrationTone : IDisposable
     {
         string path = Path.Combine(root, "named-tone.json");
         using var file = File.OpenRead(path);
-        if (file.Length > 4096) throw new IOException("Oversized tone record.");
+        if (file.Length > 4096)
+        {
+            throw new IOException("Oversized tone record.");
+        }
         var result = JsonSerializer.Deserialize<Closure>(file);
         if (result?.Stopped != true || result.EndpointHash != ReplayReferenceModel.Hash(id)
             || result.Recipe != (stereoMarkers ? StereoRecipe : Recipe) || (stereoMarkers && result.Underruns != 0)
             || result.Frames < 60 * Rate + (long)result.Queued)
+        {
             throw new IOException("No complete selected-endpoint playback record.");
+        }
     }
 
     // Method slots through the last call used on each WASAPI interface.

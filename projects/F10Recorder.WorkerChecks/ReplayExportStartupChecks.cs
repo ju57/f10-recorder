@@ -22,14 +22,23 @@ internal static class ReplayExportStartupChecks
             double gap = Stopwatch.GetElapsedTime(last).TotalMilliseconds;
             maximumGap = Math.Max(maximumGap, gap);
             events.Enqueue(new { stage = "storage-start", at = clock.Elapsed.TotalMilliseconds, gap });
-            if (gap > 500) throw new IOException("Controlled startup storage evidence exceeded500ms.");
+            if (gap > 500)
+            {
+                throw new IOException("Controlled startup storage evidence exceeded500ms.");
+            }
             bool delay = stale && Volatile.Read(ref sealStarted) == 1 && Interlocked.CompareExchange(ref delayedObservation, 1, 0) == 0;
             Thread.Sleep(delay ? 600 : slowObservation ? 330 : 30); // The actual observation work consumes its freshness budget.
             gap = Stopwatch.GetElapsedTime(last).TotalMilliseconds;
             maximumGap = Math.Max(maximumGap, gap);
-            if (gap > 500) throw new IOException("Controlled startup scan including overhead exceeded500ms.");
+            if (gap > 500)
+            {
+                throw new IOException("Controlled startup scan including overhead exceeded500ms.");
+            }
             last = Stopwatch.GetTimestamp();
-            if (Volatile.Read(ref sealCompleted) == 1) afterSealObservations++;
+            if (Volatile.Read(ref sealCompleted) == 1)
+            {
+                afterSealObservations++;
+            }
             events.Enqueue(new { stage = "storage-complete", at = clock.Elapsed.TotalMilliseconds, gap });
         }
         string[] args = ["-hide_banner", "-loglevel", "warning", "-nostdin", "-re", "-f", "lavfi", "-i",

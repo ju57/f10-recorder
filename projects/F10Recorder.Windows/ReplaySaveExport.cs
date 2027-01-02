@@ -56,35 +56,35 @@ internal sealed record ReplayExportRequest(ReplaySessionInfo Info, ReplayInterva
         get; set;
     }
     internal bool ClosingProducers;
-    Func<ReplayPublicationLease> nativePublication;
-    bool nativePublicationUsed;
+    Func<ReplayPublicationLease> _nativePublication;
+    bool _nativePublicationUsed;
     internal void AttachNativePublication(Func<ReplayPublicationLease> open)
     {
-        if (open == null || nativePublication != null || ValidatedOutput != null || Integrity == null
+        if (open == null || _nativePublication != null || ValidatedOutput != null || Integrity == null
             || ManagedMux is not { Closed: true, InputHashesComplete: true, State: "Completed", Error: null, CloseError: null, ObservationError: null, FinalOutput: not null }
             || Recipe != ReplaySaveExport.PacketRecipe)
         {
             throw new IOException("Native publication requires one closed packet producer and its independent frozen proof.");
         }
-        nativePublication = open;
+        _nativePublication = open;
     }
     internal ReplayPublicationLease OpenPublication(ReplayPublicationLease.OpenTiming timing)
     {
-        if (nativePublication == null)
+        if (_nativePublication == null)
         {
             return new ReplayPublicationLease(Partial, timing);
         }
-        if (nativePublicationUsed)
+        if (_nativePublicationUsed)
         {
             throw new IOException("Native publication ownership is single-use and packet-only.");
         }
-        nativePublicationUsed = true;
+        _nativePublicationUsed = true;
         if (Recipe != ReplaySaveExport.PacketRecipe
             || ManagedMux is not { Closed: true, InputHashesComplete: true, State: "Completed", Error: null, CloseError: null, ObservationError: null, FinalOutput: not null })
         {
             throw new IOException("Native publication ownership is single-use and packet-only.");
         }
-        return nativePublication() ??
+        return _nativePublication() ??
             throw new IOException("Native publication factory returned no checked-object capability.");
     }
     internal ReplayManagedMuxReceipt ManagedMux

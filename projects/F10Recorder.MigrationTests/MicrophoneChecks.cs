@@ -19,13 +19,22 @@ namespace F10Recorder;
 internal static class MicrophoneChecks
 {
     const int Rate = 48000;
-    static readonly MicrophoneDevice Mic = new("input-A", "Studio microphone", MicrophoneAccess.Available, true);
-    static readonly MicrophoneDevice Other = new("input-B", Mic.Name, MicrophoneAccess.Available);
-    static void Check(bool ok, string error) { if (!ok) throw new InvalidDataException(error); }
+    static readonly MicrophoneDevice s_mic = new("input-A", "Studio microphone", MicrophoneAccess.Available, true);
+    static readonly MicrophoneDevice s_other = new("input-B", s_mic.Name, MicrophoneAccess.Available);
+    static void Check(bool ok, string error)
+    {
+        if (!ok)
+        {
+            throw new InvalidDataException(error);
+        }
+    }
 
     internal static int Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Fresh microphone fixture required.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Fresh microphone fixture required.");
+        }
         Directory.CreateDirectory(root);
         try
         {
@@ -49,15 +58,15 @@ internal static class MicrophoneChecks
         string path = Directory.CreateDirectory(Path.Combine(root, "migration")).FullName;
         var fresh = RecordingProfile.Load(path);
         Check(MicrophoneChoice.Load(fresh, []).Mode == "disabled", "Empty setup enabled.");
-        Check(MicrophoneChoice.Load(fresh, [Mic with { Access = MicrophoneAccess.Denied }]).Mode == "disabled",
+        Check(MicrophoneChoice.Load(fresh, [s_mic with { Access = MicrophoneAccess.Denied }]).Mode == "disabled",
             "Denied setup enabled.");
         File.WriteAllText(Path.Combine(path, "worker-state.json"), "{\"SchemaVersion\":1}");
-        Check(MicrophoneChoice.Load(RecordingProfile.Load(path), [Mic]).Mode == "disabled", "Partial profile opted in.");
+        Check(MicrophoneChoice.Load(RecordingProfile.Load(path), [s_mic]).Mode == "disabled", "Partial profile opted in.");
         File.WriteAllText(Path.Combine(path, "settings.json"), "{\"SchemaVersion\":1}");
-        Check(MicrophoneChoice.Load(RecordingProfile.Load(path), [Mic]).Mode == "disabled", "Old profile opted in.");
+        Check(MicrophoneChoice.Load(RecordingProfile.Load(path), [s_mic]).Mode == "disabled", "Old profile opted in.");
 
-        var input = new MicrophoneInput(MicrophoneChoice.Load(fresh, [Mic]));
-        input.Observe([Mic], 0);
+        var input = new MicrophoneInput(MicrophoneChoice.Load(fresh, [s_mic]));
+        input.Observe([s_mic], 0);
         var original = input.State;
         var mute = new MicrophoneCommand(original.Revision, MicrophoneAction.Mute);
         Check(input.Apply(mute, 2) && !input.Apply(mute, 2), "Repeated request toggled twice.");
@@ -76,24 +85,24 @@ internal static class MicrophoneChecks
         Check(stereo.All(s => s == 0) && input.State.Peak == null, "Invalid input contaminated playback.");
         input.Mix(stereo, 23, [0,0,0,0], 23, input.State.Revision);
         Check(input.State.Peak == 0, "Digital silence was reported as missing.");
-        input.Observe([Other], 27);
-        Check(!input.State.Audible && input.State.Choice.Id == Mic.Id, "Same name replaced the device.");
-        input.Observe([Other, Mic], 30);
+        input.Observe([s_other], 27);
+        Check(!input.State.Audible && input.State.Choice.Id == s_mic.Id, "Same name replaced the device.");
+        input.Observe([s_other, s_mic], 30);
         Check(input.State.Audible, "Same ID did not recover.");
-        Check(input.Select(input.State.Revision, Other.Id, [Other, Mic], 31) && !input.State.Audible &&
+        Check(input.Select(input.State.Revision, s_other.Id, [s_other, s_mic], 31) && !input.State.Audible &&
             !input.ToggleMute(31) && !input.Apply(mute, 31), "Selection transferred consent.");
 
         var setup = RecordingProfile.Load(Directory.CreateDirectory(Path.Combine(root, "first")).FullName);
         input.State.Choice.Store(setup.Settings);
         setup.Commit(setup.Settings, true, true, true);
-        bool retained = MicrophoneChoice.Load(setup, [Mic, Other]) == input.State.Choice;
-        var previous = new MicrophoneChoice(Mic.Id, Mic.Name, "enabled");
+        bool retained = MicrophoneChoice.Load(setup, [s_mic, s_other]) == input.State.Choice;
+        var previous = new MicrophoneChoice(s_mic.Id, s_mic.Name, "enabled");
         previous.Store(setup.Settings);
         setup.Commit(setup.Settings, true, true, true);
         var denied = MicrophoneChoice.Load(RecordingProfile.Load(Path.Combine(root, "first")),
-            [Mic with { Access = MicrophoneAccess.Denied }]);
+            [s_mic with { Access = MicrophoneAccess.Denied }]);
         var restored = new MicrophoneInput(denied);
-        restored.Observe([Mic], 32);
+        restored.Observe([s_mic], 32);
         Check(retained && !restored.State.Audible,
             $"Choice retained after commit = {retained}, active after denial = {restored.State.Audible}");
         using var wire = new MemoryStream();
@@ -121,7 +130,7 @@ internal static class MicrophoneChecks
     {
         string path = Directory.CreateDirectory(Path.Combine(root, "profile")).FullName;
         var profile = RecordingProfile.Load(path);
-        MicrophoneDevice[] devices = [Mic, Other];
+        MicrophoneDevice[] devices = [s_mic, s_other];
         var worker = new MicrophoneInput(MicrophoneChoice.Load(profile, devices));
         var control = new MicrophoneSelector();
         var body = new Border { Background = Ui.Surface, Padding = new Thickness(12), Child = control };
@@ -178,7 +187,7 @@ internal static class MicrophoneChecks
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
 
-        Refresh(Mic, Other);
+        Refresh(s_mic, s_other);
         Check(picker.SelectedIndex == 0 && picker.Items[0].ToString() != picker.Items[1].ToString(), "Ambiguous IDs.");
         picker.SelectedIndex = 1;
         Check(button.IsEnabled && AutomationProperties.GetName(button).StartsWith("Mute current microphone"),
@@ -209,7 +218,10 @@ internal static class MicrophoneChecks
             control.Update(client.Microphone);
             Check(worker.State.Audible == microphone && (microphone ? Bars() == 5 : Bars() == 0), "Gate or meter at " + stage);
             trace.Add(new { stage, from, position, playback, microphone, state = worker.State });
-            if (image != null) PlaybackChecks.RenderControl(body, body, Path.Combine(root, image + ".png"), 400, 126);
+            if (image != null)
+            {
+                PlaybackChecks.RenderControl(body, body, Path.Combine(root, image + ".png"), 400, 126);
+            }
         }
         Second("mixed", true, true, "mixed");
         var warning = control.GetLogicalDescendants().OfType<TextBlock>().Single(x => x.Name == "MicrophonePlaybackWarning");
@@ -242,11 +254,11 @@ internal static class MicrophoneChecks
         control.Update(Transfer(stale));
         Check(AutomationProperties.GetName(button) == "Unmute microphone" && Bars() == 0, "Stale UI revived mic.");
         Second("muted", true, false, "muted");
-        Refresh(Other with { Default = true });
+        Refresh(s_other with { Default = true });
         Check(!button.IsEnabled && !worker.ToggleMute(position) && picker.SelectedItem.ToString().Contains("unavailable"),
             "Missing microphone lost its identity.");
         Second("missing", true, false);
-        Refresh(Other with { Default = true }, Mic with { Default = false });
+        Refresh(s_other with { Default = true }, s_mic with { Default = false });
         Check(picker.SelectedIndex == 1, "Followed a changed default.");
         Second("returned-muted", true, false);
         Click("Unmute");
@@ -254,12 +266,12 @@ internal static class MicrophoneChecks
             "Shortcut did not toggle enabled input.");
         Save();
         Second("shortcut", true, true);
-        Refresh(Mic with { Access = MicrophoneAccess.Denied });
+        Refresh(s_mic with { Access = MicrophoneAccess.Denied });
         Check(!button.IsEnabled && !worker.ToggleMute(position) && picker.SelectedItem.ToString().Contains("access denied"),
             "Permission loss not visible.");
         Second("denied", true, false, "denied");
-        worker = new MicrophoneInput(MicrophoneChoice.Load(profile, [Mic]));
-        Refresh(Mic);
+        worker = new MicrophoneInput(MicrophoneChoice.Load(profile, [s_mic]));
+        Refresh(s_mic);
         Check(!worker.ToggleMute(position) && !worker.Apply(new(stale.Revision, MicrophoneAction.Enable), position),
             "Shortcut or stale command enabled after permission return.");
         Second("restored-disabled", true, false, "restored");

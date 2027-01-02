@@ -10,7 +10,11 @@ internal static class ReplayStagingNativeChecks
 {
     const long Cap = 536_870_912, Stop = 402_653_184, Floor = 60_000_000_000;
     const string CancelReason = "CONTROLLED-NATIVE-STAGED-CANCEL";
-    static void Need(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Need(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     static bool SamePublishedOutput(ReplayFileExtent a, ReplayFileExtent b) => a != null && b != null
         && a.Volume == b.Volume && a.Identity == b.Identity && a.Length == b.Length && a.AllocationUnit == b.AllocationUnit;
     internal static int IdentityChecks()
@@ -32,7 +36,10 @@ internal static class ReplayStagingNativeChecks
     }
     internal static int Prepare(string planFile, string root, string engineRoot, string product, string productionData)
     {
-        foreach (string path in new[] { planFile, root, engineRoot, product, productionData }) Need(Path.IsPathFullyQualified(path), "Absolute paths required.");
+        foreach (string path in new[] { planFile, root, engineRoot, product, productionData })
+        {
+            Need(Path.IsPathFullyQualified(path), "Absolute paths required.");
+        }
         Need(!File.Exists(planFile) && !Directory.Exists(root) && !File.Exists(root)
             && root.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "Fresh isolated admission/output required.");
         MediaDependency.RootDirectory = engineRoot; string engine = MediaDependency.ResolveExecutable();
@@ -68,7 +75,7 @@ internal static class ReplayStagingNativeChecks
     sealed class Source(string directory, string mode, Action guard, Action<string> admit,
         Action<ReplayExportProcessReceipt> record) : IReplaySessionSource
     {
-        readonly Native.ProcessJob job = new(recoverable: true);
+        readonly Native.ProcessJob _job = new(recoverable: true);
         internal ReplaySavePreparation Preparation;
         internal ReplaySaveTiming Timing;
         internal ReplayExportProcessReceipt Validation;
@@ -79,14 +86,14 @@ internal static class ReplayStagingNativeChecks
         internal int? StagePid;
         internal DateTime? StageBirth;
         internal Process StageWitness;
-        int active, unknown; bool sealedLaunch = true;
+        int _active, _unknown; bool _sealedLaunch = true;
         public ReplaySessionInfo ReplayInfo => new(directory, Path.Combine(directory, "segments.csv"), 6, 20, 60, "h264_nvenc", ".ts", false, true);
         public bool SupportsOwnedExport => true;
         public bool SupportsStagedPreparation => true;
         public bool PreserveEvidence => true;
         public bool Stopped => true;
-        public bool OutputProducerStopped => Volatile.Read(ref active) == 0 && Volatile.Read(ref unknown) == 0 && (Preparation?.Stopped ?? true);
-        public ReplayProducerProof ProducerProof => ReplayProducerProof.Current(job.Name, sealedLaunch);
+        public bool OutputProducerStopped => Volatile.Read(ref _active) == 0 && Volatile.Read(ref _unknown) == 0 && (Preparation?.Stopped ?? true);
+        public ReplayProducerProof ProducerProof => ReplayProducerProof.Current(_job.Name, _sealedLaunch);
         public string OutputDemandIdentity => "controlled-generated-native-staging-v1";
         public string Diagnostics => "Closed generated native-staging fixture; no capture or catalog qualification.";
         public double SaveCutoffAt(long _) => 6.75;
@@ -130,26 +137,30 @@ internal static class ReplayStagingNativeChecks
                     int input = actual.IndexOf("-i"); Need(input >= 0, "Staged input argument missing.");
                     actual.InsertRange(input, ["-readrate", "0.05", "-probesize", "32", "-analyzeduration", "0"]);
                 }
-                admit("stage-" + mode); sealedLaunch = false; changed(ProducerProof);
-                return new ReplayStagedProcess(MediaDependency.ExecutablePath, actual, Path.GetDirectoryName(partial), job, accepted, () => Check(check),
+                admit("stage-" + mode); _sealedLaunch = false; changed(ProducerProof);
+                return new ReplayStagedProcess(MediaDependency.ExecutablePath, actual, Path.GetDirectoryName(partial), _job, accepted, () => Check(check),
                     started: child =>
                     {
                         StagePid = child.Id; StageBirth = child.StartTime.ToUniversalTime(); StageWitness = Process.GetProcessById(child.Id); _ = StageWitness.SafeHandle;
                         Need(StageWitness.StartTime.ToUniversalTime() == StageBirth && !child.HasExited, "Exact retained staged child birth required.");
-                        sealedLaunch = true; changed(ProducerProof);
+                        _sealedLaunch = true; changed(ProducerProof);
                     },
-                    producerStopped: absent => { if (!absent) { sealedLaunch = false; changed(ProducerProof); } },
+                    producerStopped: absent => { if (!absent) { _sealedLaunch = false; changed(ProducerProof); } },
                     retainedOwner: new object[] { this, retained, files }, timeoutMilliseconds: 10000, outputLimitBytes: 16384);
             });
             return Preparation;
         }
         ReplayExportProcessReceipt Invoke(IReadOnlyList<string> arguments, Action<ReplayProducerProof> changed, Action check, IDisposable input)
         {
-            admit("export-or-validator"); Interlocked.Increment(ref active); sealedLaunch = false; changed(ProducerProof);
-            var receipt = ReplayExportProcess.Run(MediaDependency.ExecutablePath, arguments, directory, job,
-                started: _ => { sealedLaunch = true; changed(ProducerProof); }, producerStopped: absent => { if (!absent) { sealedLaunch = false; changed(ProducerProof); } },
+            admit("export-or-validator"); Interlocked.Increment(ref _active); _sealedLaunch = false; changed(ProducerProof);
+            var receipt = ReplayExportProcess.Run(MediaDependency.ExecutablePath, arguments, directory, _job,
+                started: _ => { _sealedLaunch = true; changed(ProducerProof); }, producerStopped: absent => { if (!absent) { _sealedLaunch = false; changed(ProducerProof); } },
                 timeoutMilliseconds: 20000, outputLimitBytes: 16384, checkStorage: () => Check(check), inputLease: input);
-            record(receipt); if (!receipt.ProducerAbsent) Interlocked.Exchange(ref unknown, 1); Interlocked.Decrement(ref active);
+            record(receipt); if (!receipt.ProducerAbsent)
+            {
+                Interlocked.Exchange(ref _unknown, 1);
+            }
+            Interlocked.Decrement(ref _active);
             Need(receipt.Success, "Actual media child failed: " + receipt.Failure + " " + receipt.Error + " " + receipt.StandardError); return receipt;
         }
         public void Export(IReadOnlyList<string> arguments, string snapshot) => throw new IOException("Request-aware native control required.");
@@ -179,9 +190,13 @@ internal static class ReplayStagingNativeChecks
                 var identity = lease.CheckedIdentity; lease.TransferTo(request); Validations++;
                 return result with { ExportRecipe = request.Recipe, CheckedOutput = identity };
             }
-            finally { lease.EndObservation(uncertain: !absent); if (absent) lease.Dispose(); }
+            finally { lease.EndObservation(uncertain: !absent); if (absent)
+            {
+                lease.Dispose();
+            }
+            }
         }
-        public void Dispose() { if (OutputProducerStopped) { StageWitness?.Dispose(); job.Dispose(); } }
+        public void Dispose() { if (OutputProducerStopped) { StageWitness?.Dispose(); _job.Dispose(); } }
     }
 
     internal static int Run(string planFile, string expectedHash)
@@ -195,11 +210,17 @@ internal static class ReplayStagingNativeChecks
         string[] shared = p.GetProperty("sharedFiles").EnumerateArray().Select(v => v.GetString()).ToArray();
         void Bindings()
         {
-            foreach (var file in p.GetProperty("files").EnumerateObject()) Need(ReplayWorkerLatencyPilot.Hash(file.Name, shared.Contains(file.Name)) == file.Value.GetString(), "Native binding changed: " + file.Name);
+            foreach (var file in p.GetProperty("files").EnumerateObject())
+            {
+                Need(ReplayWorkerLatencyPilot.Hash(file.Name, shared.Contains(file.Name)) == file.Value.GetString(), "Native binding changed: " + file.Name);
+            }
             string manifest = p.GetProperty("runtimeManifest").GetString();
             Need(new FileInfo(manifest).Length <= 262144, "Runtime byte bound.");
             var runtime = ReplayWorkerLatencyPilot.ParseRuntime(File.ReadAllBytes(manifest), p.GetProperty("files").GetProperty(manifest).GetString(), ReplayWorkerLatencyPilot.RuntimeFiles());
-            foreach (var file in runtime) Need(ReplayWorkerLatencyPilot.Hash(file.Key) == file.Value, "Runtime binding changed.");
+            foreach (var file in runtime)
+            {
+                Need(ReplayWorkerLatencyPilot.Hash(file.Key) == file.Value, "Runtime binding changed.");
+            }
             Need(ReplayWorkerLatencyPilot.Startup() == p.GetProperty("startup").GetString(), "Startup changed.");
         }
         Bindings(); MediaDependency.RootDirectory = p.GetProperty("engineRoot").GetString();
@@ -212,7 +233,11 @@ internal static class ReplayStagingNativeChecks
         void Guard()
         {
             Need(timer.Elapsed.TotalSeconds < 100, "Native whole work deadline;20s cleanup reserved.");
-            if (timer.Elapsed.TotalSeconds - lastScan < .1) return; lastScan = timer.Elapsed.TotalSeconds;
+            if (timer.Elapsed.TotalSeconds - lastScan < .1)
+            {
+                return;
+            }
+            lastScan = timer.Elapsed.TotalSeconds;
             var inventory = ReplayStorage.Inventory([root], new ReplayFiles(), 512, 64); long bytes = ReplayStorage.Bytes(inventory);
             peakBytes = Math.Max(peakBytes, bytes); peakFiles = Math.Max(peakFiles, inventory.Count);
             Need(bytes < Stop && ReplayStorage.ObserveCapacity(root).AvailableBytes >= Floor, "Native storage/floor bound.");
@@ -277,20 +302,31 @@ internal static class ReplayStagingNativeChecks
                             "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", pixels], oracle);
                         oracle.VerifyUnchanged();
                     }
-                    finally { if (decoded?.ProducerAbsent == true) oracle.Dispose(); }
+                    finally { if (decoded?.ProducerAbsent == true)
+                    {
+                        oracle.Dispose();
+                    }
+                    }
                     byte[] raw = File.ReadAllBytes(pixels); Need(raw.Length == 360 * 40, "Fallback ID geometry/count differs.");
                     for (int n = 0; n < 360; n++)
                     {
                         int value = 0;
-                        for (int b = 0; b < 20; b++) { byte a = raw[n * 40 + b], complement = raw[n * 40 + 20 + b]; Need((a < 70 || a > 180) && (complement < 70 || complement > 180) && (a > 128) != (complement > 128), "Ambiguous fallback picture ID."); if (a > 128) value |= 1 << b; }
+                        for (int b = 0; b < 20; b++) { byte a = raw[n * 40 + b], complement = raw[n * 40 + 20 + b]; Need((a < 70 || a > 180) && (complement < 70 || complement > 180) && (a > 128) != (complement > 128), "Ambiguous fallback picture ID."); if (a > 128)
+                        {
+                            value |= 1 << b;
+                        }
+                        }
                         Need(value == 45 + n, "Fallback changed ordered physical source picture IDs.");
                     }
                 }
-                else Need(!saved.Succeeded && source.CancellationInjected == 1 && saved.Error?.Contains(CancelReason, StringComparison.Ordinal) == true
+                else
+                {
+                    Need(!saved.Succeeded && source.CancellationInjected == 1 && saved.Error?.Contains(CancelReason, StringComparison.Ordinal) == true
                     && !Directory.EnumerateFiles(output, "*.mp4", SearchOption.AllDirectories).Any()
                     && source.Preparation.Timing.Aborted && (mode != "feed-cancel" || source.FeedStartedAtCancel > 0 && source.FeedCompletedAtCancel == 0
                         && source.FeedBytesAtCancel >= 65536 && source.FeedBytesAtCancel < source.CandidateInputBytes && source.ActualStageAliveAtCancel && source.Preparation.Timing.FeedJoined),
                     "Native staged cancellation published or failed to join actual process/feed: " + saved.Error);
+                }
                 cache.CloseAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
                 Need(originals.All(pair => ReplayWorkerLatencyPilot.Hash(pair.Key) == pair.Value), "Generated original input changed.");
                 using (var ledger = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(ProfileOwnership.RootDirectory, "replay-volume-reservations.json"))))

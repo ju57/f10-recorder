@@ -63,14 +63,19 @@ internal static partial class ReplayCalibrationRun
         // Under the collector's frozen-history leases verify all payloads before any
         // controls or capture. Preflight checks metadata and media lengths only.
         foreach (string file in Directory.EnumerateFiles(prior, "*", SearchOption.AllDirectories))
+        {
             Require(bound.ContainsKey(file), "Unexpected file in retained history.");
+        }
         foreach (var item in inventory.GetProperty("files").EnumerateArray())
         {
             string file = item.GetProperty("path").GetString();
             var info = new FileInfo(file);
             Require(!info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.Length == item.GetProperty("bytes").GetInt64(),
                 "Changed recovery file: " + file);
-            if (health == null && info.Extension is ".ts" or ".mp4") continue;
+            if (health == null && info.Extension is ".ts" or ".mp4")
+            {
+                continue;
+            }
             health?.Invoke();
             Require(HashFile(file) == bound[file], "Retained bytes changed: " + file);
         }
@@ -99,7 +104,7 @@ internal static partial class ReplayCalibrationRun
             && c.GetProperty("pendingControlProofCount").GetInt32() == 0 && c.GetProperty("rawReport").GetProperty("complete").GetBoolean()
             && c.GetProperty("seconds").GetDouble() == plan.RetainedElapsedSeconds
             && c.GetProperty("cumulativeManagedRows").GetInt32() == plan.RetainedChildren
-            && c.GetProperty("handoffs").EnumerateArray().Select(h => h.GetProperty("label").GetString()).SequenceEqual(Order.Take(5))
+            && c.GetProperty("handoffs").EnumerateArray().Select(h => h.GetProperty("label").GetString()).SequenceEqual(s_order.Take(5))
             && proof.GetProperty("archivedPlan").GetString() == bound[final] && proof.GetProperty("label").GetString() == "H01"
             && proof.GetProperty("resolved").GetBoolean() && !proof.GetProperty("liveDeadlineVerified").GetBoolean()
             && failure.GetProperty("result").GetString() == "failed-no-retry"
@@ -130,12 +135,12 @@ internal static partial class ReplayCalibrationRun
         var target = ReplayStorage.ObserveCapacity(Path.GetDirectoryName(plan.Root));
         var samples = new List<Sample>(); var primary = new List<ReplayCalibrationSourceReceipt>(); var legacy = new List<ReplayCalibrationSourceReceipt>();
         var identities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string label in Order.Take(5))
+        foreach (string label in s_order.Take(5))
         {
             string cell = Path.Combine(root, label), other = Path.Combine(cell, "legacy");
             string sampleFile = Path.Combine(cell, "sample.json"), pairedFile = Path.Combine(other, "sample.json"); Bound(sampleFile); Bound(pairedFile);
-            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(sampleFile), Json);
-            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(pairedFile), Json);
+            var sample = JsonSerializer.Deserialize<Sample>(File.ReadAllText(sampleFile), s_json);
+            var paired = JsonSerializer.Deserialize<Sample>(File.ReadAllText(pairedFile), s_json);
             var q = ReadBoundCompositeVariant(sample, cell, label, bound, target.Volume, target.AllocationUnit, 1800);
             var lq = ReadBoundCompositeVariant(paired, other, label, bound, target.Volume, target.AllocationUnit, 1800);
             RequireCompositePair(sample, paired, q, lq, 1800, ReplayCapacityPolicy.CoverageMilliseconds);
@@ -192,10 +197,12 @@ internal static partial class ReplayCalibrationRun
             Require(q.CaptureVolume == model.Volume && q.CapturePollGrowthBytes <= headroom.PollGrowthBytes
                 && q.CaptureStopGrowthBytes <= headroom.StopGrowthBytes, "Retained held-out growth exceeded the original headroom.");
             foreach (var s in new[] { samples[i], samples[i].LegacyOutput })
+            {
                 Require(s.Demand.Kind == ReplayOutputEvidenceKind.CalibratedEstimate && s.Demand.Revision == model.Revision
                     && model.CoversObservations(s.InputBytes, s.FinalBytes, s.FinalAllocation, s.CombinedPeakAllocation)
                     && s.WorkPeakAllocation <= ReplaySaveExport.WorkDemand(s.InputBytes, model.AllocationUnit).Total,
                     "Retained held-out evidence does not fit the frozen model.");
+            }
         }
         return new(samples.ToArray(), primary.ToArray(), legacy.ToArray(), model with { WindowProfile = profile });
     }

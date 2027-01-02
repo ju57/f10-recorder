@@ -2,28 +2,28 @@ namespace F10Recorder;
 
 internal sealed class WorkerRecorder : IWindowsRecorder
 {
-    readonly Action<Action> post;
-    readonly HotkeyWindow uiControl;
-    readonly CancellationTokenSource lifetime = new();
-    readonly HashSet<string> retiredInstances = [];
-    readonly Func<WorkerRequest, Task<WorkerReply>> send;
-    readonly Queue<WorkerRequest> submissions = new();
-    WorkerStatus status;
-    long sequence;
-    long capabilityRevision;
-    bool disposed, stopping, applying;
-    bool modeKnown = true;
+    readonly Action<Action> _post;
+    readonly HotkeyWindow _uiControl;
+    readonly CancellationTokenSource _lifetime = new();
+    readonly HashSet<string> _retiredInstances = [];
+    readonly Func<WorkerRequest, Task<WorkerReply>> _send;
+    readonly Queue<WorkerRequest> _submissions = new();
+    WorkerStatus _status;
+    long _sequence;
+    long _capabilityRevision;
+    bool _disposed, _stopping, _applying;
+    bool _modeKnown = true;
     volatile string _awaitingSourcePoll;
-    string pendingApply, applyInstance;
+    string _pendingApply, _applyInstance;
     public WorkerRecorder(string data, Action<Action> dispatch, bool paused, string controlTitle)
     {
         DataDirectory = WorkerIdentity.DataPath(data);
-        post = dispatch;
+        _post = dispatch;
         var reply = WorkerProtocol.EnsureWorker(DataDirectory, paused);
-        status = reply.Status ?? throw new IOException(reply.Error ?? "Recorder did not return status.");
-        sequence = status.Sequence;
-        uiControl = new HotkeyWindow(controlTitle + ".UI");
-        uiControl.CommandRequested += command =>
+        _status = reply.Status ?? throw new IOException(reply.Error ?? "Recorder did not return status.");
+        _sequence = _status.Sequence;
+        _uiControl = new HotkeyWindow(controlTitle + ".UI");
+        _uiControl.CommandRequested += command =>
         {
             switch (command)
             {
@@ -54,24 +54,24 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     internal WorkerRecorder(WorkerStatus initial, Func<WorkerRequest, Task<WorkerReply>> transport,
         string dataDirectory = null, Action<Action> dispatch = null)
     {
-        status = initial;
-        send = transport;
-        post = dispatch ?? (action => action());
+        _status = initial;
+        _send = transport;
+        _post = dispatch ?? (action => action());
         DataDirectory = dataDirectory ??
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
     }
-    public Settings Config => status.Config;
-    internal BuildIdentity Build => status.Phase == CapturePhase.Reconnecting ? null : status.Build;
-    public string NotificationDisplayName => status.NotificationDisplayName;
-    internal MicrophoneState Microphone => status.Microphone;
-    internal MicrophoneDevice[] MicrophoneDevices => status.MicrophoneDevices;
-    internal string MicrophoneError => status.MicrophoneError;
-    internal MicrophoneShortcutStatus MicrophoneShortcut => status.MicrophoneShortcut;
+    public Settings Config => _status.Config;
+    internal BuildIdentity Build => _status.Phase == CapturePhase.Reconnecting ? null : _status.Build;
+    public string NotificationDisplayName => _status.NotificationDisplayName;
+    internal MicrophoneState Microphone => _status.Microphone;
+    internal MicrophoneDevice[] MicrophoneDevices => _status.MicrophoneDevices;
+    internal string MicrophoneError => _status.MicrophoneError;
+    internal MicrophoneShortcutStatus MicrophoneShortcut => _status.MicrophoneShortcut;
     internal async Task SetMicrophoneAsync(MicrophoneCommand request)
     {
-        if (request == null || disposed || stopping || Applying || status.Stopping || Microphone == null ||
+        if (request == null || _disposed || _stopping || Applying || _status.Stopping || Microphone == null ||
             Microphone.Revision != request.Expected ||
-                status.Phase is CapturePhase.Unknown or CapturePhase.Reconnecting)
+                _status.Phase is CapturePhase.Unknown or CapturePhase.Reconnecting)
         {
             throw new InvalidOperationException("Refresh microphone status before changing it.");
         }
@@ -90,101 +90,101 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             throw new InvalidOperationException("The microphone change was not confirmed.");
         }
     }
-    public ProfileStatus ProfileStatus => status.ProfileStatus;
+    public ProfileStatus ProfileStatus => _status.ProfileStatus;
     public string DataDirectory
     {
         get;
     }
-    public bool Paused => status.Paused;
-    public bool Ready => status.Ready;
-    public CapturePhase Phase => status.Phase;
-    public Guid? RecoveryWarningId => status.RecoveryWarningId;
+    public bool Paused => _status.Paused;
+    public bool Ready => _status.Ready;
+    public CapturePhase Phase => _status.Phase;
+    public Guid? RecoveryWarningId => _status.RecoveryWarningId;
     // A busy worker with no request rows has not demonstrated queue support.
-    public bool CanSave => status.CanSave && (!status.Saving || status.ReplayRequests is { Length: > 0 });
-    public bool Saving => status.Saving;
-    public ReplayRequestStatus[] ReplayRequests => status.ReplayRequests ?? [];
+    public bool CanSave => _status.CanSave && (!_status.Saving || _status.ReplayRequests is { Length: > 0 });
+    public bool Saving => _status.Saving;
+    public ReplayRequestStatus[] ReplayRequests => _status.ReplayRequests ?? [];
     public Task CancelReplayAsync(Guid id)
     {
-        if (disposed || stopping)
+        if (_disposed || _stopping)
         {
             throw new InvalidOperationException("The recorder is stopping.");
         }
         return Command(new WorkerRequest { Command = "cancelReplay", ReplayRequestId = id });
     }
-    public bool Applying => applying || status.Applying;
+    public bool Applying => _applying || _status.Applying;
     internal bool SourceStatusPending => _awaitingSourcePoll != null;
-    public bool CaptureModeKnown => modeKnown && !Applying;
-    public bool ScreenshotInProgress => status.ScreenshotInProgress;
-    public string LastScreenshot => status.LastScreenshot;
-    public string State => status.State;
-    public bool SaveRegistered => status.SaveRegistered;
-    public bool OverlayRegistered => status.OverlayRegistered;
-    public bool ScreenshotRegistered => status.ScreenshotRegistered;
-    public string ApplicationName => status.ApplicationName;
-    public Guid WarningScope => status.WarningScope;
-    public Guid TargetSelection => status.TargetSelection;
-    public int CaptureProcessId => status.Metrics?.CaptureProcessId ?? 0;
-    public RecorderMetrics Metrics => status.Metrics;
-    public string EngineCapabilityContext => status.Instance + ":" + status.EngineCapabilityContext;
+    public bool CaptureModeKnown => _modeKnown && !Applying;
+    public bool ScreenshotInProgress => _status.ScreenshotInProgress;
+    public string LastScreenshot => _status.LastScreenshot;
+    public string State => _status.State;
+    public bool SaveRegistered => _status.SaveRegistered;
+    public bool OverlayRegistered => _status.OverlayRegistered;
+    public bool ScreenshotRegistered => _status.ScreenshotRegistered;
+    public string ApplicationName => _status.ApplicationName;
+    public Guid WarningScope => _status.WarningScope;
+    public Guid TargetSelection => _status.TargetSelection;
+    public int CaptureProcessId => _status.Metrics?.CaptureProcessId ?? 0;
+    public RecorderMetrics Metrics => _status.Metrics;
+    public string EngineCapabilityContext => _status.Instance + ":" + _status.EngineCapabilityContext;
     public event Action Changed, OpenSettingsRequested, OverlayRequested, QuitRequested, PreparingScreenshot;
     internal event Action<DevelopmentExit> DevelopmentQuitRequested;
     public event Action<RecorderNotice> Notification;
     public event Action<string, bool> Saved;
     internal void Update(WorkerStatus next, string polledAfterApply = null)
     {
-        if (disposed || next == null)
+        if (_disposed || next == null)
         {
             return;
         }
-        if (retiredInstances.Contains(next.Instance))
+        if (_retiredInstances.Contains(next.Instance))
         {
             return;
         }
-        bool newer = next.Instance != status.Instance || next.Revision > status.Revision;
+        bool newer = next.Instance != _status.Instance || next.Revision > _status.Revision;
         string previousContext = EngineCapabilityContext;
-        if (next.Instance != status.Instance)
+        if (next.Instance != _status.Instance)
         {
-            retiredInstances.Add(status.Instance);
-            status = next;
-            sequence = next.Sequence;
+            _retiredInstances.Add(_status.Instance);
+            _status = next;
+            _sequence = next.Sequence;
         }
-        else if (next.Revision >= status.Revision)
+        else if (next.Revision >= _status.Revision)
         {
-            status = next;
+            _status = next;
         }
         else
         {
             return;
         }
-        if (previousContext != EngineCapabilityContext || status.Applying ||
-            status.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown)
+        if (previousContext != EngineCapabilityContext || _status.Applying ||
+            _status.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown)
         {
-            capabilityRevision++;
+            _capabilityRevision++;
         }
-        if (!status.Applying && pendingApply != null &&
-            (status.CompletedApply == pendingApply || status.Instance != applyInstance))
+        if (!_status.Applying && _pendingApply != null &&
+            (_status.CompletedApply == _pendingApply || _status.Instance != _applyInstance))
         {
-            modeKnown = true;
-            pendingApply = null;
+            _modeKnown = true;
+            _pendingApply = null;
         }
-        if (pendingApply == null)
+        if (_pendingApply == null)
         {
-            modeKnown = !status.Applying;
+            _modeKnown = !_status.Applying;
         }
         // A poll started after an unconfirmed command can identify the
         // current source even if the command never reached this worker.
         // Only a matching completion or a new worker releases exclusion.
-        if (pendingApply == null || newer && polledAfterApply == pendingApply)
+        if (_pendingApply == null || newer && polledAfterApply == _pendingApply)
         {
             _awaitingSourcePoll = null;
         }
         foreach (var item in next.Events)
         {
-            if (item.Sequence <= sequence)
+            if (item.Sequence <= _sequence)
             {
                 continue;
             }
-            sequence = item.Sequence;
+            _sequence = item.Sequence;
             switch (item.Kind)
             {
                 case "settings":
@@ -197,8 +197,8 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                     QuitRequested?.Invoke();
                     break;
                 case "developmentQuit":
-                    if (status.Development && status.Paused && !status.Saving && !status.Applying &&
-                        item.Exit?.IsCurrent(status.Instance, Environment.ProcessId) == true)
+                    if (_status.Development && _status.Paused && !_status.Saving && !_status.Applying &&
+                        item.Exit?.IsCurrent(_status.Instance, Environment.ProcessId) == true)
                     {
                         DevelopmentQuitRequested?.Invoke(item.Exit);
                     }
@@ -216,7 +216,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         }
         Changed?.Invoke();
     }
-    internal bool CorrelatedScreenshots => status.CorrelatedScreenshots;
+    internal bool CorrelatedScreenshots => _status.CorrelatedScreenshots;
     internal Func<Task<bool>> WaitForNoticeExit
     {
         get; set;
@@ -234,18 +234,18 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             return;
         }
         _preparingSequence = item.Sequence;
-        string instance = status.Instance;
+        string instance = _status.Instance;
         try
         {
             PreparingScreenshot?.Invoke();
             if (WaitForNoticeExit != null)
             {
-                bool exited = await WaitForNoticeExit().WaitAsync(TimeSpan.FromMilliseconds(1500), lifetime.Token);
+                bool exited = await WaitForNoticeExit().WaitAsync(TimeSpan.FromMilliseconds(1500), _lifetime.Token);
                 if (!exited)
                 {
                     return;
                 }
-                if (disposed || instance != status.Instance || !ScreenshotInProgress ||
+                if (_disposed || instance != _status.Instance || !ScreenshotInProgress ||
                     (CorrelatedScreenshots && string.IsNullOrEmpty(item.Message)) ||
                     _preparingSequence != item.Sequence || item.CreatedQpc <= 0 ||
                     System.Diagnostics.Stopwatch.GetElapsedTime(item.CreatedQpc) >= TimeSpan.FromSeconds(2))
@@ -253,12 +253,12 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                     return;
                 }
             }
-            if (!disposed && !stopping)
+            if (!_disposed && !_stopping)
             {
                 await Command(new WorkerRequest { Command = "screenshotPrepared", OperationId = item.Message });
             }
         }
-        catch (OperationCanceledException) when (disposed)
+        catch (OperationCanceledException) when (_disposed)
         {
             // The UI no longer owns this request. Leave the worker timeout in charge.
         }
@@ -270,34 +270,34 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     }
     async Task Poll()
     {
-        while (!lifetime.IsCancellationRequested)
+        while (!_lifetime.IsCancellationRequested)
         {
             try
             {
                 string afterApply = _awaitingSourcePoll;
                 var reply = await WorkerProtocol.CallAsync(DataDirectory,
-                    new WorkerRequest { AttachUi = true, AfterEvent = sequence }, lifetime.Token).ConfigureAwait(false);
-                post(() => Update(reply.Status, afterApply));
+                    new WorkerRequest { AttachUi = true, AfterEvent = _sequence }, _lifetime.Token).ConfigureAwait(false);
+                _post(() => Update(reply.Status, afterApply));
             }
             catch (Exception ex) when (ex is IOException or OperationCanceledException)
             {
-                if (lifetime.IsCancellationRequested)
+                if (_lifetime.IsCancellationRequested)
                 {
                     break;
                 }
                 Log.Write("Recorder connection unavailable: " + ex.Message);
-                post(() => ConnectionLost(ex));
+                _post(() => ConnectionLost(ex));
                 if (ex is WorkerProtocolMismatchException)
                 {
                     break;
                 }
-                if (!stopping && WorkerProtocol.WasStopped(DataDirectory))
+                if (!_stopping && WorkerProtocol.WasStopped(DataDirectory))
                 {
-                    stopping = true;
-                    post(() => QuitRequested?.Invoke());
+                    _stopping = true;
+                    _post(() => QuitRequested?.Invoke());
                     break;
                 }
-                if (!stopping)
+                if (!_stopping)
                 {
                     try
                     {
@@ -311,7 +311,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             }
             try
             {
-                await Task.Delay(250, lifetime.Token).ConfigureAwait(false);
+                await Task.Delay(250, _lifetime.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -322,19 +322,19 @@ internal sealed class WorkerRecorder : IWindowsRecorder
 
     internal void ConnectionLost(Exception error)
     {
-        if (disposed)
+        if (_disposed)
         {
             return;
         }
-        capabilityRevision++;
-        modeKnown = false;
-        status.Ready = false;
-        status.CanSave = false;
-        status.Phase = CapturePhase.Reconnecting;
-        status.State = "Recorder unavailable · reconnecting…";
+        _capabilityRevision++;
+        _modeKnown = false;
+        _status.Ready = false;
+        _status.CanSave = false;
+        _status.Phase = CapturePhase.Reconnecting;
+        _status.State = "Recorder unavailable · reconnecting…";
         if (error is WorkerProtocolMismatchException)
         {
-            status.State = error.Message;
+            _status.State = error.Message;
             Notification?.Invoke(new("Recorder build mismatch", error.Message, NotificationKind.Warning, 6000));
         }
         Changed?.Invoke();
@@ -346,15 +346,15 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         // or while its reply waits for the UI thread.
         string afterApply = _awaitingSourcePoll;
         var reply = ensureWorker();
-        post(() => Update(reply.Status, afterApply));
+        _post(() => Update(reply.Status, afterApply));
     }
 
     internal event Action<WorkerReply> ReplayAdmission;
 
     async Task Command(WorkerRequest request)
     {
-        var reply = await (send == null ? WorkerProtocol.SendAsync(DataDirectory, request, lifetime.Token) :
-            send(request));
+        var reply = await (_send == null ? WorkerProtocol.SendAsync(DataDirectory, request, _lifetime.Token) :
+            _send(request));
         Update(reply.Status);
         if (reply.Error != null)
         {
@@ -371,7 +371,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     }
     async void Fire(string command, bool value = false)
     {
-        if (disposed || stopping)
+        if (_disposed || _stopping)
         {
             return;
         }
@@ -387,7 +387,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
 
     void ReportCommandFailure(Exception error)
     {
-        if (!disposed)
+        if (!_disposed)
         {
             Notification?.Invoke(new("Recorder command failed", error.Message, NotificationKind.Warning, 6000));
         }
@@ -400,18 +400,18 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     // Separate concurrent pipe connections could let a later press take the last slot.
     public void SaveReplay()
     {
-        if (Applying || disposed || stopping)
+        if (Applying || _disposed || _stopping)
         {
             return;
         }
-        if (submissions.Count >= 3)
+        if (_submissions.Count >= 3)
         {
             Notification?.Invoke(new("Replay not saved", "Three replay requests are awaiting confirmation.",
                 NotificationKind.Warning, 6000));
             return;
         }
-        submissions.Enqueue(new WorkerRequest { Command = "save" }.ForDispatch());
-        if (submissions.Count == 1)
+        _submissions.Enqueue(new WorkerRequest { Command = "save" }.ForDispatch());
+        if (_submissions.Count == 1)
         {
             _ = SubmitInOrder();
         }
@@ -419,12 +419,12 @@ internal sealed class WorkerRecorder : IWindowsRecorder
 
     async Task SubmitInOrder()
     {
-        string instance = status.Instance;
-        while (!disposed && !stopping && submissions.TryPeek(out var request))
+        string instance = _status.Instance;
+        while (!_disposed && !_stopping && _submissions.TryPeek(out var request))
         {
             try
             {
-                if (instance != status.Instance)
+                if (instance != _status.Instance)
                 {
                     throw new InvalidOperationException("The recorder restarted before confirming this request.");
                 }
@@ -436,7 +436,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             }
             finally
             {
-                submissions.Dequeue();
+                _submissions.Dequeue();
             }
         }
     }
@@ -489,25 +489,25 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public Task RepairMediaAsync() => ApplyCommand(new WorkerRequest { Command = "repairMedia" });
     public async Task<RecordingEngineCapabilities> ProbeMediaAsync()
     {
-        long revision = capabilityRevision;
-        string instance = status.Instance, context = status.EngineCapabilityContext;
+        long revision = _capabilityRevision;
+        string instance = _status.Instance, context = _status.EngineCapabilityContext;
         var request = new WorkerRequest { Command = "probeMedia" };
-        var reply = await (send == null ? WorkerProtocol.CallAsync(DataDirectory, request, lifetime.Token) :
-            send(request));
+        var reply = await (_send == null ? WorkerProtocol.CallAsync(DataDirectory, request, _lifetime.Token) :
+            _send(request));
         if (reply.Error != null)
         {
             throw new InvalidOperationException(reply.Error);
         }
-        if (revision != capabilityRevision || status.Instance != instance ||
-            status.EngineCapabilityContext != context ||
+        if (revision != _capabilityRevision || _status.Instance != instance ||
+            _status.EngineCapabilityContext != context ||
             reply.Status == null || reply.Status.Instance != instance ||
                 reply.Status.EngineCapabilityContext != context)
         {
             throw new IOException("Recorder changed during the engine check. Check again.");
         }
         Update(reply.Status);
-        if (revision != capabilityRevision || status.Applying ||
-            status.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown)
+        if (revision != _capabilityRevision || _status.Applying ||
+            _status.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown)
         {
             throw new IOException("Recorder became unavailable during the engine check. Check again.");
         }
@@ -522,17 +522,17 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             throw new InvalidOperationException("Wait for the current settings change.");
         }
         request.OperationId = Guid.NewGuid().ToString("N");
-        pendingApply = request.OperationId;
-        applyInstance = status.Instance;
-        modeKnown = false;
-        string instance = status.Instance;
-        long revision = status.Revision;
-        applying = true;
+        _pendingApply = request.OperationId;
+        _applyInstance = _status.Instance;
+        _modeKnown = false;
+        string instance = _status.Instance;
+        long revision = _status.Revision;
+        _applying = true;
         Changed?.Invoke();
         try
         {
-            var reply = await (send == null ? WorkerProtocol.CallAsync(DataDirectory, request, lifetime.Token) :
-                send(request));
+            var reply = await (_send == null ? WorkerProtocol.CallAsync(DataDirectory, request, _lifetime.Token) :
+                _send(request));
             // A completion from before this operation cannot release its privacy
             // hold. Newer polls and replacement-worker status keep normal ordering.
             if (reply.Status != null && (reply.Status.Instance != instance || reply.Status.Revision > revision))
@@ -545,22 +545,22 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             }
             if (reply.Status == null || reply.Status.Instance != instance || reply.Status.Revision <= revision ||
                 reply.Status.CompletedApply != request.OperationId || reply.Status.Applying ||
-                status.Instance != instance || status.CompletedApply != request.OperationId || status.Applying ||
-                request.Settings != null && status.Config?.AudioTracks != request.Settings.AudioTracks)
+                _status.Instance != instance || _status.CompletedApply != request.OperationId || _status.Applying ||
+                request.Settings != null && _status.Config?.AudioTracks != request.Settings.AudioTracks)
             {
                 throw new IOException("The recorder did not confirm this settings change. Your edits are retained; reconnect and check the applied settings before retrying.");
             }
         }
         finally
         {
-            _awaitingSourcePoll = pendingApply;
-            applying = false;
+            _awaitingSourcePoll = _pendingApply;
+            _applying = false;
             Changed?.Invoke();
         }
     }
     void RequireConfirmedSaves()
     {
-        if (submissions.Count > 0)
+        if (_submissions.Count > 0)
         {
             throw new InvalidOperationException("Wait for the recorder to confirm the replay requests.");
         }
@@ -570,7 +570,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     internal async Task StopAsync(DevelopmentExit exit)
     {
         RequireConfirmedSaves();
-        stopping = true;
+        _stopping = true;
         try
         {
             if (exit != null)
@@ -578,7 +578,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 await Command(new WorkerRequest { Command = "quit", Exit = exit });
                 return;
             }
-            using var worker = System.Diagnostics.Process.GetProcessById(status.WorkerProcessId);
+            using var worker = System.Diagnostics.Process.GetProcessById(_status.WorkerProcessId);
             if (worker.HasExited)
             {
                 return;
@@ -590,19 +590,19 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         }
         catch
         {
-            stopping = false;
+            _stopping = false;
             throw;
         }
     }
     // UI shutdown detaches only. Explicit Quit separately acknowledges worker shutdown.
     public void Dispose()
     {
-        if (disposed)
+        if (_disposed)
         {
             return;
         }
-        disposed = true;
-        lifetime.Cancel();
-        uiControl?.Dispose();
+        _disposed = true;
+        _lifetime.Cancel();
+        _uiControl?.Dispose();
     }
 }

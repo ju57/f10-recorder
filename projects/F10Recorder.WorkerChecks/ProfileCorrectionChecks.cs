@@ -18,7 +18,10 @@ internal static partial class ProfileCorrectionChecks
         {
             StageEngine(engineSource, engineRoot, data);
             ProfileOwnership.RootDirectory = Path.Combine(data, "ownership");
-            foreach (string name in new[] { "held-stopped", "held-paused", "read-lease-failure", "future-settings", "interrupted", "backup-collision", "startup-callback-failure" }) Scenario(name);
+            foreach (string name in new[] { "held-stopped", "held-paused", "read-lease-failure", "future-settings", "interrupted", "backup-collision", "startup-callback-failure" })
+            {
+                Scenario(name);
+            }
             Require(StartupValue() == startupBefore, "The actual Windows startup value or kind changed.");
             report["result"] = "passed";
         }
@@ -47,17 +50,29 @@ internal static partial class ProfileCorrectionChecks
             if (name != "startup-callback-failure") { document.Remove("SchemaVersion"); document["FramesPerSecond"] = 999; }
             document["SelectedPlaybackDeviceId"] = "missing-fixture-playback";
             document["MicrophoneMuted"] = false; document["MicrophoneLevel"] = 0;
-            if (name == "future-settings") document["SchemaVersion"] = 999;
+            if (name == "future-settings")
+            {
+                document["SchemaVersion"] = 999;
+            }
             File.WriteAllText(settingsPath, document.ToJsonString());
             bool pausedIntent = name is "held-paused" or "startup-callback-failure";
             File.WriteAllText(statePath, pausedIntent
                 ? "{\"SchemaVersion\":1,\"Paused\":true,\"UserStopped\":false,\"ActivationRequired\":true,\"OpaqueState\":{\"Checkpoint\":0,\"AutoResume\":false}}"
                 : "{\"Paused\":false,\"UserStopped\":true,\"ActivationRequired\":true,\"OpaqueState\":{\"Checkpoint\":0,\"AutoResume\":false}}");
-            if (name == "interrupted") File.WriteAllText(Path.Combine(profile, "profile-migration.json"), "{\"phase\":\"fixture-interrupted\"}");
+            if (name == "interrupted")
+            {
+                File.WriteAllText(Path.Combine(profile, "profile-migration.json"), "{\"phase\":\"fixture-interrupted\"}");
+            }
             byte[] originalSettings = File.ReadAllBytes(settingsPath), originalState = File.ReadAllBytes(statePath);
             File.WriteAllBytes(Path.Combine(profile, "settings.input.json"), originalSettings); File.WriteAllBytes(Path.Combine(profile, "state.input.json"), originalState);
-            if (name == "backup-collision") File.WriteAllText(statePath + ".original-" + Hash(originalState), "Deliberately conflicting fixture backup; must not be replaced.");
-            if (name == "startup-callback-failure") File.WriteAllText(Path.Combine(profile, "fixture-reject-startup.txt"), "Reject only the task's supplied startup callback, not Windows startup.");
+            if (name == "backup-collision")
+            {
+                File.WriteAllText(statePath + ".original-" + Hash(originalState), "Deliberately conflicting fixture backup; must not be replaced.");
+            }
+            if (name == "startup-callback-failure")
+            {
+                File.WriteAllText(Path.Combine(profile, "fixture-reject-startup.txt"), "Reject only the task's supplied startup callback, not Windows startup.");
+            }
             string retained = Path.Combine(profile, "buffer", "session-preserved", "existing.ts"); Directory.CreateDirectory(Path.GetDirectoryName(retained));
             File.WriteAllText(retained, "Retained cache sentinel, not playable footage.");
             string saved = Path.Combine(profile, "saved.mp4"); File.WriteAllText(saved, "Saved-media preservation sentinel, not playable footage.");
@@ -82,7 +97,10 @@ internal static partial class ProfileCorrectionChecks
                 }))
                 {
                     var next = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(initial.Status.Config, WorkerProtocol.Json), WorkerProtocol.Json); next.FramesPerSecond = 30;
-                    if (name == "held-paused") next.PlaybackEndpointId = "fixture-B";
+                    if (name == "held-paused")
+                    {
+                        next.PlaybackEndpointId = "fixture-B";
+                    }
                     FileStream readLease = name == "read-lease-failure" ? new FileStream(settingsPath, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
                     Exception rejection = null;
                     try { client.ApplyAsync(next, false).GetAwaiter().GetResult(); }
@@ -117,8 +135,14 @@ internal static partial class ProfileCorrectionChecks
                                 "Failure after completed writes did not roll back the previous valid effective settings.");
                             Require(File.ReadAllLines(Path.Combine(profile, "fixture-startup-intent.txt")).SequenceEqual(new[] { "false" }), "The failed fixture callback did not receive exactly one explicit false intent.");
                         }
-                        else Require(!File.Exists(Path.Combine(profile, "fixture-startup-intent.txt")), "Rejected correction invoked the startup callback.");
-                        if (name == "read-lease-failure") Require(Path.Exists(Path.Combine(profile, "profile-migration.json")), "The interrupted write lost its retained recovery journal.");
+                        else
+                        {
+                            Require(!File.Exists(Path.Combine(profile, "fixture-startup-intent.txt")), "Rejected correction invoked the startup callback.");
+                        }
+                        if (name == "read-lease-failure")
+                        {
+                            Require(Path.Exists(Path.Combine(profile, "profile-migration.json")), "The interrupted write lost its retained recovery journal.");
+                        }
                     }
                     var reconnect = WorkerProtocol.EnsureWorker(profile, true, "must-not-launch-another-worker.exe", false);
                     Require(reconnect.Status.Instance == initial.Status.Instance && reconnect.Status.WorkerProcessId == worker.Id, "Reconnect replaced the task-owned worker."); AssertHeld(reconnect.Status);
@@ -139,7 +163,13 @@ internal static partial class ProfileCorrectionChecks
                         settingsHash = MediaDependency.Hash(settingsPath), stateHash = MediaDependency.Hash(statePath), retainedHash, savedHash });
                 }
             }
-            finally { if (worker != null) Quit(); }
+            finally
+            {
+                if (worker != null)
+                {
+                    Quit();
+                }
+            }
 
             Task<WorkerReply> Call(WorkerRequest request)
             {
@@ -149,7 +179,10 @@ internal static partial class ProfileCorrectionChecks
             Process Launch()
             {
                 var info = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
-                foreach (string argument in new[] { "--profile-correction-worker", profile, "--ownership-root", ProfileOwnership.RootDirectory, "--engine-root", engineRoot }) info.ArgumentList.Add(argument);
+                foreach (string argument in new[] { "--profile-correction-worker", profile, "--ownership-root", ProfileOwnership.RootDirectory, "--engine-root", engineRoot })
+                {
+                    info.ArgumentList.Add(argument);
+                }
                 return Process.Start(info) ?? throw new IOException("The task-owned paused worker did not start.");
             }
             void Quit()
@@ -192,7 +225,10 @@ internal static partial class ProfileCorrectionChecks
         MediaDependency.RootDirectory = root;
         string package = Path.Combine(root, "ffmpeg-" + MediaDependency.PackageVersion), bin = Path.Combine(package, "bin");
         if (!reuseOnly) { TrustedStorage.CreatePrivateDirectory(root); TrustedStorage.CreatePrivateDirectory(package); TrustedStorage.CreatePrivateDirectory(bin); }
-        if (reuseOnly) Require(File.Exists(MediaDependency.ExecutablePath), "Read-only retained engine is unavailable; provisioning is forbidden.");
+        if (reuseOnly)
+        {
+            Require(File.Exists(MediaDependency.ExecutablePath), "Read-only retained engine is unavailable; provisioning is forbidden.");
+        }
         if (!reuseOnly && !File.Exists(MediaDependency.ExecutablePath))
         {
             using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -215,5 +251,11 @@ internal static partial class ProfileCorrectionChecks
     }
     static string Hash(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
     static string HashText(string text) => Hash(System.Text.Encoding.UTF8.GetBytes(text));
-    static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
 }

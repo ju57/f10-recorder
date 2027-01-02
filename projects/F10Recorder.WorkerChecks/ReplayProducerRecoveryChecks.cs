@@ -16,13 +16,24 @@ internal static class ReplayProducerRecoveryChecks
     static extern IntPtr OpenJobObject(uint access, bool inherit, string name);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     sealed record Ready(ReplayProducerProof Proof, string Owner, int ChildId, long ChildStartedUtcTicks);
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new IOException(message);
+        }
+    }
     static Process Start(params string[] args)
     {
         var info = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
             info.ArgumentList.Add(Assembly.GetEntryAssembly().Location);
-        foreach (var arg in args) info.ArgumentList.Add(arg);
+        }
+        foreach (var arg in args)
+        {
+            info.ArgumentList.Add(arg);
+        }
         return Process.Start(info);
     }
     internal static int WaitingChild(string root)
@@ -47,7 +58,10 @@ internal static class ReplayProducerRecoveryChecks
         try
         {
             var wait = Stopwatch.StartNew();
-            while (!File.Exists(ready) && !worker.HasExited && wait.ElapsedMilliseconds < 6000) await Task.Delay(10);
+            while (!File.Exists(ready) && !worker.HasExited && wait.ElapsedMilliseconds < 6000)
+            {
+                await Task.Delay(10);
+            }
             var proof = JsonSerializer.Deserialize<ReplayProducerProof>(File.ReadAllBytes(ready));
             Require(proof.WorkerId == worker.Id && !proof.ConfirmedAbsent(), "Live waiting worker identity was lost.");
             string probe = Guid.NewGuid().ToString("N");
@@ -96,7 +110,10 @@ internal static class ReplayProducerRecoveryChecks
     }
     internal static int Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Use a fresh recovery evidence directory.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Use a fresh recovery evidence directory.");
+        }
         Directory.CreateDirectory(root);
         int failed = 0; var checks = new List<object>();
         void Check(string name, Action action)
@@ -110,6 +127,7 @@ internal static class ReplayProducerRecoveryChecks
             Require(!ReplayProducerProof.Current(job.Name, true).ConfirmedAbsent(), "An empty job must not discharge a living worker's future writes.");
         });
         foreach (bool sealedLaunch in new[] { true, false })
+        {
             Check(sealedLaunch ? "crash-recovery-waits-for-native-job-then-requires-explicit-resume" : "interrupted-launch-retains-unknown-growth", () =>
             {
                 string folder = Path.Combine(root, sealedLaunch ? "sealed" : "unsealed"); Directory.CreateDirectory(folder);
@@ -166,10 +184,14 @@ internal static class ReplayProducerRecoveryChecks
                 finally
                 {
                     if (!leader.HasExited) { leader.Kill(); leader.WaitForExit(5000); }
-                    if (retainedJob != IntPtr.Zero) CloseHandle(retainedJob);
+                    if (retainedJob != IntPtr.Zero)
+                    {
+                        CloseHandle(retainedJob);
+                    }
                     if (child != null) { Require(child.WaitForExit(5000), "Owned child cleanup is unconfirmed."); child.Dispose(); }
                 }
             });
+        }
         Check("confirmed-storage-stop-survives-worker-replacement-with-proof", () =>
         {
             string profile = Path.Combine(root, "normal-profile"), security = Path.Combine(root, "normal-security"); Directory.CreateDirectory(profile);

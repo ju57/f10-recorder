@@ -8,9 +8,13 @@ internal static class ReplayStorageSafetyChecks
 {
     const string Volume = @"\\?\Volume{00000000-0000-0000-0000-000000000001}\";
     const string OtherVolume = @"\\?\Volume{00000000-0000-0000-0000-000000000002}\";
-    static readonly ReplayCaptureHeadroom ControlledHeadroom = new(new string('A', 64), Volume, 4096, 4096, 8192, ReplayCapacityPolicy.CoverageMilliseconds);
-    static ReplayStorageAssessment Assess(long bytes, ReplayCaptureHeadroom headroom = null) => ReplayStorageSafety.Assess(new(Volume, 4096, bytes), headroom ?? ControlledHeadroom);
-    static void Require(bool condition, string error) { if (!condition) throw new Exception(error); }
+    static readonly ReplayCaptureHeadroom s_controlledHeadroom = new(new string('A', 64), Volume, 4096, 4096, 8192, ReplayCapacityPolicy.CoverageMilliseconds);
+    static ReplayStorageAssessment Assess(long bytes, ReplayCaptureHeadroom headroom = null) => ReplayStorageSafety.Assess(new(Volume, 4096, bytes), headroom ?? s_controlledHeadroom);
+    static void Require(bool condition, string error) { if (!condition)
+    {
+        throw new Exception(error);
+    }
+    }
     internal static int Run(string root)
     {
         root = Path.GetFullPath(root); Directory.CreateDirectory(root);
@@ -39,19 +43,19 @@ internal static class ReplayStorageSafetyChecks
         });
         Check("unknown capacity identity and allocation mismatch fail closed", () =>
         {
-            Require(ReplayStorageSafety.Assess(null, ControlledHeadroom).ShouldStop, "Unavailable capacity must stop.");
-            Require(ReplayStorageSafety.Assess(new("unidentified", 4096, 9_000_000_000), ControlledHeadroom).ShouldStop, "Unknown volume must stop.");
-            Require(ReplayStorageSafety.Assess(new(OtherVolume, 4096, 9_000_000_000), ControlledHeadroom).ShouldStop, "Different volume must stop.");
-            Require(ReplayStorageSafety.Assess(new(Volume, 8192, 9_000_000_000), ControlledHeadroom).ShouldStop, "Different allocation unit must stop.");
+            Require(ReplayStorageSafety.Assess(null, s_controlledHeadroom).ShouldStop, "Unavailable capacity must stop.");
+            Require(ReplayStorageSafety.Assess(new("unidentified", 4096, 9_000_000_000), s_controlledHeadroom).ShouldStop, "Unknown volume must stop.");
+            Require(ReplayStorageSafety.Assess(new(OtherVolume, 4096, 9_000_000_000), s_controlledHeadroom).ShouldStop, "Different volume must stop.");
+            Require(ReplayStorageSafety.Assess(new(Volume, 8192, 9_000_000_000), s_controlledHeadroom).ShouldStop, "Different allocation unit must stop.");
             Require(ReplayStorageSafety.Assess(new(Volume, 3, 9_000_000_000), null).ShouldStop, "Invalid allocation unit must stop even without qualification.");
-            Require(Assess(9_000_000_000, ControlledHeadroom with { Scope = "not-a-scope" }).ShouldStop, "Invalid scope must stop.");
-            Require(Assess(9_000_000_000, ControlledHeadroom with { PollGrowthBytes = -1 }).ShouldStop, "Negative growth must stop.");
+            Require(Assess(9_000_000_000, s_controlledHeadroom with { Scope = "not-a-scope" }).ShouldStop, "Invalid scope must stop.");
+            Require(Assess(9_000_000_000, s_controlledHeadroom with { PollGrowthBytes = -1 }).ShouldStop, "Negative growth must stop.");
             Require(ReplayStorageSafety.Assess(new(Volume, 4096, -1), null).ShouldStop, "Negative capacity must stop.");
         });
         Check("checked growth overflow never produces a safe result", () =>
         {
-            Require(Assess(long.MaxValue, ControlledHeadroom with { PollGrowthBytes = long.MaxValue }).ShouldStop, "Stop threshold overflow must stop.");
-            Require(Assess(long.MaxValue, ControlledHeadroom with { PollGrowthBytes = long.MaxValue - 2_000_000_000, StopGrowthBytes = 1 }).ShouldStop, "Combined growth overflow must stop.");
+            Require(Assess(long.MaxValue, s_controlledHeadroom with { PollGrowthBytes = long.MaxValue }).ShouldStop, "Stop threshold overflow must stop.");
+            Require(Assess(long.MaxValue, s_controlledHeadroom with { PollGrowthBytes = long.MaxValue - 2_000_000_000, StopGrowthBytes = 1 }).ShouldStop, "Combined growth overflow must stop.");
         });
         Check("absent read creates no state and persisted hold survives aliases", () =>
         {
@@ -87,10 +91,22 @@ internal static class ReplayStorageSafetyChecks
                 string profile = Path.Combine(folder, "profile"), security = Path.Combine(folder, "security"); Directory.CreateDirectory(profile);
                 var latch = new ReplayStorageStopLatch(profile, security); Require(latch.Stop("controlled fixture").Durable, "Fixture hold must persist.");
                 string file = Directory.GetFiles(Path.Combine(security, "profiles"), "*.json").Single();
-                if (variant == "corrupt") File.WriteAllText(file, "{");
-                if (variant == "unknown") File.WriteAllText(file, "{\"Version\":100}");
-                if (variant == "oversized") File.WriteAllText(file, new string('x', 4097));
-                if (variant == "pending") File.WriteAllText(Path.ChangeExtension(file, ".pending"), "partial");
+                if (variant == "corrupt")
+                {
+                    File.WriteAllText(file, "{");
+                }
+                if (variant == "unknown")
+                {
+                    File.WriteAllText(file, "{\"Version\":100}");
+                }
+                if (variant == "oversized")
+                {
+                    File.WriteAllText(file, new string('x', 4097));
+                }
+                if (variant == "pending")
+                {
+                    File.WriteAllText(Path.ChangeExtension(file, ".pending"), "partial");
+                }
                 var reopened = new ReplayStorageStopLatch(profile, security);
                 Require(reopened.Read().Held && reopened.ClearAfterSafeResume(Assess(9_000_000_000)).Held && File.Exists(file), "Unknown or incomplete hold must survive explicit safe Resume for " + variant);
             }
@@ -166,10 +182,22 @@ internal static class ReplayStorageSafetyChecks
                 string profile = Path.Combine(folder, "profile"), security = Path.Combine(folder, "security"); Directory.CreateDirectory(profile);
                 var latch = new ReplayStorageStopLatch(profile, security); var armed = latch.BeginCaptureGuard(); Require(armed.Guard != null, "Fixture guard should arm.");
                 string file = Directory.GetFiles(Path.Combine(security, "profiles"), "*.json").Single();
-                if (variant == "wrong-token") File.WriteAllText(file, File.ReadAllText(file).Replace(armed.Guard.HoldId, Guid.NewGuid().ToString("N")));
-                if (variant == "pending") File.WriteAllText(Path.ChangeExtension(file, ".pending"), "partial");
-                if (variant == "malformed") File.WriteAllText(file, "{");
-                if (variant == "stop-mode") Require(latch.Stop("controlled direct stop").Durable, "Direct stop should convert guard mode to stop.");
+                if (variant == "wrong-token")
+                {
+                    File.WriteAllText(file, File.ReadAllText(file).Replace(armed.Guard.HoldId, Guid.NewGuid().ToString("N")));
+                }
+                if (variant == "pending")
+                {
+                    File.WriteAllText(Path.ChangeExtension(file, ".pending"), "partial");
+                }
+                if (variant == "malformed")
+                {
+                    File.WriteAllText(file, "{");
+                }
+                if (variant == "stop-mode")
+                {
+                    Require(latch.Stop("controlled direct stop").Durable, "Direct stop should convert guard mode to stop.");
+                }
                 Require(armed.Guard.CompleteNormally(true).Held && File.Exists(file) && new ReplayStorageStopLatch(profile, security).Read().Held, "Mismatched or invalid owned guard must remain held for " + variant);
             }
         });
@@ -244,14 +272,29 @@ internal static class ReplayStorageSafetyChecks
                 var latch = new ReplayStorageStopLatch(profile, security);
                 ReplayStorageHold old = variant == "absent" ? null : latch.Stop("controlled old stop");
                 string file = old == null ? null : Directory.GetFiles(Path.Combine(security, "profiles"), "*.json").Single();
-                if (variant == "pending") File.WriteAllText(Path.ChangeExtension(file, ".pending"), "partial");
-                if (variant == "malformed") File.WriteAllText(file, "{");
+                if (variant == "pending")
+                {
+                    File.WriteAllText(Path.ChangeExtension(file, ".pending"), "partial");
+                }
+                if (variant == "malformed")
+                {
+                    File.WriteAllText(file, "{");
+                }
                 var assessment = variant == "unsafe" ? Assess(2_000_012_288) : variant == "unmeasured" ? ReplayStorageSafety.Assess(new(Volume, 4096, 9_000_000_000), null) : Assess(9_000_000_000);
                 var rejected = latch.BeginCaptureGuardAfterSafeResume(assessment);
                 Require(rejected.Guard == null && rejected.Hold.Held, "Rejected Resume replacement must supply no capture token for " + variant);
-                if (file != null) Require(File.Exists(file) && new ReplayStorageStopLatch(profile, security).Read().Held, "Rejected replacement must retain old hold for " + variant);
-                if (variant is "unsafe" or "unmeasured") Require(new ReplayStorageStopLatch(profile, security).Read().HoldId == old.HoldId, "Rejected qualification must preserve exact old token.");
-                if (variant == "absent") Require(!Directory.Exists(security), "Absent-state replacement must not create files.");
+                if (file != null)
+                {
+                    Require(File.Exists(file) && new ReplayStorageStopLatch(profile, security).Read().Held, "Rejected replacement must retain old hold for " + variant);
+                }
+                if (variant is "unsafe" or "unmeasured")
+                {
+                    Require(new ReplayStorageStopLatch(profile, security).Read().HoldId == old.HoldId, "Rejected qualification must preserve exact old token.");
+                }
+                if (variant == "absent")
+                {
+                    Require(!Directory.Exists(security), "Absent-state replacement must not create files.");
+                }
             }
         });
         Check("failed Resume publication preserves previous durable stop", () =>
@@ -286,7 +329,10 @@ internal static class ReplayStorageSafetyChecks
         });
         int failures = results.Count(result => JsonSerializer.SerializeToElement(result).GetProperty("result").GetString() == "failed");
         File.WriteAllText(Path.Combine(root, "storage-safety-checks.json"), JsonSerializer.Serialize(new { result = failures == 0 ? "passed" : "failed", fixture = "controlled byte bounds, not calibration", checks = results }, new JsonSerializerOptions { WriteIndented = true }));
-        foreach (var result in results) Console.WriteLine(JsonSerializer.Serialize(result));
+        foreach (var result in results)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(result));
+        }
         return failures == 0 ? 0 : 1;
     }
 }

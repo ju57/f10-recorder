@@ -4,7 +4,7 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    static readonly string[] Heldout14 = ["H02", "H01", "H03"];
+    static readonly string[] s_heldout14 = ["H02", "H01", "H03"];
     const int ContinuationPriorSeconds14 = 10120;
     const int ContinuationFreshSeconds14 = 3600;
     const int ContinuationTotalSeconds14 = ContinuationPriorSeconds14 + ContinuationFreshSeconds14;
@@ -32,7 +32,7 @@ internal static partial class ReplayCalibrationRun
         if (p?.MaximumChildren is 141 or 145 or 147 or 151) { ValidateFinalWorker14(p); return; }
         Require(p?.ExactHeldoutContinuationRoot == null && !p.AutomaticFixtureHandoff, "Only final-worker admission may select held-out/automatic policy.");
         Require(p != null && p.MaximumChildren is 118 or 122 or 125 or 129 or 137 && p.RetainedChildren == (p.MaximumChildren == 137 ? 120 : p.MaximumChildren == 129 ? 112 : p.MaximumChildren == 125 ? 108 : p.MaximumChildren == 122 ? 105 : 101)
-            && p.OperatorForegroundHandoff == (p.MaximumChildren is 122 or 125 or 129 or 137) && p.UserForegroundHandoff == (p.MaximumChildren is 125 or 129 or 137) && p.Order.SequenceEqual(Heldout14)
+            && p.OperatorForegroundHandoff == (p.MaximumChildren is 122 or 125 or 129 or 137) && p.UserForegroundHandoff == (p.MaximumChildren is 125 or 129 or 137) && p.Order.SequenceEqual(s_heldout14)
             && p.ReplayExporterRecipe == ReplayExactExport.Recipe && p.ValidationChildren == 3 && !p.ReadonlyValidationPhases
             && p.BudgetBytes == (p.MaximumChildren == 137 ? 38_000_000_000 : p.MaximumChildren == 129 ? 36_000_000_000 : 34_000_000_000)
             && p.StopBytes == (p.MaximumChildren == 137 ? 36_000_000_000 : p.MaximumChildren == 129 ? 34_000_000_000 : 32_000_000_000) && p.FloorBytes == 60_000_000_000
@@ -69,10 +69,10 @@ internal static partial class ReplayCalibrationRun
     {
         string root = p.ExactContinuationRoot, file = Path.Combine(root, "frozen-training-model.json");
         var model = JsonSerializer.Deserialize<ReplayReferenceModel>(File.ReadAllText(file));
-        Require(HashFile(file) == p.Files.GetValueOrDefault(file) && model.TrainingReceipts.SequenceEqual(Order.Take(3).Select(l => HashFile(Path.Combine(root, l, "sample.json"))))
+        Require(HashFile(file) == p.Files.GetValueOrDefault(file) && model.TrainingReceipts.SequenceEqual(s_order.Take(3).Select(l => HashFile(Path.Combine(root, l, "sample.json"))))
             && model.Revision == ReplayCalibrationCatalog.ModelRevision(model.Scope, model.Volume, model.AllocationUnit, model.FinalResidual,
                 model.SampledFinalizationExtra, model.TrainingReceipts, captureHeadroom: model.CaptureHeadroom), "Frozen training receipts/model/exporter/host changed; no refit or transfer is allowed.");
-        foreach (string label in Order.Take(3))
+        foreach (string label in s_order.Take(3))
         {
             var q = JsonSerializer.Deserialize<ReplayCalibrationSourceReceipt>(File.ReadAllText(Path.Combine(root, label, "qualification-source.json")));
             Require(q.Label == label && q.Scope == model.Scope && q.AllTracksDecoded && q.SourceLineageVerified && q.NonSilentAudio
@@ -82,6 +82,7 @@ internal static partial class ReplayCalibrationRun
                 && q.Decode is { ProducerAbsent: true, ActualExitObserved: true, ExitCode: 0 }, "A retained training source is not independently complete.");
         }
         if (ExactFinalWorker14(p))
+        {
             foreach (string label in new[] { "H02", "H01" })
             {
                 string cell = Path.Combine(p.ExactHeldoutContinuationRoot, label);
@@ -96,6 +97,7 @@ internal static partial class ReplayCalibrationRun
                     && model.CoversObservations(sample.InputBytes, sample.FinalBytes, sample.FinalAllocation, sample.CombinedPeakAllocation),
                     "A retained held-out source is incomplete or exceeds the unchanged frozen model.");
             }
+        }
         return model;
     }
     internal static int PrepareNativeContinuation14(string path, string engineRoot, string root, string phaseFile)
@@ -147,8 +149,11 @@ internal static partial class ReplayCalibrationRun
                 && paused.RootElement.GetProperty("cumulativeMediaHelperCharges").GetInt32() == 100,
                 "Original phase, pause closure or retained charges changed.");
         }
-        foreach (string label in Order.Take(3)) foreach (string name in new[] { "sample.json", "qualification-source.json", "capture-exit.json", "fixture-exit.json" })
+        foreach (string label in s_order.Take(3))
+        {
+            foreach (string name in new[] { "sample.json", "qualification-source.json", "capture-exit.json", "fixture-exit.json" })
         { string file = Path.Combine(prefix, label, name); files[file] = HashFile(file); }
+        }
         foreach (string name in new[] { "frozen-training-model.json", "storage.csv", "failure.json", "child-admissions.jsonl" })
         { string file = Path.Combine(prefix, name); files[file] = HashFile(file); }
         string closureFile = Path.GetFullPath(phase.GetProperty("priorClosure").GetString()); files[closureFile] = HashFile(closureFile);
@@ -248,8 +253,10 @@ internal static partial class ReplayCalibrationRun
         {
             heldoutRoot = Path.GetFullPath(phase.GetProperty("heldoutContinuationRoot").GetString());
             foreach (string label in new[] { "H02", "H01" })
+            {
                 foreach (string name in new[] { "sample.json", "qualification-source.json", "capture-exit.json", "fixture-exit.json", "runtime-validation-exit.json", "output-handle-release.json" })
                 { string file = Path.Combine(heldoutRoot, label, name); files[file] = HashFile(file); }
+            }
             foreach (string name in new[] { "storage.csv", "failure.json", "child-admissions.jsonl", "H03/capture-exit.json", "H03/fixture-exit.json" })
             { string file = Path.Combine(heldoutRoot, name); files[file] = HashFile(file); }
             string closure = Path.GetFullPath(phase.GetProperty("workerFailureClosure").GetString()); files[closure] = HashFile(closure);
@@ -316,7 +323,7 @@ internal static partial class ReplayCalibrationRun
             files[Path.Combine(numeric, "worker-latch.json")] = HashFile(Path.Combine(numeric, "worker-latch.json"));
         }
         var environment = new { os = Environment.OSVersion.VersionString, machine = Environment.MachineName, bounds.Width, bounds.Height, primaryOutput = Native.PrimaryOutputIndex(), audio.EndpointId, audio.SampleRate, audio.Channels, audio.FfmpegFormat, capacity };
-        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, finalWorker ? ["H03"] : Heldout14, histories, elapsed, retainedChildren,
+        var p = new CalibrationPlan(root, MediaDependency.RootDirectory, ReplayReferenceModel.Hash(environment), files, finalWorker ? ["H03"] : s_heldout14, histories, elapsed, retainedChildren,
             MaximumChildren: maximumChildren, BudgetBytes: budget, StopBytes: stopBytes, DeadlineSeconds: totalSeconds, RetainedOfflineSeconds: finalWorker ? 1140 : terminalHooks ? 960 : 900,
             MetadataHandleRoots: histories, ReuseCurrentMetadataHandles: true, DirectoryLimit: 4096, OutputComponentBytes: 1_100_000_000, RetainedBudgetBytes: finalWorker ? 32_000_000_000 : terminalHooks ? 29_000_000_000 : 27_000_000_000,
             FileLimit: 32768, OfflineDeadlineSeconds: 2100, OutsideBuildAllowanceBytes: 268_435_456, FreezeRetainedAllocations: true,
@@ -327,7 +334,7 @@ internal static partial class ReplayCalibrationRun
         int rejected = 0;
         foreach (var bad in new[] { p with { MaximumChildren = p.MaximumChildren + 1 }, p with { RetainedChildren = p.RetainedChildren + 1 }, p with { BudgetBytes = p.BudgetBytes + 1 },
             p with { StopBytes = p.StopBytes + 1 }, p with { FloorBytes = p.FloorBytes - 1 }, p with { DeadlineSeconds = p.DeadlineSeconds + 1 },
-            p with { ValidationChildren = 4 }, p with { Order = Heldout14.Reverse().ToArray() }, p with { ReadonlyValidationPhases = true },
+            p with { ValidationChildren = 4 }, p with { Order = s_heldout14.Reverse().ToArray() }, p with { ReadonlyValidationPhases = true },
             p with { ExactContinuationRoot = null }, p with { SourceComponentBytes = 850_000_001 }, p with { OutputComponentBytes = 1_100_000_001 },
             p with { RetainedBudgetBytes = p.RetainedBudgetBytes + 1 }, p with { Root = prefix }, p with { OperatorForegroundHandoff = !p.OperatorForegroundHandoff },
             p with { UserForegroundHandoff = !p.UserForegroundHandoff }, p with { ExactHeldoutContinuationRoot = finalWorker ? null : prefix },

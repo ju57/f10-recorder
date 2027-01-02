@@ -131,7 +131,7 @@ internal static partial class ReplayCalibrationRun
     }
 
     static void CheckT01Settings(Settings settings, string root, ReplayPlaybackKey? requested = null) =>
-        Require(ReplayPlaybackKey.From(settings) == (requested ?? VideoCell) && settings.PlaybackEndpointId == (requested ?? VideoCell).Endpoint
+        Require(ReplayPlaybackKey.From(settings) == (requested ?? s_videoCell) && settings.PlaybackEndpointId == (requested ?? s_videoCell).Endpoint
             && settings.OutputDirectory == root && ReplayReferenceModel.ReferenceVideoSettings(settings),
             "Expected the scheduled one-minute profile at the private destination.");
 
@@ -145,7 +145,7 @@ internal static partial class ReplayCalibrationRun
         // This pinned filter confirms the required surface at warning level.
         // CheckT01Arguments already bound the actual command to this schedule.
         // Keep the original line in capture-exit.json for both export paths.
-        if (plan?.Key == VideoCell && plan.Revision == "issue22-video-only-offline-v1"
+        if (plan?.Key == s_videoCell && plan.Revision == "issue22-video-only-offline-v1"
             && plan.EngineHash == "c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d"
             && plan.EngineHash == MediaDependency.ExecutableSha256)
         {
@@ -181,7 +181,10 @@ internal static partial class ReplayCalibrationRun
     {
         if (Environment.GetEnvironmentVariable(T01Challenge) != challenge || !Guid.TryParseExact(challenge, "N", out _)
             || !root.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || Path.GetFileName(root) != "T01" || Path.GetFileName(Path.GetDirectoryName(root)) != "diagnostic-t01") return 2;
+            || Path.GetFileName(root) != "T01" || Path.GetFileName(Path.GetDirectoryName(root)) != "diagnostic-t01")
+        {
+            return 2;
+        }
         return CalibrationPattern.Run(root, "T01", manualHandoff: true,
             lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true, automatic: automatic);
     }
@@ -283,13 +286,16 @@ internal static partial class ReplayCalibrationRun
             string folder = legacy ? Path.Combine(cell, "legacy") : cell;
             sampler.BeginOffline(legacy ? "legacy-inspection" : "inspection", 32_000_000, p.Limits.InspectionSeconds);
             Require(sample?.NormalValidation is { PublicationIdentityBound: true }, "Missing original publication identity.");
-            if (!held.Remove(sample.File, out var owner)) throw new IOException("Missing original publication lease.");
+            if (!held.Remove(sample.File, out var owner))
+            {
+                throw new IOException("Missing original publication lease.");
+            }
             var inspection = CollectPlaybackOutput(folder, sample.File, label, sample.ExportSeconds, p.Key.Audio,
                 sample.NormalValidation.CheckedOutput, owner, p.Limits.DecodeSeconds, () => { sampler.Check(); beforeChild(); }, p.Key.TrackLayout);
             sampler.EndOffline();
             return PlaybackOutput.Bind(QualificationSource(sample, inspection, folder, sampler), inspection.Playback.Probe,
                 inspection.Playback.Separate);
-        }, nativeChildren, context.DualMicrophone);
+        }, s_nativeChildren, context.DualMicrophone);
         Require(held.Count == 0, "Both original playback owners must have transferred to inspection.");
     }
 
@@ -326,7 +332,7 @@ internal static partial class ReplayCalibrationRun
         var controller = T01Controller(p) with { AutomaticVideo = automatic };
         CalibrationDesktop.RequireLocalDesktop();
         using var root = PilotStorageObservation.Create(p.Root);
-        var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit);
+        var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot: s_nativeChildRoot, nativeChildren: s_nativeChildren, nativeChildLimit: s_nativeChildLimit);
         var held = new Dictionary<string, ReplayPublicationLease>(StringComparer.OrdinalIgnoreCase);
         var processes = new List<object>();
         try
@@ -336,32 +342,35 @@ internal static partial class ReplayCalibrationRun
             using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
             using var probe = MediaDependency.OpenVerifiedExecutable(Path.Combine(Path.GetDirectoryName(MediaDependency.ExecutablePath), "ffprobe.exe"));
             BindT01Creator(controller, contract, sha, rehearsal: false);
-            (nativeChildRoot, nativeChildren, nativeChildLimit) = (p.Root, 0, p.Limits.Children);
+            (s_nativeChildRoot, s_nativeChildren, s_nativeChildLimit) = (p.Root, 0, p.Limits.Children);
             AdmitNativeChild("collector");
             Write(Path.Combine(p.Root, "attempt.json"), new { sha, p.Helper, p.Key, p.Limits, started = DateTime.UtcNow });
             using var sampler = new Sampler(controller, active: false);
-            var context = BeginT01(p, sampler, nativeChildren);
+            var context = BeginT01(p, sampler, s_nativeChildren);
             CollectPlaybackPair(controller, "T01", context, sampler, processes, held);
             Require(held.Count == 0 && context.Sequence.Current == null && context.Sequence.HeldOut == null,
                 "T01 must end with both publication owners consumed and no training freeze.");
             sampler.SealClosedCase("T01");
             sampler.StopAndCheck();
             sampler.Dispose();
-            Write(Path.Combine(p.Root, "result.json"), new { result = "diagnostic-only", sha, processes, nativeChildren,
+            Write(Path.Combine(p.Root, "result.json"), new { result = "diagnostic-only", sha, processes, nativeChildren = s_nativeChildren,
                 sampler.PeakUsed, sampler.MaximumActiveGap, sampler.MaximumCapacityGap, sampler.ElapsedSeconds, sampler.OfflineSeconds });
             Console.WriteLine("One T01 pair independently inspected. Diagnostic only.");
             return 0;
         }
         catch (Exception error)
         {
-            WriteFailure(p.Root, error, new { result = "failed-no-retry", sha, error = error.ToString(), processes, nativeChildren });
+            WriteFailure(p.Root, error, new { result = "failed-no-retry", sha, error = error.ToString(), processes, nativeChildren = s_nativeChildren });
             Console.Error.WriteLine(error);
             return 1;
         }
         finally
         {
-            (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit) = previous;
-            foreach (var lease in held.Values) lease.Dispose();
+            (MediaDependency.RootDirectory, Log.DirectoryPath, s_nativeChildRoot, s_nativeChildren, s_nativeChildLimit) = previous;
+            foreach (var lease in held.Values)
+            {
+                lease.Dispose();
+            }
         }
     }
 }

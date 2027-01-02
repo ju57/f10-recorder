@@ -20,7 +20,10 @@ internal static class ReplayStorageRaceChecks
         }
         internal override ReplayFileExtent Observe(string path)
         {
-            if (Path.GetFileName(path) == "segments.csv.tmp") File.Move(path, path[..^4], true);
+            if (Path.GetFileName(path) == "segments.csv.tmp")
+            {
+                File.Move(path, path[..^4], true);
+            }
             return base.Observe(path);
         }
     }
@@ -34,7 +37,11 @@ internal static class ReplayStorageRaceChecks
             try { action(); results.Add(new { name, passed = true }); }
             catch (Exception ex) { failed++; results.Add(new { name, passed = false, error = ex.ToString() }); }
         }
-        void Require(bool value, string message) { if (!value) throw new IOException(message); }
+        void Require(bool value, string message) { if (!value)
+        {
+            throw new IOException(message);
+        }
+        }
         string race = Path.Combine(root, "rename-before-open"); Directory.CreateDirectory(race);
         File.WriteAllBytes(Path.Combine(race, "segments.csv.tmp"), new byte[8192]);
         Check("manifest-replaced-between-enumeration-and-open", () =>

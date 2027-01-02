@@ -34,7 +34,10 @@ internal static class WindowPrivacyChecks
 
     static void Check(bool ok, string error)
     {
-        if (!ok) throw new IOException(error);
+        if (!ok)
+        {
+            throw new IOException(error);
+        }
     }
 
     internal static string MinimizePreview(string root)
@@ -93,7 +96,10 @@ internal static class WindowPrivacyChecks
         Process Start(string path, params string[] args)
         {
             var info = new ProcessStartInfo(path) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (var arg in args) info.ArgumentList.Add(arg);
+            foreach (var arg in args)
+            {
+                info.ArgumentList.Add(arg);
+            }
             return Process.Start(info);
         }
         WorkerReply Call(WorkerRequest request)
@@ -110,7 +116,10 @@ internal static class WindowPrivacyChecks
         }
         void Shot(bool allow)
         {
-            if (!screenshots) return;
+            if (!screenshots)
+            {
+                return;
+            }
             var prior = Call(new()).Status;
             Check(Call(new() { Command = "screenshot" }).Error == null, "Screenshot command failed.");
             WorkerStatus status = null;
@@ -303,7 +312,10 @@ internal static class WindowPrivacyChecks
             {
                 Guard();
                 watch.Arm(source.StopCapture);
-                if (!systemAudio) return;
+                if (!systemAudio)
+                {
+                    return;
+                }
                 Check(source.WindowProfile != null && source.ReferenceScope == source.WindowProfile.Scope(1),
                     "Prepared window or system mix is outside the reference recipe.");
                 firstScope ??= source.ReferenceScope;
@@ -336,9 +348,15 @@ internal static class WindowPrivacyChecks
                 watch.Until(() => target.Read().Phase == expected, 2, "No loss on " + transition,
                     Guard, () => Send(transition));
                 session?.StopCapture();
-                if (live) Note($"Closed {Path.GetFileName(session.DirectoryPath)} after {transition}, encoder exit {session.CaptureExitCode}.");
-                if (live) Check(session.HasExited && session.CaptureProducerAbsent && ((IReplaySessionSource)session).ReadSegments().Count >= 2,
+                if (live)
+                {
+                    Note($"Closed {Path.GetFileName(session.DirectoryPath)} after {transition}, encoder exit {session.CaptureExitCode}.");
+                }
+                if (live)
+                {
+                    Check(session.HasExited && session.CaptureProducerAbsent && ((IReplaySessionSource)session).ReadSegments().Count >= 2,
                     "Capture closure or completed footage missing.");
+                }
                 Note(transition + (live ? " observed, test stopped standalone capture in " : " observed without capture in ") +
                     (clock.Elapsed - at).TotalMilliseconds.ToString("F1") + " ms.");
                 if (!live && !screenshots)
@@ -347,8 +365,11 @@ internal static class WindowPrivacyChecks
                 }
                 // A forced stop also releases the producer and can leave valid
                 // segments. Check the exit before restoring the window.
-                if (live) Check(session.CaptureExitCode == 0,
+                if (live)
+                {
+                    Check(session.CaptureExitCode == 0,
                     $"Encoder did not shut down cleanly after {transition} (exit {session.CaptureExitCode}).");
+                }
                 if (live)
                 {
                     trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited, expected,
@@ -458,10 +479,16 @@ internal static class WindowPrivacyChecks
         {
             WindowCaptureTarget.Release(proof);
             if (worker is { HasExited: false }) { try { Call(new() { Command = "quit" }); } catch (Exception e) { Note(e.Message); } }
-            if (fixture is { HasExited: false }) File.WriteAllText(command, "close");
+            if (fixture is { HasExited: false })
+            {
+                File.WriteAllText(command, "close");
+            }
             foreach (var process in new[] { worker, fixture })
             {
-                if (process == null) continue;
+                if (process == null)
+                {
+                    continue;
+                }
                 if (!process.WaitForExit(5000)) { process.Kill(true); process.WaitForExit(5000); }
                 process.Dispose();
             }
